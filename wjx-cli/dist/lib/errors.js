@@ -132,7 +132,7 @@ export function ensureApiSuccess(response) {
         if (Array.isArray(data.diagnostics))
             details.diagnostics = data.diagnostics.slice(0, 50);
     }
-    const upgrade = getUpgradeDetails(failure);
+    const upgrade = detectUpgradeRequirement(failure.errorcode, failure.data);
     if (upgrade) {
         const upgradeDetails = {
             ...details,
@@ -140,23 +140,34 @@ export function ensureApiSuccess(response) {
             ...(upgrade.minClientVersion ? { min_client_version: upgrade.minClientVersion } : {}),
             ...(upgrade.command ? { upgrade_command: upgrade.command } : {}),
         };
-        if (upgrade.minClientVersion || upgrade.command) {
-            upgradeDetails.hint = [
-                upgrade.minClientVersion ? `请升级 wjx-cli 至 ${upgrade.minClientVersion} 或更高版本` : "请升级 wjx-cli",
-                upgrade.command ? `：${upgrade.command}` : "",
-            ].join("");
-        }
+        const hint = formatUpgradeHint(upgrade);
+        if (hint)
+            upgradeDetails.hint = hint;
         throw new CliError("UPGRADE_REQUIRED", failure.errormsg || "当前客户端版本需要升级", upgradeDetails);
     }
     throw new CliError("API_ERROR", failure.errormsg || "API 请求失败", details);
 }
-function getUpgradeDetails(failure) {
-    const data = failure.data && typeof failure.data === "object" && !Array.isArray(failure.data)
-        ? failure.data
+/** Human-readable upgrade guidance; only structured server signals are used. */
+export function formatUpgradeHint(upgrade) {
+    if (!upgrade.minClientVersion && !upgrade.command)
+        return undefined;
+    return [
+        upgrade.minClientVersion ? `请升级 wjx-cli 至 ${upgrade.minClientVersion} 或更高版本` : "请升级 wjx-cli",
+        upgrade.command ? `：${upgrade.command}` : "",
+    ].join("");
+}
+/**
+ * Recognize a structured client-upgrade signal. `code` is the upstream error
+ * code (OpenAPI `errorcode` or Agent API envelope `code`); `data` may carry
+ * `min_client_version` / `upgrade_command`.
+ */
+export function detectUpgradeRequirement(code, rawData) {
+    const data = rawData && typeof rawData === "object" && !Array.isArray(rawData)
+        ? rawData
         : {};
-    const errorCode = typeof failure.errorcode === "string" ? failure.errorcode.toUpperCase() : "";
+    const errorCode = typeof code === "string" ? code.toUpperCase() : "";
     const dataCode = typeof data.code === "string" ? data.code.toUpperCase() : "";
-    const isUpgradeCode = [errorCode, dataCode].some((code) => ["CLIENT_VERSION_TOO_OLD", "CLI_VERSION_TOO_OLD", "UPGRADE_REQUIRED"].includes(code));
+    const isUpgradeCode = [errorCode, dataCode].some((value) => ["CLIENT_VERSION_TOO_OLD", "CLI_VERSION_TOO_OLD", "UPGRADE_REQUIRED"].includes(value));
     const isUpgradeData = data.upgrade_required === true;
     const hasUpgradeDetails = (typeof data.min_client_version === "string" && data.min_client_version.trim().length > 0) || (typeof data.upgrade_command === "string" && data.upgrade_command.trim().length > 0);
     if (!isUpgradeCode && !isUpgradeData && !hasUpgradeDetails)

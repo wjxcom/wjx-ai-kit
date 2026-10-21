@@ -24,3 +24,15 @@ export declare function handleError(err: unknown): never;
 export declare function ensureApiSuccess<T>(response: WjxApiResponse<T>): asserts response is Extract<WjxApiResponse<T>, {
     result: true;
 }>;
+export interface UpgradeDetails {
+    minClientVersion?: string;
+    command?: string;
+}
+/** Human-readable upgrade guidance; only structured server signals are used. */
+export declare function formatUpgradeHint(upgrade: UpgradeDetails): string | undefined;
+/**
+ * Recognize a structured client-upgrade signal. `code` is the upstream error
+ * code (OpenAPI `errorcode` or Agent API envelope `code`); `data` may carry
+ * `min_client_version` / `upgrade_command`.
+ */
+export declare function detectUpgradeRequirement(code: unknown, rawData: unknown): UpgradeDetails | undefined;

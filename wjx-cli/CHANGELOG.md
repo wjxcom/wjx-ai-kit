@@ -2,6 +2,16 @@
 
 > 说明：以下 0.x 条目保留为历史记录。条目中出现的旧创建能力仅用于历史追溯，不属于当前 CLI，也不得据此恢复入口。当前 CLI 提供 JSONL `survey create` 和独立的 DSL 命令链路。
 
+## [Unreleased]
+
+### Added
+
+- 新增 `wjx agent` 命令组，对接问卷星智能体 API：`capabilities`、`survey create`、`survey copy`、`survey publish`、`survey get`，以及管理个人访问令牌的 `login`、`logout`。凭据只读 `WJX_TOKEN` 或已保存的个人访问令牌，与 `WJX_API_KEY` 互不回落；地址由 `WJX_AGENT_BASE_URL` 指定。
+- `wjx agent` 成功与失败都把结果信封写到 stdout，并使用本命令组独立的退出码：0 成功、2 需修正输入、3 需重新授权、4 可重试、5 写入结果未知、1 其他。
+- `wjx agent survey create`、`survey copy` 自动生成幂等键，网络超时或可重试结果时按服务端建议的等待时间用同一个键最多重试 2 次；写入结果未知时不重试。`survey publish` 需要 `--yes` 或交互确认。
+- 新增 `wjx agent mcp` 本地 stdio MCP 服务器，每个智能体 API 操作对应一个工具；CLI 内置操作清单，启动时尝试读取最新清单。
+- 新增运行时依赖 `@modelcontextprotocol/sdk`。
+
 ## [0.4.5] - 2026-09-14
 
 - DSL `survey create` 在发起请求前拒绝当前接口不支持的新建问卷类型，并与 SDK 共享可创建类型集合。

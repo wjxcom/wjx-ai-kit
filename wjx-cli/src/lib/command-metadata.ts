@@ -123,6 +123,17 @@ const metadata: Record<string, CommandMetadata> = {
   "skill.update-ppt": { path: "skill.update-ppt", risk: "write", identities: ["user"], targetFields: ["targetDir"] },
   "init": { path: "init", risk: "write", identities: ["user"], targetFields: [] },
   "update": { path: "update", risk: "write", identities: ["user"], targetFields: [] },
+  // Agent API commands are not OpenAPI catalog actions: the operation contract
+  // comes from the Agent API manifest. Metadata only drives confirmation and
+  // policy; transport retries are implemented by the agent client.
+  "agent.capabilities": { path: "agent.capabilities", risk: "read", identities: ["user", "bot"], targetFields: ["qtypes"], httpRetryable: true, idempotent: true },
+  "agent.survey.create": { path: "agent.survey.create", risk: "write", identities: ["user", "bot"], targetFields: [] },
+  "agent.survey.copy": { path: "agent.survey.copy", risk: "write", identities: ["user", "bot"], targetFields: ["survey_id", "title"] },
+  "agent.survey.publish": { path: "agent.survey.publish", risk: "high-risk-write", identities: ["user"], targetFields: ["survey_id"] },
+  "agent.survey.get": { path: "agent.survey.get", risk: "read", identities: ["user", "bot"], targetFields: ["survey_id"], httpRetryable: true, idempotent: true },
+  "agent.login": { path: "agent.login", risk: "write", identities: ["user"], targetFields: [] },
+  "agent.logout": { path: "agent.logout", risk: "write", identities: ["user"], targetFields: [] },
+  "agent.mcp": { path: "agent.mcp", risk: "write", identities: ["user", "bot"], targetFields: [] },
   "diagnostics.whoami": { path: "diagnostics.whoami", risk: "read", identities: ["user", "bot"], targetFields: [] },
   "diagnostics.doctor": { path: "diagnostics.doctor", risk: "read", identities: ["user", "bot"], targetFields: [] },
   "whoami": { path: "whoami", risk: "read", identities: ["user", "bot"], targetFields: [] },

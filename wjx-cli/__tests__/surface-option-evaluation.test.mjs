@@ -79,20 +79,19 @@ async function discoverLeaves() {
   const root = await runHelp([]);
   assert.equal(root.code, 0, root.stderr);
   const leaves = [];
-  for (const command of commandSection(root.stdout)) {
-    const result = await runHelp([command]);
-    assert.equal(result.code, 0, `${command}: ${result.stderr}`);
+  // Command groups may nest (for example `agent survey create`); walk until a
+  // command has no subcommands of its own.
+  const visit = async (path) => {
+    const result = await runHelp(path);
+    assert.equal(result.code, 0, `${path.join(" ")}: ${result.stderr}`);
     const children = commandSection(result.stdout);
     if (children.length === 0) {
-      leaves.push([command]);
-    } else {
-      for (const child of children) {
-        const leaf = await runHelp([command, child]);
-        assert.equal(leaf.code, 0, `${command} ${child}: ${leaf.stderr}`);
-        leaves.push([command, child]);
-      }
+      leaves.push(path);
+      return;
     }
-  }
+    for (const child of children) await visit([...path, child]);
+  };
+  for (const command of commandSection(root.stdout)) await visit([command]);
   return leaves;
   })();
   return leavesPromise;
@@ -100,8 +99,8 @@ async function discoverLeaves() {
 
 test("CLI surface inventory discovers every leaf command", async () => {
   const leaves = await discoverLeaves();
-  assert.equal(leaves.length, 81, `unexpected leaf count: ${leaves.map((item) => item.join(" ")).join(", ")}`);
-  assert.equal(new Set(leaves.map((item) => item.join(".")).sort()).size, 81);
+  assert.equal(leaves.length, 89, `unexpected leaf count: ${leaves.map((item) => item.join(" ")).join(", ")}`);
+  assert.equal(new Set(leaves.map((item) => item.join(".")).sort()).size, 89);
 });
 
 test("every source-declared option is exposed by at least one command help", async () => {
@@ -110,7 +109,7 @@ test("every source-declared option is exposed by at least one command help", asy
     + (await readFile(resolve(COMMAND_SOURCE, "survey.ts"), "utf8"))
     + (await Promise.all([
       "account.ts", "admin.ts", "analytics.ts", "api.ts", "completion.ts", "contacts.ts",
-      "department.ts", "diagnostics.ts", "dsl.ts", "init.ts", "reference.ts", "response.ts", "schema.ts",
+      "agent.ts", "department.ts", "diagnostics.ts", "dsl.ts", "init.ts", "reference.ts", "response.ts", "schema.ts",
       "skill.ts", "sso.ts", "tag.ts", "update.ts", "user-system.ts",
     ].map((file) => readFile(resolve(COMMAND_SOURCE, file), "utf8")))).join("\n");
   const sourceOptions = new Set();
@@ -130,7 +129,7 @@ test("every source-declared option is exposed by at least one command help", asy
   const builtInOptions = new Set(["--help", "--version"]);
   assert.deepEqual([...helpOptions].filter((option) => !sourceOptions.has(option) && !builtInOptions.has(option)), [],
     "help exposes options that are not declared in source");
-  assert.equal(sourceOptions.size, 145, "update this denominator when an option is intentionally added or removed");
+  assert.equal(sourceOptions.size, 151, "update this denominator when an option is intentionally added or removed");
 });
 
 test("every leaf accepts all of its declared options syntactically", async () => {

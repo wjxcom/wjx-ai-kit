@@ -1,0 +1,1114 @@
+{
+  "api_version": "v1",
+  "min_client_version": "0.5.0",
+  "base_path": "/agent/v1",
+  "auth": {
+    "scheme": "Bearer",
+    "token_prefixes": [
+      "wjx_at_",
+      "wjx_pat_"
+    ],
+    "scopes": [
+      "account:read",
+      "survey:read",
+      "survey:write",
+      "survey:publish"
+    ]
+  },
+  "operations": [
+    {
+      "name": "capabilities_get",
+      "title": "查询账号能力",
+      "method": "GET",
+      "path": "/agent/v1/capabilities",
+      "scope": "account:read",
+      "risk": "read",
+      "idempotency": "none",
+      "supports_dry_run": false,
+      "description": "查询当前账号能创建哪些问卷类型、能用哪些题型（每个题型是否可用）、发布前还缺什么，以及当前访问令牌的权限范围与到期时间。用于：建卷前确认题型名和可用性；不确定某个题型怎么写时，用 qtypes 参数取该题型的字段、约束和示例（一次最多 20 个）。没有 survey:publish 权限时不要调用 survey_publish，改为提示用户。",
+      "params": {
+        "path": [],
+        "query": [
+          "qtypes"
+        ]
+      },
+      "input_schema": {
+        "$ref": "#/schemas/CapabilitiesGetInput"
+      },
+      "output_schema": {
+        "$ref": "#/schemas/Envelope"
+      },
+      "data_schema": {
+        "$ref": "#/schemas/CapabilitiesResult"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "examples": [
+        {
+          "request": {
+            "qtypes": "单选,矩阵量表"
+          }
+        }
+      ],
+      "errors": [
+        "REQUEST_INVALID",
+        "AUTH_REQUIRED",
+        "TOKEN_EXPIRED",
+        "INSUFFICIENT_SCOPE",
+        "ACCOUNT_UNAVAILABLE",
+        "PERMISSION_DENIED",
+        "RATE_LIMITED",
+        "SERVICE_UNAVAILABLE",
+        "INTERNAL_ERROR"
+      ]
+    },
+    {
+      "name": "survey_create",
+      "title": "创建问卷（草稿）",
+      "method": "POST",
+      "path": "/agent/v1/surveys",
+      "scope": "survey:write",
+      "risk": "write_draft",
+      "idempotency": "key_or_content_window",
+      "supports_dry_run": true,
+      "description": "按完整的问卷结构创建一份草稿问卷，并返回答题预览链接。用于：用户要新建问卷、调查、投票、考试、表单。不要用于：修改已有问卷，或复制已有问卷（请用 survey_copy）。题目一次全部提交，不要逐题调用。题型名必须取自 capabilities_get；不确定时先调用它。创建结果是草稿，不会对外发布；发布请在用户明确要求后调用 survey_publish。失败时按返回的 errors 一次性修正全部问题后重新提交。只想检查能否创建时带 dry_run: true。",
+      "params": {
+        "path": [],
+        "body": [
+          "survey",
+          "questions",
+          "dry_run"
+        ]
+      },
+      "input_schema": {
+        "$ref": "#/schemas/SurveyCreateInput"
+      },
+      "output_schema": {
+        "$ref": "#/schemas/Envelope"
+      },
+      "data_schema": {
+        "$ref": "#/schemas/SurveyResult"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "examples": [
+        {
+          "request": {
+            "survey": {
+              "title": "门店服务满意度调查",
+              "type": "survey",
+              "introduction": "感谢您抽出 2 分钟参与本次调查。"
+            },
+            "questions": [
+              {
+                "qtype": "单选",
+                "title": "您本次光顾的是哪家门店？",
+                "select": [
+                  "人民广场店",
+                  "徐家汇店"
+                ]
+              },
+              {
+                "qtype": "简答题",
+                "title": "您还有什么建议？",
+                "required": false
+              }
+            ]
+          }
+        }
+      ],
+      "errors": [
+        "REQUEST_INVALID",
+        "SURVEY_INVALID",
+        "PERMISSION_DENIED",
+        "PLAN_UPGRADE_REQUIRED",
+        "QUOTA_EXCEEDED",
+        "OPERATION_REJECTED",
+        "OPERATION_IN_PROGRESS",
+        "IDEMPOTENCY_KEY_REUSED",
+        "PAYLOAD_TOO_LARGE",
+        "AUTH_REQUIRED",
+        "TOKEN_EXPIRED",
+        "INSUFFICIENT_SCOPE",
+        "ACCOUNT_UNAVAILABLE",
+        "RATE_LIMITED",
+        "SERVICE_UNAVAILABLE",
+        "WRITE_OUTCOME_UNKNOWN",
+        "INTERNAL_ERROR"
+      ]
+    },
+    {
+      "name": "survey_copy",
+      "title": "复制问卷（草稿）",
+      "method": "POST",
+      "path": "/agent/v1/surveys/{survey_id}/copy",
+      "scope": "survey:write",
+      "risk": "write_draft",
+      "idempotency": "key_or_content_window",
+      "supports_dry_run": true,
+      "description": "把当前账号自己的一份问卷复制为新的草稿问卷，可指定新标题（不传时用原标题加“（副本）”）。用于：用户要在已有问卷基础上再做一份。不要用于：新建问卷（请用 survey_create）。复制结果是草稿，不会对外发布。",
+      "params": {
+        "path": [
+          "survey_id"
+        ],
+        "body": [
+          "title",
+          "dry_run"
+        ]
+      },
+      "input_schema": {
+        "$ref": "#/schemas/SurveyCopyInput"
+      },
+      "output_schema": {
+        "$ref": "#/schemas/Envelope"
+      },
+      "data_schema": {
+        "$ref": "#/schemas/SurveyResult"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "examples": [
+        {
+          "request": {
+            "survey_id": "305186523",
+            "title": "门店服务满意度调查（11 月）"
+          }
+        }
+      ],
+      "errors": [
+        "REQUEST_INVALID",
+        "SURVEY_NOT_FOUND",
+        "SURVEY_INVALID",
+        "SURVEY_STATE_CONFLICT",
+        "PERMISSION_DENIED",
+        "PLAN_UPGRADE_REQUIRED",
+        "QUOTA_EXCEEDED",
+        "OPERATION_REJECTED",
+        "OPERATION_IN_PROGRESS",
+        "IDEMPOTENCY_KEY_REUSED",
+        "AUTH_REQUIRED",
+        "TOKEN_EXPIRED",
+        "INSUFFICIENT_SCOPE",
+        "ACCOUNT_UNAVAILABLE",
+        "RATE_LIMITED",
+        "SERVICE_UNAVAILABLE",
+        "WRITE_OUTCOME_UNKNOWN",
+        "INTERNAL_ERROR"
+      ]
+    },
+    {
+      "name": "survey_publish",
+      "title": "发布问卷",
+      "method": "POST",
+      "path": "/agent/v1/surveys/{survey_id}/publish",
+      "scope": "survey:publish",
+      "risk": "write_outward",
+      "idempotency": "survey_claim",
+      "supports_dry_run": false,
+      "description": "仅在用户看过预览、明确要求发布时调用；发布后答题者即可填写（内容审核期间除外）。用于：发布草稿，或恢复已暂停问卷的收集。被实名、手机验证、备案等门槛拦截时按 next_actions 请用户办理，办好后再调用。问卷已在收集中时直接返回成功（already_published）。",
+      "params": {
+        "path": [
+          "survey_id"
+        ],
+        "body": []
+      },
+      "input_schema": {
+        "$ref": "#/schemas/SurveyPublishInput"
+      },
+      "output_schema": {
+        "$ref": "#/schemas/Envelope"
+      },
+      "data_schema": {
+        "$ref": "#/schemas/SurveyPublishResult"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "examples": [
+        {
+          "request": {
+            "survey_id": "305186523"
+          }
+        }
+      ],
+      "errors": [
+        "SURVEY_NOT_FOUND",
+        "SURVEY_STATE_CONFLICT",
+        "PUBLISH_BLOCKED",
+        "OPERATION_REJECTED",
+        "PERMISSION_DENIED",
+        "OPERATION_IN_PROGRESS",
+        "AUTH_REQUIRED",
+        "TOKEN_EXPIRED",
+        "INSUFFICIENT_SCOPE",
+        "ACCOUNT_UNAVAILABLE",
+        "RATE_LIMITED",
+        "SERVICE_UNAVAILABLE",
+        "WRITE_OUTCOME_UNKNOWN",
+        "INTERNAL_ERROR"
+      ]
+    },
+    {
+      "name": "survey_get",
+      "title": "读取问卷状态",
+      "method": "GET",
+      "path": "/agent/v1/surveys/{survey_id}",
+      "scope": "survey:read",
+      "risk": "read",
+      "idempotency": "none",
+      "supports_dry_run": false,
+      "description": "读取一份问卷的状态（草稿、收集中、暂停等）、答题者现在能否填写、题数、答卷数和各类链接。用于：创建或发布后核对结果；发布结果未知时确认问卷状态。需要逐题核对时带 response_format=detailed。",
+      "params": {
+        "path": [
+          "survey_id"
+        ],
+        "query": [
+          "response_format"
+        ]
+      },
+      "input_schema": {
+        "$ref": "#/schemas/SurveyGetInput"
+      },
+      "output_schema": {
+        "$ref": "#/schemas/Envelope"
+      },
+      "data_schema": {
+        "$ref": "#/schemas/SurveyGetResult"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "examples": [
+        {
+          "request": {
+            "survey_id": "305186523",
+            "response_format": "detailed"
+          }
+        }
+      ],
+      "errors": [
+        "REQUEST_INVALID",
+        "SURVEY_NOT_FOUND",
+        "PERMISSION_DENIED",
+        "AUTH_REQUIRED",
+        "TOKEN_EXPIRED",
+        "INSUFFICIENT_SCOPE",
+        "ACCOUNT_UNAVAILABLE",
+        "RATE_LIMITED",
+        "SERVICE_UNAVAILABLE",
+        "INTERNAL_ERROR"
+      ]
+    }
+  ],
+  "schemas": {
+    "CapabilitiesGetInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "qtypes": {
+          "type": "string",
+          "description": "逗号分隔的题型名（最多 20 个）；带上时返回这些题型的字段、约束和示例"
+        }
+      }
+    },
+    "SurveyCreateInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "survey",
+        "questions"
+      ],
+      "properties": {
+        "survey": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "title"
+          ],
+          "properties": {
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "问卷标题，不能包含“问卷星”；<、> 等字符按 HTML 转义后的长度计"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "survey",
+                "assessment",
+                "vote",
+                "exam",
+                "form",
+                "democratic_review"
+              ],
+              "default": "survey",
+              "description": "问卷类型；民主评议只对企业版开放；含考试题型时必须是 exam"
+            },
+            "introduction": {
+              "type": "string",
+              "maxLength": 2000,
+              "description": "问卷说明，纯文本"
+            },
+            "language": {
+              "type": "string",
+              "enum": [
+                "zh",
+                "en",
+                "zh-hant",
+                "ja",
+                "ko",
+                "ar",
+                "fr",
+                "de",
+                "es",
+                "pt",
+                "it",
+                "ru",
+                "th",
+                "tr",
+                "id",
+                "vi",
+                "pl",
+                "nl",
+                "he",
+                "hi"
+              ],
+              "default": "zh"
+            }
+          }
+        },
+        "questions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/schemas/Question"
+          },
+          "description": "全部题目一次提交；不超过 100 题（分页栏等结构项不计，品牌漏斗按 3 题计）"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "default": false,
+          "description": "true 时只做完整校验与发布预检，不创建"
+        }
+      }
+    },
+    "Question": {
+      "type": "object",
+      "required": [
+        "qtype"
+      ],
+      "properties": {
+        "qtype": {
+          "type": "string",
+          "description": "题型规范名，取自 capabilities_get"
+        },
+        "title": {
+          "type": "string",
+          "description": "题干（分页栏等结构题型可不写）"
+        },
+        "required": {
+          "type": "boolean",
+          "default": true,
+          "description": "是否必答，只接受布尔值"
+        }
+      },
+      "additionalProperties": true,
+      "description": "其余字段只接受题型清单为该题型登记的字段（用 capabilities_get 的 qtypes 参数查询），未登记的字段会被拒绝（FIELD_NOT_ALLOWED）"
+    },
+    "SurveyCopyInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "survey_id"
+      ],
+      "properties": {
+        "survey_id": {
+          "type": "string",
+          "description": "源问卷编号（只能是当前账号自己的问卷）"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "新问卷标题；不传时用原标题加“（副本）”"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "SurveyPublishInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "survey_id"
+      ],
+      "properties": {
+        "survey_id": {
+          "type": "string",
+          "description": "要发布的问卷编号"
+        }
+      }
+    },
+    "SurveyGetInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "survey_id"
+      ],
+      "properties": {
+        "survey_id": {
+          "type": "string"
+        },
+        "response_format": {
+          "type": "string",
+          "enum": [
+            "concise",
+            "detailed"
+          ],
+          "default": "concise",
+          "description": "detailed 时附逐题摘要"
+        }
+      }
+    },
+    "Envelope": {
+      "type": "object",
+      "required": [
+        "ok",
+        "code",
+        "message",
+        "request_id"
+      ],
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string",
+          "enum": [
+            "OK",
+            "REQUEST_INVALID",
+            "UPGRADE_REQUIRED",
+            "AUTH_REQUIRED",
+            "TOKEN_EXPIRED",
+            "INSUFFICIENT_SCOPE",
+            "ACCOUNT_UNAVAILABLE",
+            "PERMISSION_DENIED",
+            "PLAN_UPGRADE_REQUIRED",
+            "SURVEY_NOT_FOUND",
+            "SURVEY_INVALID",
+            "PUBLISH_BLOCKED",
+            "OPERATION_REJECTED",
+            "SURVEY_STATE_CONFLICT",
+            "OPERATION_IN_PROGRESS",
+            "IDEMPOTENCY_KEY_REUSED",
+            "PAYLOAD_TOO_LARGE",
+            "RATE_LIMITED",
+            "QUOTA_EXCEEDED",
+            "SERVICE_UNAVAILABLE",
+            "WRITE_OUTCOME_UNKNOWN",
+            "INTERNAL_ERROR",
+            "NOT_FOUND",
+            "METHOD_NOT_ALLOWED",
+            "USER_AGENT_NOT_ALLOWED",
+            "UNSUPPORTED_MEDIA_TYPE"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "write_state": {
+          "type": "string",
+          "enum": [
+            "not_written",
+            "written",
+            "unknown"
+          ]
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "retry_after_seconds": {
+          "type": "integer"
+        },
+        "data": {
+          "type": "object"
+        },
+        "previews": {
+          "type": "array",
+          "items": {
+            "$ref": "#/schemas/Preview"
+          }
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/schemas/Issue"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/schemas/Issue"
+          }
+        },
+        "next_actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/schemas/NextAction"
+          }
+        },
+        "request_id": {
+          "type": "string"
+        }
+      }
+    },
+    "Issue": {
+      "type": "object",
+      "required": [
+        "code",
+        "message"
+      ],
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string",
+          "description": "JSON Pointer（RFC 6901），指向请求里出问题的位置"
+        },
+        "message": {
+          "type": "string"
+        },
+        "question_title": {
+          "type": "string"
+        },
+        "expected": {},
+        "got": {},
+        "fix": {
+          "type": "string"
+        },
+        "example": {
+          "type": "string"
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "NextAction": {
+      "type": "object",
+      "required": [
+        "type",
+        "hint"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "fix_input",
+            "retry",
+            "call",
+            "user_action",
+            "reauthorize",
+            "ask_user",
+            "stop"
+          ]
+        },
+        "operation": {
+          "type": "string"
+        },
+        "args": {
+          "type": "object"
+        },
+        "requires_user_confirmation": {
+          "type": "boolean"
+        },
+        "after_seconds": {
+          "type": "integer"
+        },
+        "label": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "mobile_url": {
+          "type": "string"
+        },
+        "then_operation": {
+          "type": "string"
+        },
+        "scopes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "question": {
+          "type": "string"
+        },
+        "hint": {
+          "type": "string"
+        }
+      }
+    },
+    "Preview": {
+      "type": "object",
+      "required": [
+        "kind",
+        "url",
+        "audience",
+        "requires_login"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "answer_preview",
+            "edit",
+            "fill",
+            "report"
+          ]
+        },
+        "label": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "audience": {
+          "type": "string",
+          "enum": [
+            "owner",
+            "respondent"
+          ]
+        },
+        "requires_login": {
+          "type": "boolean"
+        }
+      }
+    },
+    "PublishPrecheck": {
+      "type": "object",
+      "properties": {
+        "known_blockers": {
+          "type": "array",
+          "maxItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "complete": {
+          "type": "boolean",
+          "description": "恒为 false：只看账号级条件，内容审核、问卷实名、备案要到发布时才判定"
+        }
+      }
+    },
+    "CapabilitiesResult": {
+      "type": "object",
+      "properties": {
+        "account": {
+          "type": "object",
+          "properties": {
+            "plan": {
+              "type": "string"
+            },
+            "is_sub_account": {
+              "type": "boolean"
+            },
+            "can_create": {
+              "type": "boolean"
+            },
+            "creates_left_today": {
+              "type": "integer"
+            }
+          }
+        },
+        "token": {
+          "type": "object",
+          "properties": {
+            "auth_type": {
+              "type": "string",
+              "enum": [
+                "silent",
+                "pat"
+              ]
+            },
+            "scopes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "expires_at": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        },
+        "survey_types": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "qtype_manifest_version": {
+          "type": "string"
+        },
+        "qtypes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "qtype": {
+                "type": "string"
+              },
+              "family": {
+                "type": "string"
+              },
+              "available": {
+                "type": "boolean"
+              },
+              "unavailable_reason": {
+                "type": "string"
+              },
+              "availability": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              },
+              "fields": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "constraints": {
+                "type": "array"
+              },
+              "example": {
+                "type": "string"
+              },
+              "candidates": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "limits": {
+          "type": "object"
+        },
+        "publish_precheck": {
+          "$ref": "#/schemas/PublishPrecheck"
+        }
+      }
+    },
+    "SurveyResult": {
+      "type": "object",
+      "properties": {
+        "survey_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "question_count": {
+          "type": "integer"
+        },
+        "source_survey_id": {
+          "type": "string"
+        },
+        "publish_precheck": {
+          "$ref": "#/schemas/PublishPrecheck"
+        }
+      }
+    },
+    "SurveyPublishResult": {
+      "type": "object",
+      "properties": {
+        "survey_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "fillable": {
+          "type": "boolean"
+        },
+        "review_state": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "rejected"
+          ]
+        },
+        "already_published": {
+          "type": "boolean"
+        },
+        "moderation_status": {
+          "type": "string"
+        },
+        "moderation_kind": {
+          "type": "string"
+        }
+      }
+    },
+    "SurveyGetResult": {
+      "type": "object",
+      "properties": {
+        "survey_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "draft",
+            "collecting",
+            "paused",
+            "deleted",
+            "history",
+            "hidden",
+            "blocked",
+            "pending_confirmation",
+            "unknown"
+          ]
+        },
+        "fillable": {
+          "type": "boolean"
+        },
+        "review_state": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "rejected"
+          ]
+        },
+        "question_count": {
+          "type": "integer"
+        },
+        "response_count": {
+          "type": "integer"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "questions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "index": {
+                "type": "integer"
+              },
+              "qtype": {
+                "type": "string"
+              },
+              "qtype_candidates": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "title": {
+                "type": "string"
+              },
+              "option_count": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "errors": {
+    "OK": {
+      "http_status": 200
+    },
+    "REQUEST_INVALID": {
+      "http_status": 400,
+      "retryable": false,
+      "next_action": "fix_input"
+    },
+    "UPGRADE_REQUIRED": {
+      "http_status": 400,
+      "retryable": false,
+      "next_action": "stop"
+    },
+    "AUTH_REQUIRED": {
+      "http_status": 401,
+      "retryable": false,
+      "next_action": "reauthorize"
+    },
+    "TOKEN_EXPIRED": {
+      "http_status": 401,
+      "retryable": false,
+      "next_action": "reauthorize"
+    },
+    "INSUFFICIENT_SCOPE": {
+      "http_status": 403,
+      "retryable": false,
+      "next_action": "reauthorize"
+    },
+    "ACCOUNT_UNAVAILABLE": {
+      "http_status": 403,
+      "retryable": false,
+      "next_action": "stop"
+    },
+    "PERMISSION_DENIED": {
+      "http_status": 403,
+      "retryable": false,
+      "next_action": "stop"
+    },
+    "PLAN_UPGRADE_REQUIRED": {
+      "http_status": 403,
+      "retryable": false,
+      "next_action": "ask_user"
+    },
+    "SURVEY_NOT_FOUND": {
+      "http_status": 404,
+      "retryable": false,
+      "next_action": "ask_user"
+    },
+    "SURVEY_INVALID": {
+      "http_status": 422,
+      "retryable": false,
+      "next_action": "fix_input"
+    },
+    "PUBLISH_BLOCKED": {
+      "http_status": 422,
+      "retryable": false,
+      "next_action": "stop"
+    },
+    "OPERATION_REJECTED": {
+      "http_status": 422,
+      "retryable": false,
+      "next_action": "stop"
+    },
+    "SURVEY_STATE_CONFLICT": {
+      "http_status": 409,
+      "retryable": false,
+      "next_action": "stop"
+    },
+    "OPERATION_IN_PROGRESS": {
+      "http_status": 409,
+      "retryable": true,
+      "next_action": "retry"
+    },
+    "IDEMPOTENCY_KEY_REUSED": {
+      "http_status": 422,
+      "retryable": false,
+      "next_action": "fix_input"
+    },
+    "PAYLOAD_TOO_LARGE": {
+      "http_status": 413,
+      "retryable": false,
+      "next_action": "fix_input"
+    },
+    "RATE_LIMITED": {
+      "http_status": 429,
+      "retryable": true,
+      "next_action": "retry"
+    },
+    "QUOTA_EXCEEDED": {
+      "http_status": 429,
+      "retryable": false,
+      "next_action": "stop"
+    },
+    "SERVICE_UNAVAILABLE": {
+      "http_status": 503,
+      "retryable": true,
+      "next_action": "retry"
+    },
+    "WRITE_OUTCOME_UNKNOWN": {
+      "http_status": 500,
+      "retryable": false,
+      "next_action": "stop"
+    },
+    "INTERNAL_ERROR": {
+      "http_status": 500,
+      "retryable": true,
+      "next_action": "retry"
+    },
+    "NOT_FOUND": {
+      "http_status": 404,
+      "retryable": false,
+      "next_action": "stop"
+    },
+    "METHOD_NOT_ALLOWED": {
+      "http_status": 405,
+      "retryable": false,
+      "next_action": "fix_input"
+    },
+    "USER_AGENT_NOT_ALLOWED": {
+      "http_status": 405,
+      "retryable": false,
+      "next_action": "fix_input"
+    },
+    "UNSUPPORTED_MEDIA_TYPE": {
+      "http_status": 415,
+      "retryable": false,
+      "next_action": "fix_input"
+    }
+  },
+  "next_action_types": [
+    "fix_input",
+    "retry",
+    "call",
+    "user_action",
+    "reauthorize",
+    "ask_user",
+    "stop"
+  ]
+}

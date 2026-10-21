@@ -70,6 +70,55 @@ JSON 是默认输出；`--format table` 只用于人工查看；`--stdin` 接收
 
 当前命令以 `wjx --help` 为准，完整说明见 [CLI 快速开始](../wjx-docs/start/cli.md) 和 [CLI 命令参考](../wjx-docs/reference/cli.md)。问卷创建使用 `survey create`（JSONL）或 `dsl create`（完整 XML DSL）；CLI 不提供 `create-by-text`、`create-by-json` 或旧 JSON 数组创建命令。
 
+## 智能体 API（`wjx agent`）
+
+`wjx agent` 命令组调用问卷星智能体 API，用个人访问令牌鉴权，与上面使用 API Key 的命令相互独立。
+
+```bash
+wjx agent login --token "你的个人访问令牌"
+wjx agent capabilities --qtypes 单选,矩阵量表
+wjx agent survey create --file survey.json --validate-only
+wjx agent survey create --file survey.json
+wjx agent survey copy 305186523 --title "门店服务满意度调查（11 月）"
+wjx agent survey get 305186523 --detailed
+wjx --yes agent survey publish 305186523
+wjx agent logout
+```
+
+- 凭据：只读取环境变量 `WJX_TOKEN`，或 `wjx agent login` 保存的个人访问令牌（`wjx_pat_` 开头，在问卷星用户中心的“个人访问令牌”页面创建）。`WJX_TOKEN` 优先。令牌保存在 `~/.wjx-agent-token`，可用 `WJX_AGENT_TOKEN_PATH` 指定位置；`wjx agent logout` 删除它。`WJX_API_KEY`、`--api-key`、`--profile` 不用于这一组命令，个人访问令牌也不用于其他命令。
+- 地址：默认 `https://agent-api.wjx.cn`，可用 `WJX_AGENT_BASE_URL` 指定；单次请求超时默认 65 秒，可用 `WJX_AGENT_TIMEOUT_MS`（毫秒）调整。
+- 建卷请求：`survey.json` 是完整的请求体 `{"survey": {"title": "…", "type": "survey"}, "questions": [ … ]}`，题型名与字段以 `wjx agent capabilities` 的返回为准。创建和复制的结果都是草稿；发布对外生效，必须带 `--yes` 或在终端交互确认。
+- 预演：`--dry-run` 只打印脱敏后的请求计划，不发送请求；`--validate-only`（`create`、`copy`）让服务端完整校验但不写入。
+- 幂等与重试：`create`、`copy` 不带 `--idempotency-key` 时自动生成一个。遇到网络超时，或服务端返回可重试的结果（如服务暂时不可用、同一请求仍在执行、调用太频繁），按服务端建议的等待时间用同一个幂等键自动重试，最多 2 次；写入结果未知时不会重试。自动重试用尽后，stderr 会给出本次使用的幂等键，再次提交同一请求时带上它，不要换新键。
+- 输出：成功和失败都把结果信封（`ok`、`code`、`message`、`write_state`、`retryable`、`retry_after_seconds`、`data`、`previews`、`errors`、`warnings`、`next_actions`、`request_id`）以 JSON 写到 stdout，这与其他命令把失败写到 stderr 不同。遇到不认识的 `next_actions` 类型时按 `stop` 处理。
+
+退出码只在 `wjx agent` 命令组内使用：
+
+| 退出码 | 含义 |
+|---|---|
+| 0 | 成功 |
+| 2 | 需修正输入：`next_actions` 首项为 `fix_input`，或 `REQUEST_INVALID`、`SURVEY_INVALID`、`IDEMPOTENCY_KEY_REUSED`、`PAYLOAD_TOO_LARGE`、`UNSUPPORTED_MEDIA_TYPE` |
+| 3 | 需重新授权：`AUTH_REQUIRED`、`TOKEN_EXPIRED`、`INSUFFICIENT_SCOPE`，或 `next_actions` 首项为 `reauthorize` |
+| 4 | 可重试，自动重试已用尽 |
+| 5 | 写入结果未知：先按 `next_actions` 确认结果，不要直接重试 |
+| 1 | 其他，包括需要用户确认的发布 |
+
+### 本地 MCP（`wjx agent mcp`）
+
+`wjx agent mcp` 启动 stdio MCP 服务器，每个智能体 API 操作对应一个同名工具：`capabilities_get`、`survey_create`、`survey_copy`、`survey_publish`、`survey_get`。工具的标题、说明、参数结构和注解来自服务端的操作清单；启动时读取一次最新清单，读取失败时使用随 CLI 发布的清单。工具结果的 `structuredContent` 是结果信封，文字内容是信封的 `message` 与下一步提示，预览链接以资源链接给出，`isError` 表示失败。本地 MCP 不生成幂等键，宿主重发同一请求时由服务端按内容去重。
+
+```json
+{
+  "mcpServers": {
+    "wjx-agent": {
+      "command": "wjx",
+      "args": ["agent", "mcp"],
+      "env": { "WJX_TOKEN": "你的个人访问令牌" }
+    }
+  }
+}
+```
+
 
 ## 开发
 

@@ -1,0 +1,109 @@
+import { chmodSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+/** Environment variable holding an Agent API token (PAT or site access token). */
+export const AGENT_TOKEN_ENV = "WJX_TOKEN";
+/** Optional override for the file written by `wjx agent login`. */
+export const AGENT_TOKEN_PATH_ENV = "WJX_AGENT_TOKEN_PATH";
+
+export const PAT_PREFIX = "wjx_pat_";
+export const PAT_RANDOM_LENGTH = 43;
+export const PAT_CHECKSUM_LENGTH = 6;
+const BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+let crcTable: Uint32Array | undefined;
+
+function crc32(text: string): number {
+  if (!crcTable) {
+    crcTable = new Uint32Array(256);
+    for (let i = 0; i < 256; i += 1) {
+      let c = i;
+      for (let k = 0; k < 8; k += 1) c = (c & 1) !== 0 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+      crcTable[i] = c >>> 0;
+    }
+  }
+  let crc = 0xFFFFFFFF;
+  for (const byte of Buffer.from(text, "ascii")) crc = crcTable[(crc ^ byte) & 0xFF] ^ (crc >>> 8);
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+
+/** PAT checksum: CRC32 of prefix + random part, base62, left-padded to 6 characters. */
+export function patChecksum(body: string): string {
+  let value = crc32(body);
+  const chars: string[] = [];
+  for (let i = 0; i < PAT_CHECKSUM_LENGTH; i += 1) {
+    chars.unshift(BASE62[value % 62]);
+    value = Math.floor(value / 62);
+  }
+  return chars.join("");
+}
+
+/** Return a reason when the value is not a well-formed PAT; never echoes the value. */
+export function personalAccessTokenProblem(token: string): string | undefined {
+  const expectedLength = PAT_PREFIX.length + PAT_RANDOM_LENGTH + PAT_CHECKSUM_LENGTH;
+  if (!token.startsWith(PAT_PREFIX)) return `令牌必须以 ${PAT_PREFIX} 开头`;
+  if (token.length !== expectedLength) return `令牌长度应为 ${expectedLength} 个字符，实际为 ${token.length} 个`;
+  if (!/^[0-9A-Za-z]+$/.test(token.slice(PAT_PREFIX.length))) return `${PAT_PREFIX} 之后只能是字母和数字`;
+  const body = token.slice(0, PAT_PREFIX.length + PAT_RANDOM_LENGTH);
+  if (patChecksum(body) !== token.slice(body.length)) return "令牌校验码不正确，请确认复制完整";
+  return undefined;
+}
+
+export function getAgentTokenPath(env: NodeJS.ProcessEnv = process.env): string {
+  const configured = env[AGENT_TOKEN_PATH_ENV]?.trim();
+  return configured || join(homedir(), ".wjx-agent-token");
+}
+
+export type AgentTokenResolution =
+  | { token: string; source: "env" | "file" }
+  | { token?: undefined; source: "missing" | "invalid-file"; path: string };
+
+/** `WJX_TOKEN` wins over the saved PAT. The OpenAPI ApiKey is never consulted. */
+export function resolveAgentToken(env: NodeJS.ProcessEnv = process.env): AgentTokenResolution {
+  const fromEnv = env[AGENT_TOKEN_ENV]?.trim();
+  if (fromEnv) return { token: fromEnv, source: "env" };
+  const path = getAgentTokenPath(env);
+  let raw: string;
+  try {
+    raw = readFileSync(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { source: "missing", path };
+    throw error;
+  }
+  try {
+    const parsed = JSON.parse(raw) as { token?: unknown } | null;
+    const token = typeof parsed?.token === "string" ? parsed.token.trim() : "";
+    if (token) return { token, source: "file" };
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+  }
+  return { source: "invalid-file", path };
+}
+
+/** Persist the PAT with the same atomic, owner-only write used for ~/.wjxrc. */
+export function saveAgentToken(token: string, env: NodeJS.ProcessEnv = process.env): string {
+  const path = getAgentTokenPath(env);
+  const temporaryPath = `${path}.${process.pid}.${Date.now()}.tmp`;
+  try {
+    writeFileSync(temporaryPath, `${JSON.stringify({ token }, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+    renameSync(temporaryPath, path);
+    chmodSync(path, 0o600);
+  } catch (error) {
+    try { unlinkSync(temporaryPath); } catch { /* preserve original error */ }
+    throw error;
+  }
+  return path;
+}
+
+/** Delete the saved PAT. Returns false when nothing was saved. */
+export function deleteAgentToken(env: NodeJS.ProcessEnv = process.env): { removed: boolean; path: string } {
+  const path = getAgentTokenPath(env);
+  try {
+    unlinkSync(path);
+    return { removed: true, path };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { removed: false, path };
+    throw error;
+  }
+}
