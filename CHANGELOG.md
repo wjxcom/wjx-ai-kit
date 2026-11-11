@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.4.6] - 2026-11-11
+
+- SDK、CLI、MCP Server 版本统一为 `0.4.6`。
+- 创建和修改统一使用 Survey JSON，按需附加 dsl.logic；DSL 转换为原生 XML 逻辑，冲突时优先。
+- 新增 updateSurveyByJson、survey update、update_survey_by_json；问卷逻辑随 Survey JSON 的可选 dsl.logic 提交并转换为 XML 原生逻辑。
+- 修复 DSL 分页随机、矩阵更新读回核验和答案引用，补齐相关回归覆盖。
+- 升级 MCP SDK、Zod 及其 HTTP 传递依赖，修复发布前依赖审计发现的已知漏洞。
+- 修复 Node 20/22 CI 的 YAML 配置，并将 Agent contract、JSONL 能力元数据的源码一致性检查纳入发布门禁。
+- 统一文档生成和校验的跨平台换行处理，避免 Windows 与 Linux 的 HTML 产物不一致，并增加生成确定性、只读校验和过期内容检测的回归测试。
+- 修复自更新和 PPT 协议测试的跨平台夹具，使 Windows、Linux 均使用隔离替身，并验证 dry-run 不调用 npm。
+
 本项目使用 [Conventional Commits](https://www.conventionalcommits.org/) 规范。
 
 各包的详细变更记录请参阅：
@@ -61,7 +72,7 @@
 ### 统一发布
 
 - `wjx-api-sdk@0.4.0`、`wjx-mcp-server@0.4.0`、`wjx-cli@0.4.0` 曾按 SDK → MCP Server → CLI 顺序发布；该版本现已废弃。
-- 问卷创建统一使用 action `1000106` 的 JSONL 链路；旧 JSON 数组和 DSL 创建入口已移除。
+- 问卷创建统一使用 action `1000106` 的 JSONL 链路，题目逻辑通过可选 dsl.logic 提交。
 - CLI、SDK、MCP Server 的题型、协议和下游 Skill/Agent 文档已同步。
 
 ---

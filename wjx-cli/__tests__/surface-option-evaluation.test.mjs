@@ -99,8 +99,8 @@ async function discoverLeaves() {
 
 test("CLI surface inventory discovers every leaf command", async () => {
   const leaves = await discoverLeaves();
-  assert.equal(leaves.length, 89, `unexpected leaf count: ${leaves.map((item) => item.join(" ")).join(", ")}`);
-  assert.equal(new Set(leaves.map((item) => item.join(".")).sort()).size, 89);
+  assert.equal(leaves.length, 86, `unexpected leaf count: ${leaves.map((item) => item.join(" ")).join(", ")}`);
+  assert.equal(new Set(leaves.map((item) => item.join(".")).sort()).size, 86);
 });
 
 test("every source-declared option is exposed by at least one command help", async () => {
@@ -109,7 +109,7 @@ test("every source-declared option is exposed by at least one command help", asy
     + (await readFile(resolve(COMMAND_SOURCE, "survey.ts"), "utf8"))
     + (await Promise.all([
       "account.ts", "admin.ts", "analytics.ts", "api.ts", "completion.ts", "contacts.ts",
-      "agent.ts", "department.ts", "diagnostics.ts", "dsl.ts", "init.ts", "reference.ts", "response.ts", "schema.ts",
+      "agent.ts", "department.ts", "diagnostics.ts", "init.ts", "reference.ts", "response.ts", "schema.ts",
       "skill.ts", "sso.ts", "tag.ts", "update.ts", "user-system.ts",
     ].map((file) => readFile(resolve(COMMAND_SOURCE, file), "utf8")))).join("\n");
   const sourceOptions = new Set();
@@ -129,7 +129,7 @@ test("every source-declared option is exposed by at least one command help", asy
   const builtInOptions = new Set(["--help", "--version"]);
   assert.deepEqual([...helpOptions].filter((option) => !sourceOptions.has(option) && !builtInOptions.has(option)), [],
     "help exposes options that are not declared in source");
-  assert.equal(sourceOptions.size, 151, "update this denominator when an option is intentionally added or removed");
+  assert.equal(sourceOptions.size, 150, "update this denominator when an option is intentionally added or removed");
 });
 
 test("every leaf accepts all of its declared options syntactically", async () => {
