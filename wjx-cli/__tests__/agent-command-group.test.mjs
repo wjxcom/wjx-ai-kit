@@ -1,10 +1,12 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { PassThrough, Writable } from "node:stream";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import * as zlibModule from "node:zlib";
 import { Command } from "commander";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -18,6 +20,8 @@ import {
   saveAgentToken,
 } from "../dist/lib/agent/credentials.js";
 import { agentExitCode, envelopeText, normalizeNextActionType } from "../dist/lib/agent/envelope.js";
+import { uploadAssetFile } from "../dist/lib/agent/asset-upload.js";
+import { imageToPdf, isImage, ImagePdfError } from "../dist/lib/agent/image-pdf.js";
 import {
   expandSchemaRefs,
   loadBundledAgentManifest,
@@ -32,8 +36,10 @@ import {
   getAgentBaseUrl,
   toDryRunPlan,
 } from "../dist/lib/agent/client.js";
-import { AGENT_COMMAND_BINDINGS, findAgentBindingDrift } from "../dist/lib/agent/bindings.js";
+import { AGENT_COMMAND_BINDINGS, SETTINGS_BLOCKS, findAgentBindingDrift } from "../dist/lib/agent/bindings.js";
 import { buildAgentMcpTools, createAgentMcpServer, envelopeToToolResult } from "../dist/lib/agent/mcp-server.js";
+import { MAX_BROWSER_CONFIRM_ATTEMPTS, runBrowserConfirmedWrite } from "../dist/lib/agent/browser-confirmation.js";
+import { confirmationHint } from "../dist/lib/agent/failures.js";
 import { registerAgentCommands } from "../dist/commands/agent.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -61,6 +67,35 @@ function failure(code, overrides = {}) {
   return { ok: false, code, message: `${code} 测试。`, retryable: false, request_id: "ag-20261021-0000ffff", ...overrides };
 }
 
+const CONFIRM_TOKEN = "0123456789abcdef0123456789abcdef";
+const CONFIRM_URL = `https://www.wjx.cn/newwjx/manage/AgentConfirm.aspx?t=${CONFIRM_TOKEN}`;
+
+/** survey_delete dry_run for a PAT caller: the token takes effect after the user confirms on the page. */
+function deletePreview(overrides = {}) {
+  return envelope({
+    message: "预演通过，没有删除。",
+    write_state: "not_written",
+    data: {
+      survey_id: "305186523", title: "门店满意度调查", status: "collecting", response_count: 128, restorable: true,
+      if_match: "v1", confirm_token: CONFIRM_TOKEN,
+      confirmation: { in_browser: true, url: CONFIRM_URL, expires_at: "2026-11-06T15:30:00+08:00" },
+      ...overrides,
+    },
+    next_actions: [{ type: "user_action", label: "在问卷星确认删除", url: CONFIRM_URL, then_operation: "survey_delete", hint: "请用户打开链接确认" }],
+  });
+}
+
+const confirmationPending = () => failure("CONFIRMATION_REQUIRED", {
+  write_state: "not_written",
+  next_actions: [{ type: "user_action", label: "在问卷星确认删除", url: CONFIRM_URL, then_operation: "survey_delete", hint: "确认后原样重试" }],
+});
+
+const confirmationInvalid = () => failure("REQUEST_INVALID", {
+  write_state: "not_written",
+  errors: [{ path: "/confirm_token", code: "CONFIRMATION_INVALID", message: "确认令牌已失效", fix: "重新带 dry_run=true 预演" }],
+  next_actions: [{ type: "fix_input", hint: "重新预演" }],
+});
+
 function mockFetch(responder) {
   const calls = [];
   const fetchImpl = async (url, init) => {
@@ -69,7 +104,8 @@ function mockFetch(responder) {
     const result = await responder(call, calls.length);
     if (result instanceof Error) throw result;
     const { status = 200, body } = result;
-    return new Response(typeof body === "string" ? body : JSON.stringify(body), {
+    // 204 (OSS PostObject success) cannot carry a body.
+    return new Response(status === 204 ? null : typeof body === "string" ? body : JSON.stringify(body), {
       status,
       headers: { "Content-Type": "application/json" },
     });
@@ -158,10 +194,251 @@ describe("wjx agent envelope semantics", () => {
   });
 });
 
+describe("wjx agent asset upload", () => {
+  const png = Buffer.from("89504E470D0A1A0A0000000D49484452000002800000016808060000", "hex");
+  const zip = Buffer.concat([Buffer.from("504B0304", "hex"), Buffer.alloc(60)]);
+  const options = (fetchImpl) => ({ baseUrl: "https://agent.example", token: "wjx_pat_test", timeoutMs: 5000, fetchImpl, maxRetries: 0 });
+  const image = {};
+
+  /** asset_upload returns the form, OSS accepts the POST, asset_upload_complete returns `asset`. */
+  function directUpload(form, asset) {
+    return mockFetch((call, n) => (n === 1 ? { body: envelope({ data: { upload: form } }) } : n === 2 ? { status: 204, body: "" }
+      : { body: envelope({ data: { asset } }) }));
+  }
+
+  test("every image applies for a direct upload: no inline Base64, the file part carries the form's Content-Type", async () => {
+    await withTempDir(async (dir) => {
+      const file = join(dir, "cover.png");
+      await writeFile(file, png);
+      const form = { upload_id: "a".repeat(32), host: "https://pubali.oss.example", fields: { key: "gallery/u/x.png", policy: "p", "Content-Type": "image/png" } };
+      const { fetchImpl, calls } = directUpload(form, { asset_id: "img_2", kind: "image", status: "ready" });
+      const result = await uploadAssetFile(file, image, manifest, options(fetchImpl));
+      assert.equal(result.ok, true);
+      assert.equal(result.data.asset.asset_id, "img_2");
+      assert.equal(calls.length, 3);
+      assert.match(calls[0].url, /\/agent\/v1\/assets$/);
+      assert.deepEqual(JSON.parse(calls[0].body), { file_name: "cover.png", content_type: "image/png", size: png.length });
+      assert.equal(calls[1].url, form.host);
+      assert.ok(calls[1].body instanceof FormData);
+      assert.deepEqual([...calls[1].body.keys()], ["key", "policy", "Content-Type", "file"], "the file is the last form field");
+      const part = calls[1].body.get("file");
+      assert.equal(part.type, form.fields["Content-Type"], "OSS checks the file part's Content-Type against the policy");
+      assert.equal(part.name, "cover.png");
+      assert.equal(Buffer.from(await part.arrayBuffer()).equals(png), true);
+      assert.match(calls[2].url, new RegExp(`/agent/v1/assets/uploads/${form.upload_id}/complete$`));
+    });
+  });
+
+  test("the file part takes the form's Content-Type even when the client knows no type (media library)", async () => {
+    await withTempDir(async (dir) => {
+      const file = join(dir, "handbook.pdf");
+      await writeFile(file, "%PDF-1.4 test");
+      const form = { upload_id: "b".repeat(32), host: "https://pubali.oss.example", fields: { key: "k", "Content-Type": "application/pdf" } };
+      const { fetchImpl, calls } = directUpload(form, { asset_id: "med_1", kind: "document", status: "pending_review" });
+      const result = await uploadAssetFile(file, { purpose: "document" }, manifest, options(fetchImpl));
+      assert.equal(result.ok, true);
+      assert.deepEqual(JSON.parse(calls[0].body), { purpose: "document", file_name: "handbook.pdf", size: 13 });
+      assert.equal(calls[1].body.get("file").type, "application/pdf");
+    });
+  });
+
+  test("an experiment zip names its survey and tool, and its asset comes back from completion", async () => {
+    await withTempDir(async (dir) => {
+      const file = join(dir, "stroop.zip");
+      await writeFile(file, zip);
+      const form = { upload_id: "c".repeat(32), host: "https://pubali.oss.example", fields: { key: "k", "Content-Type": "application/x-zip-compressed" } };
+      const asset = { asset_id: "exp_12", kind: "experiment", status: "processing", experiment_type: "PsychoPy", survey_id: "305186523" };
+      const { fetchImpl, calls } = directUpload(form, asset);
+      const result = await uploadAssetFile(file, { purpose: "experiment", surveyId: " 305186523 ", experimentType: "psychopy" }, manifest, options(fetchImpl));
+      assert.equal(result.ok, true);
+      assert.deepEqual(result.data.asset, asset);
+      assert.deepEqual(JSON.parse(calls[0].body),
+        { purpose: "experiment", survey_id: "305186523", experiment_type: "PsychoPy", file_name: "stroop.zip", size: zip.length });
+      assert.equal(calls[1].body.get("file").type, "application/x-zip-compressed");
+    });
+  });
+
+  test("an online-sign document names its survey; Word is sent as is for the API to convert", async () => {
+    await withTempDir(async (dir) => {
+      const file = join(dir, "agreement.docx");
+      await writeFile(file, zip);
+      const form = { upload_id: "d".repeat(32), host: "https://videowjx.oss.example", fields: { key: "k", "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document" } };
+      const asset = { asset_id: "osf_305186523_1700000000_abcdef", kind: "online_sign", status: "ready", pages: [{ page: 1, width: 700, height: 990 }] };
+      const { fetchImpl, calls } = directUpload(form, asset);
+      const result = await uploadAssetFile(file, { purpose: "online_sign", surveyId: "305186523" }, manifest, options(fetchImpl));
+      assert.equal(result.ok, true);
+      assert.deepEqual(result.data.asset, asset);
+      assert.deepEqual(JSON.parse(calls[0].body), { purpose: "online_sign", survey_id: "305186523", file_name: "agreement.docx", size: zip.length });
+      assert.equal(calls[1].body.get("file").type, form.fields["Content-Type"]);
+      const { fetchImpl: none, calls: rejected } = mockFetch(() => ({ body: envelope() }));
+      await assert.rejects(uploadAssetFile(file, { purpose: "online_sign" }, manifest, options(none)), /签署文件必须写 survey_id/);
+      await assert.rejects(uploadAssetFile(file, { purpose: "online_sign", surveyId: "1", experimentType: "jsPsych" }, manifest, options(none)), /只用于实验文件/);
+      assert.equal(rejected.length, 0);
+    });
+  });
+
+  test("an image signing document becomes a one-page PDF the size of the image before upload, like the web page", async () => {
+    await withTempDir(async (dir) => {
+      const file = join(dir, "seal.png");
+      await writeFile(file, tinyPng());
+      const form = { upload_id: "e".repeat(32), host: "https://videowjx.oss.example", fields: { key: "k", "Content-Type": "application/pdf" } };
+      const asset = { asset_id: "osf_305186523_1700000001_abcdef", kind: "online_sign", status: "ready" };
+      const { fetchImpl, calls } = directUpload(form, asset);
+      const result = await uploadAssetFile(file, { purpose: "online_sign", surveyId: "305186523" }, manifest, options(fetchImpl));
+      assert.equal(result.ok, true);
+      const applied = JSON.parse(calls[0].body);
+      assert.equal(applied.file_name, "seal.pdf");
+      const sent = Buffer.from(await calls[1].body.get("file").arrayBuffer());
+      assert.equal(sent.subarray(0, 8).toString("latin1"), "%PDF-1.7");
+      assert.equal(applied.size, sent.length);
+      assert.match(sent.toString("latin1"), /\/MediaBox \[0 0 2 1\]/);
+      const broken = join(dir, "broken.png");
+      await writeFile(broken, Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(20)]));
+      await assert.rejects(uploadAssetFile(broken, { purpose: "online_sign", surveyId: "1" }, manifest, options(fetchImpl)), /转成 PDF 失败/);
+    });
+  });
+
+  test("image to PDF: passthrough PNG, alpha into SMask, JPEG as is, unsupported PNG explained", () => {
+    const rgb = imageToPdf(tinyPng()).toString("latin1");
+    assert.match(rgb, /\/Predictor 15 \/Colors 3 \/BitsPerComponent 8 \/Columns 2/);
+    assert.doesNotMatch(rgb, /\/SMask/);
+    const rgba = imageToPdf(tinyPng(6, Buffer.from([255, 0, 0, 255, 0, 255, 0, 0]))).toString("latin1");
+    assert.match(rgba, /\/SMask 6 0 R/);
+    const sof = Buffer.from([0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 0x1e, 0x00, 0x28, 0x03]);
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x00, 0x00]), sof, Buffer.alloc(9), Buffer.from([0xff, 0xd9])]);
+    assert.equal(isImage(jpeg), true);
+    const jpegPdf = imageToPdf(jpeg);
+    assert.match(jpegPdf.toString("latin1"), /\/MediaBox \[0 0 40 30\][\s\S]*\/DCTDecode/);
+    assert.ok(jpegPdf.includes(jpeg), "JPEG embedded as is");
+    assert.throws(() => imageToPdf(tinyPng(2, Buffer.from([1, 2, 3, 4, 5, 6]), 1)), (error) => error instanceof ImagePdfError && /隔行扫描/.test(error.message));
+    assert.throws(() => imageToPdf(Buffer.from("%PDF-1.4")), /不是 jpg 或 png/);
+  });
+
+  test("experiment arguments are checked locally before any request", async () => {
+    await withTempDir(async (dir) => {
+      const file = join(dir, "stroop.zip");
+      await writeFile(file, zip);
+      const cover = join(dir, "cover.png");
+      await writeFile(cover, png);
+      const notZip = join(dir, "fake.zip");
+      await writeFile(notZip, "not a zip archive");
+      const { fetchImpl, calls } = mockFetch(() => ({ body: envelope() }));
+      const upload = (path, request) => uploadAssetFile(path, request, manifest, options(fetchImpl));
+      await assert.rejects(upload(file, { purpose: "experiment", experimentType: "jsPsych" }), /survey_id（--survey-id）/);
+      await assert.rejects(upload(file, { purpose: "experiment", surveyId: "1" }), /experiment_type（--experiment-type）：jsPsych 或 PsychoPy/);
+      await assert.rejects(upload(file, { purpose: "experiment", surveyId: "1", experimentType: "lab.js" }), /jsPsych 或 PsychoPy/);
+      await assert.rejects(upload(notZip, { purpose: "experiment", surveyId: "1", experimentType: "jsPsych" }), /不是 zip/);
+      await assert.rejects(upload(file, image), /--purpose experiment/, "a zip without purpose says which purpose to write");
+      await assert.rejects(upload(cover, { surveyId: "1" }), /只用于实验文件/);
+      await assert.rejects(upload(cover, { purpose: "banner" }), /purpose（--purpose）只能是/);
+      assert.equal(calls.length, 0);
+    });
+  });
+
+  const webp = Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("WEBPVP8 ")]);
+
+  test("an OSS failure is a retryable not_written envelope and completion is not called", async () => {
+    await withTempDir(async (dir) => {
+      const file = join(dir, "photo.webp");
+      await writeFile(file, webp);
+      const form = { upload_id: "d".repeat(32), host: "https://pubali.oss.example", fields: { key: "k", "Content-Type": "image/webp" } };
+      const ossError = "<Error><Code>AccessDenied</Code><Message>Invalid according to Policy</Message><RequestId>REQ1</RequestId>" +
+        "<StringToSign>secret</StringToSign></Error>";
+      const { fetchImpl, calls } = mockFetch((call, n) => (n === 1 ? { body: envelope({ data: { upload: form } }) } : { status: 403, body: ossError }));
+      const result = await uploadAssetFile(file, image, manifest, options(fetchImpl));
+      assert.equal(result.ok, false);
+      assert.equal(result.write_state, "not_written");
+      assert.equal(result.retryable, true);
+      assert.equal(calls.length, 2);
+      assert.equal(result.data.upload_id, form.upload_id);
+      assert.equal(result.data.oss_code, "AccessDenied");
+      assert.equal(result.data.oss_request_id, "REQ1");
+      assert.doesNotMatch(JSON.stringify(result), /secret/, "only Code and RequestId are kept from the OSS error");
+    });
+  });
+
+  test("an image's content type comes from the file header, and non-images fail locally", async () => {
+    await withTempDir(async (dir) => {
+      const renamed = join(dir, "photo.jpg");
+      await writeFile(renamed, png);
+      const form = { upload_id: "e".repeat(32), host: "https://pubali.oss.example", fields: { key: "k", "Content-Type": "image/png" } };
+      const { fetchImpl, calls } = directUpload(form, { asset_id: "img_3" });
+      const result = await uploadAssetFile(renamed, image, manifest, options(fetchImpl));
+      assert.equal(result.ok, true);
+      assert.equal(JSON.parse(calls[0].body).content_type, "image/png", "a png saved as .jpg is applied for as png");
+      const text = join(dir, "notes.png");
+      await writeFile(text, "not an image");
+      await assert.rejects(uploadAssetFile(text, image, manifest, options(fetchImpl)), /文件头/);
+      assert.equal(calls.length, 3);
+    });
+  });
+
+  test("a failed completion keeps the upload_id, and upload_id alone finishes it later", async () => {
+    await withTempDir(async (dir) => {
+      const file = join(dir, "cover.png");
+      await writeFile(file, png);
+      const form = { upload_id: "f".repeat(32), host: "https://pubali.oss.example", fields: { key: "k", "Content-Type": "image/png" } };
+      const { fetchImpl, calls } = mockFetch((call, n) => (n === 1 ? { body: envelope({ data: { upload: form } }) } : n === 2 ? { status: 200, body: "" }
+        : { status: 503, body: failure("SERVICE_UNAVAILABLE", { retryable: true, write_state: "not_written" }) }));
+      const result = await uploadAssetFile(file, image, manifest, options(fetchImpl));
+      assert.equal(result.ok, false);
+      assert.equal(result.data.upload_id, form.upload_id);
+      assert.match(result.next_actions[0].hint, new RegExp(`asset complete ${form.upload_id}`));
+      assert.ok(calls[2].headers["Idempotency-Key"], "completion carries its own idempotency key");
+
+      const again = mockFetch(() => ({ body: envelope({ data: { asset: { asset_id: "img_4" } } }) }));
+      const done = await uploadAssetFile(undefined, image, manifest, options(again.fetchImpl), form.upload_id);
+      assert.equal(done.ok, true);
+      assert.equal(again.calls.length, 1);
+      assert.match(again.calls[0].url, new RegExp(`/agent/v1/assets/uploads/${form.upload_id}/complete$`));
+    });
+  });
+
+  test("a direct upload timeout asks to finish the registration first", async () => {
+    await withTempDir(async (dir) => {
+      const file = join(dir, "cover.png");
+      await writeFile(file, png);
+      const form = { upload_id: "0".repeat(32), host: "https://pubali.oss.example", fields: { key: "k", "Content-Type": "image/png" } };
+      const timeout = Object.assign(new Error("timed out"), { name: "TimeoutError" });
+      const { fetchImpl } = mockFetch((call, n) => (n === 1 ? { body: envelope({ data: { upload: form } }) } : timeout));
+      const result = await uploadAssetFile(file, image, manifest, options(fetchImpl));
+      assert.equal(result.ok, false);
+      assert.equal(result.data.upload_id, form.upload_id);
+      assert.match(result.next_actions[0].hint, /ASSET_NOT_UPLOADED/);
+    });
+  });
+
+  test("unsupported or missing files fail locally without a request", async () => {
+    await withTempDir(async (dir) => {
+      const svg = join(dir, "a.svg");
+      await writeFile(svg, "<svg/>");
+      const clip = join(dir, "clip.mp4");
+      await writeFile(clip, "video");
+      const { fetchImpl, calls } = mockFetch(() => ({ body: envelope() }));
+      await assert.rejects(uploadAssetFile(svg, image, manifest, options(fetchImpl)), /png、jpg/);
+      await assert.rejects(uploadAssetFile(clip, image, manifest, options(fetchImpl)), /视频要写 --purpose video/);
+      await assert.rejects(uploadAssetFile(clip, { purpose: "audio" }, manifest, options(fetchImpl)), /音频只能是 mp3 文件/);
+      await assert.rejects(uploadAssetFile(join(dir, "none.png"), image, manifest, options(fetchImpl)), /无法读取/);
+      assert.equal(calls.length, 0);
+    });
+  });
+});
+
+/** Tool names the local MCP serves: local-only operations other than asset_upload are internal steps of the upload tool. */
+function servedTools(source) {
+  return source.operations.filter((item) => !item.local_client_only || item.name === "asset_upload").map((item) => item.name).sort();
+}
+
 describe("wjx agent manifest", () => {
-  test("bundled snapshot exposes the five operations with self-contained input schemas", () => {
+  test("bundled snapshot exposes the bound operations with self-contained input schemas", () => {
     assert.deepEqual(manifest.operations.map((item) => item.name).sort(), [
-      "capabilities_get", "survey_copy", "survey_create", "survey_get", "survey_publish",
+      "ai_homepage_create", "ai_homepage_get", "ai_homepage_publish", "ai_homepage_update", "ai_homepage_versions",
+      "ai_points_get", "ai_points_transaction_list", "ai_points_usage_summary",
+      "asset_get", "asset_import_url", "asset_upload", "asset_upload_complete",
+      "capabilities_get", "company_settings_get", "company_settings_update", "gallery_image_list", "media_library_list",
+      "survey_analysis_get", "survey_analysis_prepare", "survey_content_edit", "survey_content_get",
+      "survey_content_history", "survey_content_restore", "survey_copy", "survey_create",
+      "survey_delete", "survey_get", "survey_list", "survey_pause", "survey_publish", "survey_settings_get", "survey_settings_update",
     ]);
     for (const item of manifest.operations) {
       const schema = operationInputSchema(item, manifest);
@@ -235,8 +512,16 @@ describe("wjx agent command and manifest consistency", () => {
     const surfaces = commandSurfaces();
     assert.deepEqual(findAgentBindingDrift(manifest, (command) => surfaces.get(command)), []);
     assert.deepEqual([...surfaces.keys()].sort(), [
-      "agent", "agent.capabilities", "agent.login", "agent.logout", "agent.mcp",
-      "agent.survey", "agent.survey.copy", "agent.survey.create", "agent.survey.get", "agent.survey.publish",
+      "agent", "agent.asset", "agent.asset.complete", "agent.asset.gallery", "agent.asset.get", "agent.asset.import", "agent.asset.media",
+      "agent.asset.upload", "agent.capabilities", "agent.company", "agent.company.settings", "agent.company.settings.get",
+      "agent.company.settings.update", "agent.homepage", "agent.homepage.create", "agent.homepage.get", "agent.homepage.publish",
+      "agent.homepage.update", "agent.homepage.versions", "agent.login", "agent.logout", "agent.mcp",
+      "agent.points", "agent.points.get", "agent.points.transactions", "agent.points.usage",
+      "agent.survey", "agent.survey.analysis", "agent.survey.analysis.get", "agent.survey.analysis.prepare",
+      "agent.survey.content", "agent.survey.content.edit", "agent.survey.content.get", "agent.survey.content.history",
+      "agent.survey.content.restore", "agent.survey.copy", "agent.survey.create", "agent.survey.delete", "agent.survey.get",
+      "agent.survey.list", "agent.survey.pause", "agent.survey.publish", "agent.survey.settings", "agent.survey.settings.get",
+      "agent.survey.settings.update",
     ]);
   });
 
@@ -252,8 +537,8 @@ describe("wjx agent command and manifest consistency", () => {
     assert.ok(findAgentBindingDrift(renamed, lookup).some((problem) => /manifest parameter format has no CLI source/.test(problem)));
 
     const extra = structuredClone(manifest);
-    extra.operations.push({ ...structuredClone(operation("survey_get")), name: "survey_list", path: "/agent/v1/surveys" });
-    assert.ok(findAgentBindingDrift(extra, lookup).some((problem) => /survey_list: expected exactly one/.test(problem)));
+    extra.operations.push({ ...structuredClone(operation("survey_get")), name: "survey_archive", path: "/agent/v1/surveys/{survey_id}/archive" });
+    assert.ok(findAgentBindingDrift(extra, lookup).some((problem) => /survey_archive: expected exactly one/.test(problem)));
 
     const riskier = structuredClone(manifest);
     riskier.operations.find((item) => item.name === "survey_copy").risk = "write_outward";
@@ -269,12 +554,178 @@ describe("wjx agent command and manifest consistency", () => {
     await withTempDir(async (dir) => {
       const file = join(dir, "survey.json");
       await writeFile(file, JSON.stringify({ survey: { title: "T" }, questions: [{ qtype: "单选", title: "Q", select: ["A", "B"] }] }), "utf8");
-      const values = { file, validateOnly: true, qtypes: "单选", title: "副本", detailed: true, survey_id: "305186523" };
+      const settingsFile = join(dir, "settings.json");
+      await writeFile(settingsFile, JSON.stringify({ survey_id: "305186523", time: { end_at: null }, if_match: { time: "t1" } }), "utf8");
+      const opsFile = join(dir, "ops.json");
+      await writeFile(opsFile, JSON.stringify([{ op: "update", index: 1, set: { required: true } }]), "utf8");
+      const imageFile = join(dir, "cover.png");
+      await writeFile(imageFile, Buffer.from("89504E470D0A1A0A0000000D49484452", "hex"));
+      const companyFile = join(dir, "company.json");
+      await writeFile(companyFile, JSON.stringify({ hide_source: true, redirect: null }), "utf8");
+      const values = { file, validateOnly: true, qtypes: "单选", title: "副本", detailed: true, ifMatch: "v1", sections: "time", survey_id: "305186523",
+        contentFormat: "full", questions: "1-3", language: "en", historyVersion: "2", upload_id: "0".repeat(32), asset_id: "img_1", pageSize: "5",
+        url: "https://example.com/a.png", name: "a.png", kind: "video", before: "img_9", targetAccount: "sub1", copySettings: true, copyWorkflow: false };
       for (const binding of AGENT_COMMAND_BINDINGS) {
         const params = new Set([...binding.params.path, ...binding.params.query, ...binding.params.body]);
-        const args = binding.buildArgs(values);
+        const fileFor = binding.operation === "survey_settings_update" ? settingsFile : binding.operation === "survey_content_edit" ? opsFile
+          : binding.operation === "asset_upload" ? imageFile : binding.operation === "company_settings_update" ? companyFile : file;
+        const args = binding.buildArgs({ ...values, file: fileFor });
         for (const key of Object.keys(args)) assert.ok(params.has(key), `${binding.command} produced ${key}`);
       }
+    });
+  });
+
+  test("delete takes --confirm-token with --if-match and the drift check follows manifest confirm_token", () => {
+    const remove = AGENT_COMMAND_BINDINGS.find((item) => item.operation === "survey_delete");
+    assert.deepEqual(operation("survey_delete").params.body, ["if_match", "confirm_token", "dry_run"]);
+    assert.equal(remove.browserConfirmation, true);
+    assert.deepEqual(remove.buildArgs({ survey_id: "1", ifMatch: "v1", confirmToken: ` ${CONFIRM_TOKEN} ` }),
+      { survey_id: "1", if_match: "v1", confirm_token: CONFIRM_TOKEN });
+    assert.deepEqual(remove.buildArgs({ survey_id: "1" }), { survey_id: "1" });
+    assert.throws(() => remove.buildArgs({ survey_id: "1", confirmToken: CONFIRM_TOKEN }), /必须同时带 --if-match/);
+    assert.throws(() => remove.buildArgs({ survey_id: "1", ifMatch: "v1", confirmToken: CONFIRM_TOKEN, validateOnly: true }), /不能与 --validate-only/);
+    assert.throws(() => remove.buildArgs({ survey_id: "1", ifMatch: "v1", confirmToken: " " }), /--confirm-token 不能为空/);
+
+    const program = new Command();
+    registerAgentCommands(program);
+    const deleteCommand = program.commands.find((item) => item.name() === "agent").commands.find((item) => item.name() === "survey")
+      .commands.find((item) => item.name() === "delete");
+    const surface = { options: deleteCommand.options.map((option) => option.long), arguments: ["survey_id"] };
+    const lookup = (command) => (command === "agent.survey.delete" ? surface : { options: [], arguments: [] });
+    const noToken = structuredClone(manifest);
+    noToken.operations.find((item) => item.name === "survey_delete").params.body = ["if_match", "dry_run"];
+    const problems = findAgentBindingDrift(noToken, lookup).filter((problem) => problem.startsWith("agent.survey.delete"));
+    assert.ok(problems.some((problem) => /browserConfirmation differs from manifest confirm_token/.test(problem)), problems.join("\n"));
+    assert.ok(problems.some((problem) => /CLI source for confirm_token is not a manifest parameter/.test(problem)), problems.join("\n"));
+  });
+
+  test("gallery and media library lists bind to their own operations and query parameters", () => {
+    const binding = (command) => AGENT_COMMAND_BINDINGS.find((item) => item.command === command);
+    const gallery = binding("agent.asset.gallery");
+    const media = binding("agent.asset.media");
+    assert.equal(gallery.operation, "gallery_image_list");
+    assert.equal(media.operation, "media_library_list");
+    assert.equal(AGENT_COMMAND_BINDINGS.some((item) => item.operation === "asset_list"), false);
+    const galleryRequest = buildAgentRequest(operation("gallery_image_list"), gallery.buildArgs({ before: "img_9", pageSize: "10" }), { baseUrl: "https://agent.test" });
+    assert.equal(galleryRequest.method, "GET");
+    assert.equal(galleryRequest.url, "https://agent.test/agent/v1/gallery/images?before=img_9&page_size=10");
+    const mediaRequest = buildAgentRequest(operation("media_library_list"), media.buildArgs({ kind: "video", pageSize: "5" }), { baseUrl: "https://agent.test" });
+    assert.equal(mediaRequest.method, "GET");
+    assert.equal(mediaRequest.url, "https://agent.test/agent/v1/media-library?kind=video&page_size=5");
+    assert.equal(buildAgentRequest(operation("media_library_list"), media.buildArgs({}), { baseUrl: "https://agent.test" }).url,
+      "https://agent.test/agent/v1/media-library");
+  });
+
+  test("asset upload binds purpose, survey and experiment type; dry runs show the application without the file", async () => {
+    const upload = AGENT_COMMAND_BINDINGS.find((item) => item.operation === "asset_upload");
+    await withTempDir(async (dir) => {
+      const file = join(dir, "stroop.zip");
+      await writeFile(file, Buffer.concat([Buffer.from("504B0304", "hex"), Buffer.alloc(8)]));
+      const args = upload.buildArgs({ file, purpose: "experiment", surveyId: "305186523", experimentType: "jsPsych" });
+      assert.deepEqual(args, { purpose: "experiment", survey_id: "305186523", experiment_type: "jsPsych", file_name: "stroop.zip", size: 12 });
+      const request = buildAgentRequest(operation("asset_upload"), upload.previewArgs(args), { baseUrl: "https://agent.test" });
+      const body = JSON.parse(request.body);
+      assert.equal(body.content_base64, undefined);
+      assert.match(body.note, /Content-Type/);
+    });
+  });
+
+  test("publish passes --confirm-token through; copy, import and company settings map their options", async () => {
+    const binding = (name) => AGENT_COMMAND_BINDINGS.find((item) => item.operation === name);
+    for (const name of ["survey_publish", "ai_homepage_publish"]) {
+      assert.equal(operation(name).supports_dry_run, false, name);
+      assert.ok(operation(name).params.body.includes("confirm_token"), name);
+      assert.equal(binding(name).browserConfirmation, undefined, `${name} has no dry_run preview to take a token from`);
+    }
+    assert.deepEqual(binding("survey_publish").buildArgs({ survey_id: "1" }), { survey_id: "1" });
+    assert.deepEqual(binding("survey_publish").buildArgs({ survey_id: "1", confirmToken: ` ${CONFIRM_TOKEN} ` }), { survey_id: "1", confirm_token: CONFIRM_TOKEN });
+    assert.throws(() => binding("survey_publish").buildArgs({ survey_id: "1", confirmToken: " " }), /--confirm-token 不能为空/);
+    assert.deepEqual(binding("ai_homepage_publish").buildArgs({ survey_id: "1", versionId: "v3", confirmToken: CONFIRM_TOKEN }),
+      { survey_id: "1", version_id: "v3", confirm_token: CONFIRM_TOKEN });
+
+    const copy = binding("survey_copy");
+    assert.deepEqual(copy.buildArgs({ survey_id: "1" }), { survey_id: "1" }, "copy_workflow is left to the API default");
+    assert.deepEqual(copy.buildArgs({ survey_id: "1", targetAccount: "sub1", copySettings: true, copyWorkflow: false }),
+      { survey_id: "1", target_account: "sub1", copy_settings: true, copy_workflow: false });
+
+    const imported = binding("asset_import_url");
+    assert.equal(imported.idempotencyKey, true);
+    assert.deepEqual(imported.buildArgs({ url: "https://example.com/a.png", name: "封面" }), { url: "https://example.com/a.png", name: "封面" });
+    assert.throws(() => imported.buildArgs({}), /缺少 <url>/);
+
+    const company = binding("company_settings_update");
+    await withTempDir(async (dir) => {
+      const file = join(dir, "company.json");
+      await writeFile(file, `\uFEFF${JSON.stringify({ hide_source: false, redirect: null })}`, "utf8");
+      assert.deepEqual(company.buildArgs({ file, ifMatch: "cv1", validateOnly: true }), { hide_source: false, redirect: null, if_match: "cv1", dry_run: true });
+      await writeFile(file, JSON.stringify({ hide_source: true, if_match: "cv1" }), "utf8");
+      assert.throws(() => company.buildArgs({ file }), /if_match 用 --if-match 传/);
+      assert.throws(() => company.buildArgs({}), /必须用 --file 指定企业设置 JSON 文件/);
+    });
+    assert.deepEqual(binding("company_settings_get").buildArgs({}), {});
+  });
+
+  test("homepage commands read the page file, keep the publish forms apart and hide the page in dry runs", async () => {
+    const binding = (name) => AGENT_COMMAND_BINDINGS.find((item) => item.operation === name);
+    const create = binding("ai_homepage_create");
+    const update = binding("ai_homepage_update");
+    const publish = binding("ai_homepage_publish");
+    const get = binding("ai_homepage_get");
+    await withTempDir(async (dir) => {
+      const page = "<html><head><title>秋季发布会</title></head><body>v2</body></html>";
+      const file = join(dir, "page.html");
+      await writeFile(file, `\uFEFF${page}`, "utf8");
+      assert.deepEqual(create.buildArgs({ file, pageType: "poster" }), { html_content: page, page_type: "poster" });
+      assert.deepEqual(create.previewArgs(create.buildArgs({ file })), { html_content: `<${page.length} 个字符>` });
+      assert.throws(() => create.buildArgs({}), /必须用 --file 指定页面 HTML 文件/);
+      await writeFile(join(dir, "empty.html"), " ", "utf8");
+      assert.throws(() => create.buildArgs({ file: join(dir, "empty.html") }), /文件是空的/);
+      assert.deepEqual(update.buildArgs({ survey_id: "1", file, ifMatch: "hv1" }), { survey_id: "1", html_content: page, if_match: "hv1" });
+      assert.throws(() => update.buildArgs({ survey_id: "1", file }), /缺少 --if-match/);
+
+      assert.deepEqual(publish.buildArgs({ survey_id: "1" }), { survey_id: "1" }, "no page: publish the current page");
+      assert.deepEqual(publish.buildArgs({ survey_id: "1", versionId: "v3" }), { survey_id: "1", version_id: "v3" });
+      assert.deepEqual(publish.buildArgs({ survey_id: "1", file, ifMatch: "hv1", title: "秋季发布会" }),
+        { survey_id: "1", html_content: page, title: "秋季发布会", if_match: "hv1" });
+      assert.throws(() => publish.buildArgs({ survey_id: "1", file }), /带 --file 发布新页面时必填/);
+      assert.throws(() => publish.buildArgs({ survey_id: "1", file, ifMatch: "hv1", versionId: "v3" }), /--file 与 --version-id 只能写一个/);
+      assert.throws(() => publish.buildArgs({ survey_id: "1", title: "新标题" }), /--title 只能与 --file 一起用/);
+    });
+    assert.deepEqual(get.buildArgs({ survey_id: "1", html: false }), { survey_id: "1", include_html: false });
+    assert.deepEqual(get.buildArgs({ survey_id: "1", html: true, versionId: "v3" }), { survey_id: "1", version_id: "v3" });
+  });
+
+  test("content edit reads operations from the file and needs --if-match", async () => {
+    const binding = AGENT_COMMAND_BINDINGS.find((item) => item.operation === "survey_content_edit");
+    const restore = AGENT_COMMAND_BINDINGS.find((item) => item.operation === "survey_content_restore");
+    await withTempDir(async (dir) => {
+      const file = join(dir, "ops.json");
+      const ops = [{ op: "update_option", index: 2, option: 1, set: { title: "A" } }];
+      await writeFile(file, `\uFEFF${JSON.stringify({ operations: ops })}`, "utf8");
+      assert.deepEqual(binding.buildArgs({ survey_id: "1", file, ifMatch: "abc", validateOnly: true }),
+        { survey_id: "1", if_match: "abc", operations: ops, dry_run: true });
+      await writeFile(file, JSON.stringify(ops), "utf8");
+      assert.deepEqual(binding.buildArgs({ survey_id: "1", file, ifMatch: "abc" }).operations, ops);
+      assert.throws(() => binding.buildArgs({ survey_id: "1", file }), /缺少 --if-match/);
+      await writeFile(file, JSON.stringify({ operations: ops, if_match: "x" }), "utf8");
+      assert.throws(() => binding.buildArgs({ survey_id: "1", file, ifMatch: "abc" }), /if_match 用 --if-match 传/);
+      assert.deepEqual(restore.buildArgs({ survey_id: "1", ifMatch: "abc", historyVersion: "3" }), { survey_id: "1", if_match: "abc", version: 3 });
+      assert.throws(() => restore.buildArgs({ survey_id: "1", ifMatch: "abc", historyVersion: "0" }), /--history-version 必须是正整数/);
+    });
+  });
+
+  test("settings blocks follow the manifest and the command line decides the survey", async () => {
+    const settings = operation("survey_settings_update");
+    assert.deepEqual([...SETTINGS_BLOCKS, "if_match", "dry_run"], settings.params.body);
+    const binding = AGENT_COMMAND_BINDINGS.find((item) => item.operation === "survey_settings_update");
+    await withTempDir(async (dir) => {
+      const file = join(dir, "settings.json");
+      await writeFile(file, `\uFEFF${JSON.stringify({ survey_id: "1", time: { end_at: null } })}`, "utf8");
+      assert.throws(() => binding.buildArgs({ survey_id: "305186523", file }), /survey_id（1）与命令行的问卷编号 305186523 不一致/);
+      assert.deepEqual(binding.buildArgs({ survey_id: "1", file, validateOnly: true }), { time: { end_at: null }, survey_id: "1", dry_run: true });
+      assert.throws(() => binding.buildArgs({ survey_id: "1" }), /必须用 --file 指定设置 JSON 文件/);
+      await writeFile(file, "[1]", "utf8");
+      assert.throws(() => binding.buildArgs({ survey_id: "1", file }), /--file 必须是 JSON 对象，形如 \{"time"/);
     });
   });
 });
@@ -301,6 +752,21 @@ describe("wjx agent request building and retries", () => {
     const publish = buildAgentRequest(operation("survey_publish"), { survey_id: "305186523" }, base);
     assert.equal(publish.url, "https://agent.test/agent/v1/surveys/305186523/publish");
     assert.equal(publish.body, "{}");
+
+    const settings = buildAgentRequest(operation("survey_settings_update"), { survey_id: "305186523", time: { end_at: null }, if_match: { time: "t1" } }, base);
+    assert.equal(settings.method, "PATCH");
+    assert.equal(settings.url, "https://agent.test/agent/v1/surveys/305186523/settings");
+    assert.deepEqual(JSON.parse(settings.body), { time: { end_at: null }, if_match: { time: "t1" } });
+    assert.equal(settings.headers["Content-Type"], "application/json; charset=utf-8");
+
+    const pause = buildAgentRequest(operation("survey_pause"), { survey_id: "305186523", if_match: "p1" }, base);
+    assert.equal(pause.url, "https://agent.test/agent/v1/surveys/305186523/pause");
+    assert.deepEqual(JSON.parse(pause.body), { if_match: "p1" });
+
+    const remove = buildAgentRequest(operation("survey_delete"), { survey_id: "305186523", dry_run: true }, base);
+    assert.equal(remove.method, "POST");
+    assert.equal(remove.url, "https://agent.test/agent/v1/surveys/305186523/delete");
+    assert.deepEqual(JSON.parse(remove.body), { dry_run: true });
 
     const get = buildAgentRequest(operation("survey_get"), { survey_id: "305186523", response_format: "detailed" }, base);
     assert.equal(get.url, "https://agent.test/agent/v1/surveys/305186523?response_format=detailed");
@@ -386,6 +852,61 @@ describe("wjx agent request building and retries", () => {
     assert.match(result.envelope.next_actions[0].hint, /same-key-005/);
   });
 
+  test("per-survey claimed writes are not replayed while another write on the survey runs", async () => {
+    const busy = failure("OPERATION_IN_PROGRESS", { retryable: true, retry_after_seconds: 5, write_state: "not_written" });
+    for (const [name, args] of [
+      ["survey_publish", { survey_id: "1" }],
+      ["survey_pause", { survey_id: "1" }],
+      ["survey_delete", { survey_id: "1", if_match: "d1" }],
+      ["survey_settings_update", { survey_id: "1", time: { end_at: null } }],
+    ]) {
+      const waits = [];
+      const { fetchImpl, calls } = mockFetch(() => ({ status: 409, body: busy }));
+      const result = await executeAgentOperation(operation(name), args, { ...base, token: PAT, fetchImpl, maxRetries: 2, sleep: noSleep(waits) });
+      assert.equal(calls.length, 1, name);
+      assert.deepEqual(waits, [], name);
+      assert.deepEqual(result.envelope, busy, name);
+    }
+  });
+
+  test("an unknown settings update points at reading the requested blocks back", async () => {
+    const reset = Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNRESET" } });
+    const { fetchImpl, calls } = mockFetch(() => reset);
+    const args = { survey_id: "305186523", time: { end_at: null }, share_query: { statistics: "private" }, if_match: { time: "t1" } };
+    const result = await executeAgentOperation(operation("survey_settings_update"), args, { ...base, token: PAT, fetchImpl, maxRetries: 2, sleep: noSleep() });
+    assert.equal(calls.length, 1);
+    assert.equal(result.envelope.write_state, "unknown");
+    assert.equal(agentExitCode(result.envelope), 5);
+    assert.equal(result.envelope.next_actions[0].operation, "survey_settings_get");
+    assert.deepEqual(result.envelope.next_actions[0].args, { survey_id: "305186523", sections: "time,share_query" });
+  });
+
+  test("an unknown content edit points at reading the content version back", async () => {
+    const reset = Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNRESET" } });
+    const { fetchImpl, calls } = mockFetch(() => reset);
+    const args = { survey_id: "305186523", if_match: "v1", operations: [{ op: "update", index: 1, set: { required: true } }] };
+    const result = await executeAgentOperation(operation("survey_content_edit"), args, { ...base, token: PAT, fetchImpl, maxRetries: 2, sleep: noSleep() });
+    assert.equal(calls.length, 1);
+    assert.equal(result.envelope.write_state, "unknown");
+    assert.equal(result.envelope.next_actions[0].operation, "survey_content_get");
+    assert.deepEqual(result.envelope.next_actions[0].args, { survey_id: "305186523", format: "full" });
+
+    const translated = await executeAgentOperation(operation("survey_content_edit"), { ...args, language: "en" },
+      { ...base, token: PAT, fetchImpl, maxRetries: 2, sleep: noSleep() });
+    assert.deepEqual(translated.envelope.next_actions[0].args, { survey_id: "305186523", format: "full", language: "en" },
+      "a translation edit reads the same language back");
+  });
+
+  test("a dry run that fails in transport is not a write of unknown outcome", async () => {
+    const reset = Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNRESET" } });
+    const { fetchImpl, calls } = mockFetch(() => reset);
+    const args = { survey_id: "305186523", if_match: "v1", operations: [{ op: "update", index: 1, set: { required: true } }], dry_run: true };
+    const result = await executeAgentOperation(operation("survey_content_edit"), args, { ...base, token: PAT, fetchImpl, maxRetries: 2, sleep: noSleep() });
+    assert.equal(calls.length, 3, "a dry run is replayed like a read");
+    assert.equal(result.envelope.write_state, "not_written");
+    assert.equal(result.envelope.retryable, true);
+  });
+
   test("publish is not replayed after a transport failure and points at survey_get", async () => {
     const reset = Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNRESET" } });
     const { fetchImpl, calls } = mockFetch(() => reset);
@@ -395,6 +916,22 @@ describe("wjx agent request building and retries", () => {
     assert.equal(result.envelope.write_state, "unknown");
     assert.deepEqual(result.envelope.next_actions[0].args, { survey_id: "305186523" });
     assert.equal(result.envelope.next_actions[0].operation, "survey_get");
+  });
+
+  test("homepage writes and analysis preparation of unknown outcome point at their own reads", async () => {
+    const reset = Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNRESET" } });
+    for (const [name, args, read, readArgs] of [
+      ["ai_homepage_publish", { survey_id: "1" }, "ai_homepage_get", { survey_id: "1", include_html: false }],
+      ["ai_homepage_update", { survey_id: "1", html_content: "<html></html>", if_match: "hv1" }, "ai_homepage_get", { survey_id: "1", include_html: false }],
+      ["survey_analysis_prepare", { survey_id: "1" }, "survey_analysis_get", { survey_id: "1" }],
+    ]) {
+      const { fetchImpl, calls } = mockFetch(() => reset);
+      const result = await executeAgentOperation(operation(name), args, { ...base, token: PAT, fetchImpl, maxRetries: 2, sleep: noSleep() });
+      assert.equal(calls.length, 1, `${name} is not replayed`);
+      assert.equal(result.envelope.write_state, "unknown", name);
+      assert.equal(result.envelope.next_actions[0].operation, read, name);
+      assert.deepEqual(result.envelope.next_actions[0].args, readArgs, name);
+    }
   });
 
   test("a refused connection is a retryable not_written failure", async () => {
@@ -430,18 +967,76 @@ describe("wjx agent MCP tools", () => {
     const { client, close } = await connect(mockFetch(() => ({ body: envelope() })).fetchImpl);
     try {
       const { tools } = await client.listTools();
-      assert.deepEqual(tools.map((tool) => tool.name).sort(), manifest.operations.map((item) => item.name).sort());
+      assert.deepEqual(tools.map((tool) => tool.name).sort(), servedTools(manifest));
       for (const tool of tools) {
         const source = operation(tool.name);
         assert.equal(tool.title, source.title);
+        for (const [key, value] of Object.entries(source.annotations)) {
+          if (source.local_client_only && key === "openWorldHint") continue;
+          assert.equal(tool.annotations[key], value, `${tool.name}.${key}`);
+        }
+        if (source.local_client_only) {
+          // File upload is a local tool here: it takes a file path and does the direct upload and completion itself.
+          assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), ["experiment_type", "file_path", "purpose", "survey_id", "upload_id"]);
+          assert.deepEqual(tool.inputSchema.properties.purpose.enum, ["image", "video", "audio", "document", "experiment", "online_sign"]);
+          assert.match(tool.description, /图库/);
+          assert.doesNotMatch(tool.description, /图片素材库/);
+          assert.match(tool.description, /file_path/);
+          assert.equal(tool.annotations.openWorldHint, true, "the local upload sends a local file to a public link");
+          continue;
+        }
         assert.equal(tool.description, source.description);
-        for (const [key, value] of Object.entries(source.annotations)) assert.equal(tool.annotations[key], value, `${tool.name}.${key}`);
         assert.deepEqual(tool.inputSchema, operationInputSchema(source, manifest));
       }
       const publish = tools.find((tool) => tool.name === "survey_publish");
       assert.equal(publish.annotations.destructiveHint, false);
       assert.equal(publish.annotations.openWorldHint, true);
-      assert.deepEqual(buildAgentMcpTools(manifest).map((tool) => tool.name), manifest.operations.map((item) => item.name));
+      assert.deepEqual(buildAgentMcpTools(manifest).map((tool) => tool.name),
+        manifest.operations.filter((item) => !item.local_client_only || item.name === "asset_upload").map((item) => item.name));
+    } finally {
+      await close();
+    }
+  });
+
+  test("survey_delete takes confirm_token and CONFIRMATION_REQUIRED is a manifest code", async () => {
+    const tool = buildAgentMcpTools(manifest).find((item) => item.name === "survey_delete");
+    assert.equal(tool.inputSchema.properties.confirm_token.type, "string");
+    assert.match(tool.description, /confirm_token/);
+    assert.deepEqual(manifest.errors.CONFIRMATION_REQUIRED, { http_status: 428, retryable: false, next_action: "user_action" });
+    assert.ok(operation("survey_delete").errors.includes("CONFIRMATION_REQUIRED"));
+    assert.ok(manifest.schemas.Envelope.properties.code.enum.includes("CONFIRMATION_REQUIRED"));
+    assert.ok(manifest.schemas.SurveyStatusResult.properties.confirmation);
+
+    const { fetchImpl, calls } = mockFetch(() => ({ status: 428, body: confirmationPending() }));
+    const { client, close } = await connect(fetchImpl);
+    try {
+      const result = await client.callTool({ name: "survey_delete", arguments: { survey_id: "305186523", if_match: "v1", confirm_token: CONFIRM_TOKEN } });
+      assert.equal(result.isError, true);
+      assert.equal(result.structuredContent.code, "CONFIRMATION_REQUIRED");
+      assert.deepEqual(JSON.parse(calls[0].body), { if_match: "v1", confirm_token: CONFIRM_TOKEN });
+      assert.match(result.content[0].text, new RegExp(`打开 ${CONFIRM_URL.replace(/[.?]/g, "\\$&")}`));
+      assert.match(result.content[0].text, /不要自动重试，也不要自己打开链接代替用户确认/);
+      assert.equal(calls.length, 1, "the local MCP never retries a pending confirmation");
+    } finally {
+      await close();
+    }
+    assert.match(envelopeToToolResult(confirmationInvalid()).content[0].text, /重新带 dry_run=true 预演/);
+    assert.equal(confirmationHint(envelope(), "mcp"), undefined);
+    assert.equal(confirmationHint(failure("SURVEY_CHANGED"), "cli"), undefined);
+  });
+
+  test("the local upload tool needs an absolute path unless it only finishes a registration", async () => {
+    const { fetchImpl, calls } = mockFetch(() => ({ body: envelope({ data: { asset: { asset_id: "img_9" } } }) }));
+    const { client, close } = await connect(fetchImpl);
+    try {
+      const relative = await client.callTool({ name: "asset_upload", arguments: { file_path: "cover.png" } });
+      assert.equal(relative.isError, true);
+      assert.equal(relative.structuredContent.code, "REQUEST_INVALID");
+      assert.match(relative.structuredContent.message, /绝对路径/);
+      assert.equal(calls.length, 0);
+      const finished = await client.callTool({ name: "asset_upload", arguments: { upload_id: "f".repeat(32) } });
+      assert.equal(finished.isError, false);
+      assert.match(calls[0].url, /\/agent\/v1\/assets\/uploads\/f{32}\/complete$/);
     } finally {
       await close();
     }
@@ -517,6 +1112,179 @@ describe("wjx agent MCP tools", () => {
   test("tool text appends the existing upgrade guidance", () => {
     const result = envelopeToToolResult(failure("UPGRADE_REQUIRED", { message: "客户端版本过低。", data: { min_client_version: "0.5.0", upgrade_command: "npm install -g wjx-cli@latest" } }));
     assert.match(result.content[0].text, /请升级 wjx-cli 至 0\.5\.0 或更高版本：npm install -g wjx-cli@latest/);
+  });
+
+  test("tool content carries the envelope JSON for hosts that only forward content (same as the remote endpoint)", () => {
+    const envelope = failure("VALIDATION_FAILED", {
+      message: "请求里有 1 处问题。",
+      errors: [{ code: "FIELD_NOT_ALLOWED", path: "/questions/0/foo", message: "不支持的字段", fix: "删掉 foo" }],
+    });
+    const result = envelopeToToolResult(envelope);
+    assert.equal(result.content[1].type, "text");
+    assert.deepEqual(JSON.parse(result.content[1].text), result.structuredContent);
+    assert.equal(JSON.parse(result.content[1].text).errors[0].path, "/questions/0/foo");
+  });
+
+  test("content and settings reads carry the text or the data JSON as the second block, like the remote endpoint", async () => {
+    const text = "问卷：门店满意度调查\n\n1. 您本次光顾的是哪家门店？ [单选｜必答]\n  1) 人民广场店";
+    const read = envelope({ message: "共 1 题。", data: { survey_id: "305186523", format: "text", text, has_more: false } });
+    assert.equal(envelopeToToolResult(read, "survey_content_get").content[1].text, text);
+    assert.deepEqual(envelopeToToolResult(read, "survey_content_get").structuredContent, read);
+    const full = envelope({ data: { survey_id: "305186523", format: "full", questions: [{ index: 1, qtype: "单选" }] } });
+    assert.deepEqual(JSON.parse(envelopeToToolResult(full, "survey_content_get").content[1].text), full.data);
+    const settings = envelope({ data: { survey_id: "305186523", schedule: { end_time: null } } });
+    assert.deepEqual(JSON.parse(envelopeToToolResult(settings, "survey_settings_get").content[1].text), settings.data);
+    // Failures and other operations keep the envelope JSON
+    const denied = failure("SURVEY_NOT_FOUND", { data: { text: "不应出现" } });
+    assert.deepEqual(JSON.parse(envelopeToToolResult(denied, "survey_content_get").content[1].text), denied);
+    assert.deepEqual(JSON.parse(envelopeToToolResult(read, "survey_get").content[1].text), read);
+    assert.deepEqual(JSON.parse(envelopeToToolResult(read).content[1].text), read);
+
+    const extra = structuredClone(manifest);
+    extra.operations.push({ ...structuredClone(operation("survey_get")), name: "survey_content_get", path: "/agent/v1/surveys/{survey_id}/content" });
+    const { fetchImpl, calls } = mockFetch(() => ({ body: read }));
+    const server = createAgentMcpServer({ manifest: extra, env: { WJX_TOKEN: PAT, WJX_AGENT_BASE_URL: "https://agent.test" }, fetchImpl });
+    const client = new Client({ name: "agent-test", version: "1.0.0" });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    try {
+      const result = await client.callTool({ name: "survey_content_get", arguments: { survey_id: "305186523" } });
+      assert.equal(result.content[1].text, text);
+      assert.equal(result.structuredContent.data.text, text);
+      assert.match(String(calls[0].url), /\/agent\/v1\/surveys\/305186523\/content$/);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+});
+
+describe("wjx agent delete with browser confirmation", () => {
+  const remove = () => operation("survey_delete");
+
+  /** Answers are queued before the prompts, as typed by a user who presses Enter after each browser step. */
+  function terminal(answers = []) {
+    const input = new PassThrough();
+    input.isTTY = true;
+    for (const answer of answers) input.write(`${answer}\n`);
+    let text = "";
+    const output = new Writable({ write(chunk, _encoding, done) { text += chunk.toString(); done(); } });
+    return { input, output, text: () => text };
+  }
+
+  function flow(fetchImpl, io, overrides = {}) {
+    const confirms = [];
+    const run = runBrowserConfirmedWrite({
+      operation: remove(),
+      args: { survey_id: "305186523" },
+      execute: { baseUrl: "https://agent.test", token: PAT, fetchImpl, maxRetries: 2, sleep: noSleep() },
+      commandWords: "agent survey delete",
+      interactive: true,
+      confirm: async () => { confirms.push(io.text()); },
+      cancelled: () => new Error("cancelled by user"),
+      input: io.input,
+      output: io.output,
+      ...overrides,
+    });
+    return { run, confirms };
+  }
+
+  test("interactive: previews, shows the link, waits for Enter and retries once the page is not yet confirmed", async () => {
+    const deleted = envelope({ write_state: "written", data: { survey_id: "305186523", status: "deleted" } });
+    const { fetchImpl, calls } = mockFetch((_call, n) => ({ body: n === 1 ? deletePreview() : n === 2 ? confirmationPending() : deleted }));
+    const io = terminal(["", ""]);
+    const { run, confirms } = flow(fetchImpl, io);
+    const result = await run;
+    assert.deepEqual(result.envelope, deleted);
+    assert.equal(result.hinted, false);
+    assert.deepEqual(calls.map((call) => JSON.parse(call.body)), [
+      { dry_run: true },
+      { if_match: "v1", confirm_token: CONFIRM_TOKEN },
+      { if_match: "v1", confirm_token: CONFIRM_TOKEN },
+    ]);
+    const text = io.text();
+    assert.match(text, /将删除问卷：门店满意度调查（305186523）/);
+    assert.match(text, /状态：收集中；有效答卷：128 份；删除后可在网页回收站还原/);
+    assert.ok(text.includes(CONFIRM_URL), text);
+    assert.match(text, /在浏览器确认后按回车继续（输入 n 取消）/);
+    assert.match(text, new RegExp(`还可重试 ${MAX_BROWSER_CONFIRM_ATTEMPTS - 1} 次`));
+    // The local confirmation (--yes or y/N) comes after the survey is shown and before the link.
+    assert.equal(confirms.length, 1);
+    assert.match(confirms[0], /将删除问卷/);
+    assert.ok(!confirms[0].includes(CONFIRM_URL));
+  });
+
+  test("interactive: stops after the last attempt with the command to finish later, or when the user cancels", async () => {
+    const pending = mockFetch((_call, n) => ({ body: n === 1 ? deletePreview() : confirmationPending() }));
+    const io = terminal(["", "", "", ""]);
+    const result = await flow(pending.fetchImpl, io).run;
+    assert.equal(result.envelope.code, "CONFIRMATION_REQUIRED");
+    assert.equal(result.hinted, true);
+    assert.equal(pending.calls.length, 1 + MAX_BROWSER_CONFIRM_ATTEMPTS);
+    assert.ok(io.text().includes(`确认后执行：wjx --yes agent survey delete 305186523 --if-match v1 --confirm-token ${CONFIRM_TOKEN}`), io.text());
+
+    const cancel = mockFetch(() => ({ body: deletePreview() }));
+    const cancelIo = terminal(["n"]);
+    await assert.rejects(flow(cancel.fetchImpl, cancelIo).run, /cancelled by user/);
+    assert.equal(cancel.calls.length, 1, "nothing is sent after the user cancels");
+    assert.match(cancelIo.text(), /已取消，没有删除/);
+  });
+
+  test("non-interactive: returns the preview, link and token without waiting or local confirmation", async () => {
+    const { fetchImpl, calls } = mockFetch(() => ({ body: deletePreview() }));
+    const io = terminal();
+    const { run, confirms } = flow(fetchImpl, io, { interactive: false });
+    const result = await run;
+    const body = result.envelope;
+    assert.equal(calls.length, 1);
+    assert.deepEqual(confirms, []);
+    assert.equal(body.ok, false);
+    assert.equal(body.code, "CONFIRMATION_REQUIRED");
+    assert.equal(body.write_state, "not_written");
+    assert.equal(body.retryable, false);
+    assert.equal(body.request_id, deletePreview().request_id);
+    assert.equal(body.data.confirm_token, CONFIRM_TOKEN);
+    assert.equal(body.data.if_match, "v1");
+    assert.equal(body.data.title, "门店满意度调查");
+    assert.equal(body.data.confirmation.url, CONFIRM_URL);
+    assert.equal(body.next_actions.length, 1);
+    const [action] = body.next_actions;
+    assert.equal(action.type, "user_action");
+    assert.equal(action.url, CONFIRM_URL);
+    assert.equal(action.then_operation, "survey_delete");
+    assert.ok(action.hint.includes(`wjx --yes agent survey delete 305186523 --if-match v1 --confirm-token ${CONFIRM_TOKEN}`), action.hint);
+    assert.match(action.hint, /不要自动重试，也不要自己打开链接代替用户确认/);
+    assert.equal(agentExitCode(body), 1);
+    assert.equal(result.hinted, true);
+    assert.ok(io.text().includes(CONFIRM_URL));
+  });
+
+  test("the user's --if-match wins; already deleted and token-less previews need no browser step", async () => {
+    const own = mockFetch((_call, n) => ({ body: n === 1 ? deletePreview({ if_match: "v2" }) : envelope() }));
+    await flow(own.fetchImpl, terminal([""]), { args: { survey_id: "305186523", if_match: "v1" } }).run;
+    assert.deepEqual(own.calls.map((call) => JSON.parse(call.body)), [
+      { if_match: "v1", dry_run: true },
+      { if_match: "v1", confirm_token: CONFIRM_TOKEN },
+    ]);
+
+    const gone = envelope({ data: { survey_id: "305186523", status: "deleted", already_deleted: true } });
+    const already = mockFetch(() => ({ body: gone }));
+    const { run, confirms } = flow(already.fetchImpl, terminal());
+    assert.deepEqual((await run).envelope, gone);
+    assert.equal(already.calls.length, 1);
+    assert.deepEqual(confirms, []);
+
+    const rejected = failure("SURVEY_NOT_FOUND", { next_actions: [{ type: "ask_user", hint: "h" }] });
+    const missing = mockFetch(() => ({ body: rejected }));
+    assert.deepEqual((await flow(missing.fetchImpl, terminal()).run).envelope, rejected);
+    assert.equal(missing.calls.length, 1);
+
+    const inEffect = mockFetch((_call, n) => ({ body: n === 1 ? deletePreview({ confirmation: { in_browser: false, url: null } }) : envelope() }));
+    const direct = flow(inEffect.fetchImpl, terminal(), { interactive: false });
+    await direct.run;
+    assert.equal(direct.confirms.length, 1);
+    assert.deepEqual(JSON.parse(inEffect.calls[1].body), { if_match: "v1", confirm_token: CONFIRM_TOKEN });
   });
 });
 
@@ -641,6 +1409,69 @@ describe("wjx agent CLI", () => {
     });
   });
 
+  test("list, history, analysis, homepage and points commands map flags to their parameters", async () => {
+    await withAgentFixture(envelope({ data: {} }), async ({ fixture, runAgent }) => {
+      const runs = [
+        ["agent", "survey", "list", "--keyword", "满意度", "--status", "collecting,paused", "--starred", "--page-size", "50"],
+        ["agent", "survey", "content", "history", "305186523", "--before-version", "21"],
+        ["agent", "survey", "analysis", "prepare", "305186523", "--mode", "async", "--refresh"],
+        ["agent", "survey", "analysis", "get", "305186523", "--task-id", `an_${"0".repeat(32)}`, "--q-offset", "20"],
+        ["agent", "homepage", "get", "305186523", "--no-html"],
+        ["agent", "homepage", "versions", "305186523"],
+        ["agent", "points", "get"],
+        ["agent", "points", "transactions", "--period", "last_7_days", "--kind", "purchase"],
+        ["agent", "points", "usage", "--group-by", "survey", "--source", "agent"],
+      ];
+      for (const args of runs) {
+        const result = await runAgent(args);
+        assert.equal(result.exitCode, 0, `${args.join(" ")}: ${result.stdout}${result.stderr}`);
+      }
+      const requests = fixture.requests();
+      const at = (i) => new URL(requests[i].path, fixture.baseUrl);
+      assert.equal(at(0).pathname, "/agent/v1/surveys");
+      assert.deepEqual(Object.fromEntries(at(0).searchParams),
+        { keyword: "满意度", status: "collecting,paused", starred: "true", page_size: "50" });
+      assert.equal(requests[1].path, "/agent/v1/surveys/305186523/content/history?before_version=21");
+      assert.equal(requests[2].method, "POST");
+      assert.equal(requests[2].path, "/agent/v1/surveys/305186523/analysis");
+      assert.deepEqual(JSON.parse(requests[2].body), { mode: "async", refresh: true });
+      assert.equal(requests[2].headers["idempotency-key"], undefined);
+      assert.equal(at(3).searchParams.get("q_offset"), "20");
+      assert.equal(requests[4].path, "/agent/v1/ai-homepages/305186523?include_html=false");
+      assert.equal(requests[5].path, "/agent/v1/ai-homepages/305186523/versions");
+      assert.equal(requests[6].path, "/agent/v1/account/ai-points");
+      assert.deepEqual(Object.fromEntries(at(7).searchParams), { period: "last_7_days", kind: "purchase" });
+      assert.equal(at(8).pathname, "/agent/v1/account/ai-points/usage");
+      assert.deepEqual(Object.fromEntries(at(8).searchParams), { group_by: "survey", source: "agent" });
+    });
+  });
+
+  test("homepage create keys the request; update and publish need confirmation and send the page", async () => {
+    await withAgentFixture(envelope({ write_state: "written", data: { survey_id: "305186523", if_match: "hv2" } }), async ({ fixture, runAgent }) => {
+      const file = join(fixture.tempDir, "page.html");
+      const page = "<html><head><title>秋季发布会</title></head><body>v2</body></html>";
+      await writeFile(file, page, "utf8");
+      const created = await runAgent(["agent", "homepage", "create", "--file", file, "--page-type", "poster"]);
+      assert.equal(created.exitCode, 0, created.stdout + created.stderr);
+      const refused = await runAgent(["--non-interactive", "agent", "homepage", "publish", "305186523", "--file", file, "--if-match", "hv1"]);
+      assert.equal(parseStdout(refused).code, "CONFIRMATION_REQUIRED");
+      const refusedUpdate = await runAgent(["--non-interactive", "agent", "homepage", "update", "305186523", "--file", file, "--if-match", "hv1"]);
+      assert.equal(parseStdout(refusedUpdate).code, "CONFIRMATION_REQUIRED");
+      const published = await runAgent(["--yes", "agent", "homepage", "publish", "305186523", "--file", file, "--if-match", "hv1"]);
+      assert.equal(published.exitCode, 0, published.stdout + published.stderr);
+      const [create, publish] = fixture.requests();
+      assert.equal(create.path, "/agent/v1/ai-homepages");
+      assert.deepEqual(JSON.parse(create.body), { html_content: page, page_type: "poster" });
+      assert.match(create.headers["idempotency-key"], UUID);
+      assert.equal(publish.path, "/agent/v1/ai-homepages/305186523/publish");
+      assert.deepEqual(JSON.parse(publish.body), { html_content: page, if_match: "hv1" });
+      assert.equal(publish.headers["idempotency-key"], undefined);
+
+      const plan = parseStdout(await runAgent(["--dry-run", "agent", "homepage", "create", "--file", file])).data.plans[0];
+      assert.deepEqual(JSON.parse(plan.body), { html_content: `<${page.length} 个字符>` }, "dry run does not print the page");
+    });
+  });
+
   test("publish requires confirmation and then posts an empty body without a key", async () => {
     await withAgentFixture(envelope({ write_state: "written", data: { status: "collecting" } }), async ({ fixture, runAgent }) => {
       const refused = await runAgent(["--non-interactive", "agent", "survey", "publish", "305186523"]);
@@ -657,6 +1488,110 @@ describe("wjx agent CLI", () => {
       assert.equal(request.body, "{}");
       assert.equal(request.headers["idempotency-key"], undefined);
     });
+  });
+
+  test("settings get maps --sections to the query and requires it", async () => {
+    await withAgentFixture(envelope({ data: { versions: { time: "t1" } } }), async ({ fixture, runAgent }) => {
+      const read = await runAgent(["--non-interactive", "agent", "survey", "settings", "get", "305186523", "--sections", "time,share_query"]);
+      assert.equal(read.exitCode, 0, read.stdout + read.stderr);
+      const [request] = fixture.requests();
+      assert.equal(request.method, "GET");
+      assert.equal(request.path, "/agent/v1/surveys/305186523/settings?sections=time%2Cshare_query");
+      const missing = await runAgent(["agent", "survey", "settings", "get", "305186523"]);
+      assert.equal(missing.exitCode, 2);
+      assert.match(parseStdout(missing).message, /必须用 --sections/);
+      assert.equal(fixture.requests().length, 1);
+    });
+  });
+
+  test("settings update previews without confirmation and writes only after confirmation", async () => {
+    await withAgentFixture(envelope({ write_state: "not_written", data: { changed: true } }), async ({ fixture, runAgent }) => {
+      const file = join(fixture.tempDir, "settings.json");
+      const body = { time: { end_at: "2026-11-30T18:00:00+08:00" }, if_match: { time: "t1" } };
+      await writeFile(file, JSON.stringify(body), "utf8");
+      const preview = await runAgent(["--non-interactive", "agent", "survey", "settings", "update", "305186523", "--file", file, "--validate-only"]);
+      assert.equal(preview.exitCode, 0, preview.stdout + preview.stderr);
+      const [dryRun] = fixture.requests();
+      assert.equal(dryRun.method, "PATCH");
+      assert.equal(dryRun.path, "/agent/v1/surveys/305186523/settings");
+      assert.deepEqual(JSON.parse(dryRun.body), { ...body, dry_run: true });
+      assert.equal(dryRun.headers["idempotency-key"], undefined);
+
+      const refused = await runAgent(["--non-interactive", "agent", "survey", "settings", "update", "305186523", "--file", file]);
+      assert.equal(parseStdout(refused).code, "CONFIRMATION_REQUIRED");
+      assert.equal(fixture.requests().length, 1);
+
+      const confirmed = await runAgent(["--yes", "agent", "survey", "settings", "update", "305186523", "--file", file]);
+      assert.equal(confirmed.exitCode, 0, confirmed.stdout);
+      assert.deepEqual(JSON.parse(fixture.requests()[1].body), body);
+
+      const missing = await runAgent(["--yes", "agent", "survey", "settings", "update", "305186523"]);
+      assert.equal(missing.exitCode, 2);
+      assert.match(parseStdout(missing).message, /必须用 --file 指定设置 JSON 文件/);
+      assert.equal(fixture.requests().length, 2);
+    });
+  });
+
+  test("pause and delete with a confirm token require local confirmation; the delete preview does not", async () => {
+    await withAgentFixture(envelope({ write_state: "written", data: { status: "paused" } }), async ({ fixture, runAgent }) => {
+      const refused = await runAgent(["--non-interactive", "agent", "survey", "pause", "305186523"]);
+      assert.equal(parseStdout(refused).code, "CONFIRMATION_REQUIRED");
+      const refusedDelete = await runAgent(["--non-interactive", "agent", "survey", "delete", "305186523", "--if-match", "d1", "--confirm-token", CONFIRM_TOKEN]);
+      assert.equal(refusedDelete.exitCode, 1);
+      assert.equal(parseStdout(refusedDelete).code, "CONFIRMATION_REQUIRED");
+      assert.equal(parseStdout(refusedDelete).next_actions[0].type, "ask_user");
+      const missingVersion = await runAgent(["--yes", "agent", "survey", "delete", "305186523", "--confirm-token", CONFIRM_TOKEN]);
+      assert.equal(missingVersion.exitCode, 2);
+      assert.match(parseStdout(missingVersion).message, /必须同时带 --if-match/);
+      assert.equal(fixture.requests().length, 0);
+
+      assert.equal((await runAgent(["--yes", "agent", "survey", "pause", "305186523", "--if-match", "p1"])).exitCode, 0);
+      assert.equal((await runAgent(["--non-interactive", "agent", "survey", "delete", "305186523", "--validate-only"])).exitCode, 0);
+      assert.equal((await runAgent(["--yes", "agent", "survey", "delete", "305186523", "--if-match", "d1", "--confirm-token", CONFIRM_TOKEN])).exitCode, 0);
+      const [pause, preview, remove] = fixture.requests();
+      assert.equal(pause.method, "POST");
+      assert.equal(pause.path, "/agent/v1/surveys/305186523/pause");
+      assert.deepEqual(JSON.parse(pause.body), { if_match: "p1" });
+      assert.equal(preview.path, "/agent/v1/surveys/305186523/delete");
+      assert.deepEqual(JSON.parse(preview.body), { dry_run: true });
+      assert.deepEqual(JSON.parse(remove.body), { if_match: "d1", confirm_token: CONFIRM_TOKEN });
+      assert.ok([pause, preview, remove].every((request) => request.headers["idempotency-key"] === undefined));
+    });
+  });
+
+  test("delete without a token previews and, without a terminal, returns the link and token instead of waiting", async () => {
+    const respond = ({ request }) => (JSON.parse(request.body).dry_run === true ? deletePreview() : envelope({ write_state: "written" }));
+    await withAgentFixture(respond, async ({ fixture, runAgent }) => {
+      for (const args of [["--yes"], ["--non-interactive"], []]) {
+        const result = await runAgent([...args, "agent", "survey", "delete", "305186523"]);
+        assert.equal(result.exitCode, 1, result.stdout + result.stderr);
+        const body = parseStdout(result);
+        assert.equal(body.code, "CONFIRMATION_REQUIRED");
+        assert.equal(body.data.confirm_token, CONFIRM_TOKEN);
+        assert.equal(body.next_actions[0].type, "user_action");
+        assert.equal(body.next_actions[0].url, CONFIRM_URL);
+        assert.ok(result.stderr.includes(CONFIRM_URL), result.stderr);
+        assert.ok(result.stderr.includes(`wjx --yes agent survey delete 305186523 --if-match v1 --confirm-token ${CONFIRM_TOKEN}`), result.stderr);
+      }
+      const requests = fixture.requests();
+      assert.equal(requests.length, 3, "only the preview is sent");
+      assert.ok(requests.every((request) => JSON.parse(request.body).dry_run === true));
+    });
+  });
+
+  test("delete with a token passes CONFIRMATION_REQUIRED and CONFIRMATION_INVALID through with a hint and no retry", async () => {
+    for (const [body, exitCode, hint] of [
+      [confirmationPending(), 1, /打开 https:\/\/www\.wjx\.cn\/newwjx\/manage\/AgentConfirm\.aspx\?t=0123456789abcdef0123456789abcdef 核对并确认.*不要自动重试，也不要自己打开链接代替用户确认/],
+      [confirmationInvalid(), 2, /确认令牌已失效.*去掉 --confirm-token 重新执行/],
+    ]) {
+      await withAgentFixture(body, async ({ fixture, runAgent }) => {
+        const result = await runAgent(["--yes", "agent", "survey", "delete", "305186523", "--if-match", "v1", "--confirm-token", CONFIRM_TOKEN]);
+        assert.equal(result.exitCode, exitCode, body.code);
+        assert.deepEqual(parseStdout(result), body);
+        assert.match(result.stderr, hint);
+        assert.equal(fixture.requests().length, 1);
+      });
+    }
   });
 
   test("agent credentials never fall back to the OpenAPI ApiKey", async () => {
@@ -749,6 +1684,19 @@ describe("wjx agent CLI", () => {
     });
   });
 
+  test("survey create help carries the request shape and the qtype catalog from the manifest", async () => {
+    await withAgentFixture(envelope(), async ({ runAgent, fixture }) => {
+      const help = await runAgent(["agent", "survey", "create", "--help"]);
+      assert.equal(help.exitCode, 0);
+      assert.match(help.stdout, /"questions": \[\{"qtype": "单选"/);
+      assert.match(help.stdout, /不需要先 --validate-only 或 capabilities/);
+      assert.match(help.stdout, /题型速查/);
+      assert.match(help.stdout, /单选、多选、下拉框.* → select\*/);
+      assert.match(help.stdout, /考试（survey\.type 必须是 exam）/);
+      assert.equal(fixture.requests().length, 0, "help never calls the API");
+    });
+  });
+
   test("wjx agent mcp serves tools from the live manifest over stdio", async () => {
     const remote = structuredClone(manifest);
     remote.operations.find((item) => item.name === "survey_get").title = "读取问卷状态（远程）";
@@ -793,7 +1741,7 @@ describe("wjx agent CLI", () => {
       await client.connect(transport);
       try {
         const { tools } = await client.listTools();
-        assert.deepEqual(tools.map((tool) => tool.name).sort(), manifest.operations.map((item) => item.name).sort());
+        assert.deepEqual(tools.map((tool) => tool.name).sort(), servedTools(manifest));
         assert.equal(tools.find((tool) => tool.name === "survey_get").title, operation("survey_get").title);
       } finally {
         await client.close();
@@ -801,3 +1749,23 @@ describe("wjx agent CLI", () => {
     });
   });
 });
+
+/** 2×1 PNG（filter 0）：color 2 RGB by default; pixels are the raw samples of the one row. */
+function tinyPng(color = 2, pixels = Buffer.from([255, 0, 0, 0, 255, 0]), interlace = 0) {
+  const { deflateSync, crc32 } = zlibModule;
+  const chunk = (kind, body) => {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(body.length);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(Buffer.concat([Buffer.from(kind, "latin1"), body])) >>> 0);
+    return Buffer.concat([length, Buffer.from(kind, "latin1"), body, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(2, 0);
+  header.writeUInt32BE(1, 4);
+  header[8] = 8;
+  header[9] = color;
+  header[12] = interlace;
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", header),
+    chunk("IDAT", deflateSync(Buffer.concat([Buffer.from([0]), pixels]))), chunk("IEND", Buffer.alloc(0))]);
+}

@@ -1,0 +1,20 @@
+import { type AgentTokenResolution } from "./credentials.js";
+import { type AgentEnvelope } from "./envelope.js";
+/** No usable Agent API token; the OpenAPI ApiKey is deliberately not a fallback. */
+export declare function missingTokenEnvelope(credential: AgentTokenResolution, isWrite: boolean): AgentEnvelope;
+export interface ErrorEnvelopeOptions {
+    /** The command would have written through the API; adds write_state: not_written. */
+    isWrite?: boolean;
+    /** Local commands (login/logout) never send a request, so the note is omitted. */
+    local?: boolean;
+}
+/** Convert a pre-send failure into an envelope whose code drives the agent exit code. */
+export declare function errorEnvelope(error: unknown, options?: ErrorEnvelopeOptions): AgentEnvelope;
+/**
+ * Extra guidance for the server-side confirmation of a write (confirm_token of survey_delete, and of
+ * survey_publish / ai_homepage_publish when the account requires publish confirmation):
+ * CONFIRMATION_REQUIRED (the user has not confirmed on the wjx.cn page yet) and
+ * CONFIRMATION_INVALID (expired, used or stale token). `cli` is the stderr line of `wjx agent`;
+ * `mcp` is appended to the tool result text of `wjx agent mcp`.
+ */
+export declare function confirmationHint(envelope: AgentEnvelope, surface: "cli" | "mcp"): string | undefined;

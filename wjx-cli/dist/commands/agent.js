@@ -1,0 +1,611 @@
+import { CliErrorHandled } from "../lib/errors.js";
+import { findAgentCommandBinding } from "../lib/agent/bindings.js";
+import { AgentInputError, AGENT_BASE_URL_ENV, DEFAULT_AGENT_BASE_URL } from "../lib/agent/client.js";
+import { AGENT_TOKEN_ENV } from "../lib/agent/credentials.js";
+import { errorEnvelope } from "../lib/agent/failures.js";
+import { findAgentOperation, loadBundledAgentManifest } from "../lib/agent/manifest.js";
+import { runAgentLogin, runAgentLogout, runAgentMcp, runAgentOperationCommand, writeAgentEnvelope, } from "../lib/agent/runtime.js";
+const AGENT_HELP = `
+创建问卷：wjx agent survey create --help 里有问卷 JSON 写法与题型速查（全部题型名与字段），
+  按它写好文件直接创建即可，不需要先查 capabilities 或 --validate-only。
+
+输出（仅 wjx agent 命令组）：
+  结果信封以 JSON 写到 stdout，失败时同样写到 stdout（其他 wjx 命令把失败写到 stderr）。
+  信封字段：ok、code、message、write_state、retryable、retry_after_seconds、data、
+  previews、errors、warnings、next_actions、request_id、error_id（服务端记了错误日志时的编号，联系客服时提供）；空字段不输出。
+  wjx agent mcp 的 stdout 只用于 MCP 协议，启动失败信息写到 stderr。
+
+退出码（仅 wjx agent 命令组）：
+  0 成功；2 需修正输入；3 需重新授权；4 可重试（自动重试已用尽）；
+  5 写入结果未知（不要直接重试，先确认结果）；1 其他，包括需要用户确认（CONFIRMATION_REQUIRED，按 next_actions 处理）。
+
+凭据与地址：
+  只读取环境变量 ${AGENT_TOKEN_ENV} 或 wjx agent login 保存的个人访问令牌；
+  不使用 WJX_API_KEY、--api-key 或 --profile。
+  ${AGENT_BASE_URL_ENV} 指定智能体 API 地址，默认 ${DEFAULT_AGENT_BASE_URL}。
+
+预演与校验：
+  --dry-run 只打印脱敏后的请求计划，不发送请求；
+  --validate-only（create、copy、content edit、content restore、settings update、delete、company settings update）让服务端完整校验但不写入，
+  不需要确认。建卷、复制一般不需要先校验：直接提交时做同样的完整校验，不通过不会写入，
+  并一次列出全部问题。修改设置建议先 --validate-only，把改动告诉用户；删除不带 --confirm-token 时自动预演。
+
+确认：publish、pause、delete、settings update、content edit、content restore、homepage update、homepage publish、company settings update
+  会改变答题者能否填写、问卷或企业设置、题目或对外的页面，需要 --yes 或在终端交互确认（--validate-only 除外）。delete 另要用户在问卷星网页确认（见 survey delete --help），
+  开启了发布验证的账号 publish、homepage publish 也要用户在网页确认（见 survey publish --help），--yes 不能代替网页确认。
+  wjx agent mcp 不做本地确认：由宿主按工具注解（destructiveHint 等）请用户审批，
+  服务端另有预演（dry_run）、版本核对（if_match）与删除的网页确认（confirm_token）。
+
+重试：create、copy、homepage create、asset import 带幂等键，遇到可重试的结果用同一个键自动重试；publish、pause、delete、
+  settings update、content edit、content restore、homepage update、homepage publish、company settings update 按问卷或企业占位、不按内容去重，
+  另一个写操作正在执行（OPERATION_IN_PROGRESS）时不自动重试，先重新读取再决定是否再次调用。
+  homepage publish 遇到 AI 审核中（AI_REVIEW_PENDING）时按回包的等待时间原样重试，接着等同一次审核、不重复扣点。
+  asset upload 带幂等键；文件一律先申请直传、直传到 OSS 后再登记，直传或登记失败时按回包的 next_actions 处理
+  （登记没完成的用 wjx agent asset complete <upload_id>），不要用上次的幂等键重新上传。
+`;
+/** Extra help for `asset upload`: where each kind of file goes and when it can be used. */
+const ASSET_UPLOAD_HELP = `
+文件去向（都是先申请直传、把文件直传到 OSS、再自动登记）：
+  图片 png、jpg、jpeg、gif、webp，不超过 10 MB：进图库（问卷星网页“图库选择”里的那个图库），回包有图片链接，按文件头判断类型。
+  --purpose video（mp4、avi、mov、wmv）、audio（mp3）、document（pdf、doc、docx、xls、xlsx、ppt、pptx、txt）：进多媒体素材库，
+    只对企业版付费用户开放、按个数计配额；视频要转码、音频文档要客服审核，asset get 的 status 为 ready 后才能放进题干（文档不能放进题干）。
+  --purpose experiment --survey-id <问卷编号> --experiment-type jsPsych|PsychoPy：实验嵌入题的实验文件（zip，根目录要有 index.html，
+    不超过 50 MB），只能用在这份问卷里；回包 status 为 processing 时过几秒用 wjx agent asset get <asset_id> 再查，ready 后再写进实验嵌入题。
+  --purpose online_sign --survey-id <问卷编号>：在线签署题的签署文件（pdf、doc、docx、jpg、jpeg、png，不超过 20 MB）：图片在本机先转成单页 PDF（同网页），Word 由服务端转成 PDF，
+    回包带每页尺寸，只能用在这份问卷的在线签署题里。
+`;
+/** Extra help for `company settings update`: the request file shape and the if_match rule. */
+const COMPANY_SETTINGS_UPDATE_HELP = `
+设置 JSON 写法（--file 指向的文件，内容原样作为请求体；if_match 用 --if-match 传）：
+  {"hide_source": true,
+   "redirect": {"url": "https://example.com/done", "delivery": "get"},
+   "data_push": {"url": "https://example.com/push", "secret": "s1"},
+   "exam_push_global": {"survey_id": "305186523"}}
+  只写要改的块，按字段合并，没写的不变；null 清除整块（exam_push_global 为 null 取消全局）。
+  设置跳转、推送、全局阅卷推送会把答卷发到外部，关闭隐藏来源会让结果里显示答题者来源：
+  先 --validate-only 把 data.changes、data.effects 与 data.following 告诉用户，同意后带 --if-match <data.version> 与 --yes 正式修改；
+  返回 SURVEY_CHANGED 说明企业设置已被修改，重新读取后再决定。
+`;
+/** Extra help for `survey settings update`: the request file shape and the if_match rule. */
+const SETTINGS_UPDATE_HELP = `
+设置 JSON 写法（--file 指向的文件，内容原样作为请求体）：
+  {"time": {"end_at": "2026-11-30T18:00:00+08:00"},
+   "answer_limits": {"per_device": {"max": 1, "period": "total"}},
+   "if_match": {"time": "<versions.time>"}}
+  块名与字段名同 wjx agent survey settings get 的返回：只写要改的块和字段，省略的不变，null 表示清除；
+  一次可以改多个块，全部校验通过才写入。
+  会把答卷发到外部、公开结果、动用奖品资金或不可撤销的修改必须带 if_match
+  （块名 → 版本，取自 settings get 或 --validate-only 回包的 data.versions）。
+  先 --validate-only 查看 data.changes 与 data.effects，再带 --yes 正式修改。
+`;
+/** Extra help for `survey content edit`: the operations file and the version rule. */
+const CONTENT_EDIT_HELP = `
+修改操作 JSON 写法（--file 指向的文件：操作数组，或 {"operations": [...]}）：
+  [{"op": "update", "index": 2, "expect_title": "您通常在", "set": {"required": true, "limits": {"max_select": 3}}},
+   {"op": "update_option", "index": 2, "option": 1, "set": {"title": "工作日午餐"}},
+   {"op": "add_options", "index": 2, "options": [{"title": "其他"}]},
+   {"op": "insert", "after": 2, "question": {"qtype": "单选", "title": "是否愿意回访", "select": ["愿意", "不愿意"]}}]
+  先 wjx agent survey content get <survey_id> --content-format full：index 用回包的 index，--if-match 用 data.editing.version。
+  一批里的编号都指读取时的内容；整批全部生效或都不生效，问题一次列全。
+  {"op": "move", "index": 5, "after": 0}（after 写题目编号，0 表示最前，"end" 表示末尾）
+  {"op": "duplicate", "index": 3}、{"op": "convert_qtype", "index": 5, "qtype": "多选"}
+  op 还有 update_survey、delete、delete_options、set_options、resync_linked，字段写法见操作说明（wjx agent mcp 的工具说明）。
+  图片先在图库里找（wjx agent asset gallery），没有时用 wjx agent asset upload 上传或 asset import 按网址导入：
+  题干写 set.media [{"asset_id": …}]，选项写 update_option 的 set.image {"asset_id": …}；
+  题干里的视频、音频用多媒体素材库里 status 为 ready 的素材（wjx agent asset media）；
+  选项与行的文字在所有操作里都叫 title：insert 的选项写成 {"title": "选项文字", "image": {"asset_id": …}}。
+  计分题（量表等）追加选项要带 value；改译文加 --language <语言代码>。
+  先 --validate-only 查看 data.changes 与 data.impacts 并告诉用户，再带 --yes 正式修改；
+  返回 SURVEY_CHANGED 时重新 content get 后再改，不要原样重试。修改前的内容存为 data.history_version，
+  可用 wjx agent survey content restore <survey_id> --history-version <n> --if-match <当前 data.editing.version> 撤销。
+`;
+/** Extra help for `survey delete`: the browser confirmation of the delete. */
+const SURVEY_DELETE_HELP = `
+删除要用户在问卷星网页上确认（--yes 只是本地确认，不能代替网页确认）：
+  wjx agent survey delete <survey_id>
+    在终端里运行：先预演并显示将删除的问卷（标题、状态、答卷数），打印确认链接；
+    用户在已登录问卷星的浏览器打开链接、核对后点“确认删除”，回到终端按回车即删除。
+    被其他程序或智能体调用（没有终端，或 --non-interactive）：不等待，输出预演结果、确认链接与 confirm_token，
+    退出码 1、code 为 CONFIRMATION_REQUIRED、next_actions 为 user_action。请用户打开链接确认后执行：
+  wjx --yes agent survey delete <survey_id> --if-match <data.if_match> --confirm-token <data.confirm_token>
+  令牌 10 分钟内有效、只能用一次。还没确认时返回 CONFIRMATION_REQUIRED：请用户确认后原样重新执行，不要自动重试，
+  也不要自己打开链接代替用户确认。令牌失效（errors[0].code 为 CONFIRMATION_INVALID）时去掉 --confirm-token 重新执行，重新预演。
+  --validate-only 只预演，同样返回确认链接与 confirm_token。问卷已在回收站时直接返回成功（already_deleted）。
+`;
+/** Extra help for `survey publish` and `homepage publish`: the browser confirmation of publishing. */
+const PUBLISH_CONFIRM_HELP = `
+发布验证：问卷星开启了发布验证时，个人访问令牌的发布要用户先在问卷星网页确认（--yes 只是本地确认，不能代替网页确认）：
+  第一次执行返回 CONFIRMATION_REQUIRED（退出码 1），data.confirmation.url 是确认页，data.confirm_token 是确认令牌；
+  请用户在已登录问卷星的浏览器打开确认页核对并确认，然后用相同参数加 --confirm-token <data.confirm_token> 重新执行。
+  不要自动重试，也不要自己打开链接代替用户确认。没有开启发布验证时不需要 --confirm-token。
+`;
+/** Extra help for the homepage commands: the page file and the publish forms. */
+const HOMEPAGE_HELP = `
+页面文件（--file）：完整页面的 HTML 源码（含 <html>、<head>、<body>），最长 200000 个字符，按 UTF-8 读取，原样作为 html_content。
+  为通过安全检查：不写 onclick=、onload= 这类 on 开头紧跟等号的写法（事件用 addEventListener），不写 javascript: 链接；
+  页面有 <script> 时不出现 innerHTML、outerHTML、document.write、location.hash、sendBeacon 或键盘事件监听。
+流程：homepage create 建草稿（访问者打不开）→ 用户看过预览、明确要求发布时 homepage publish（发布前有 AI 内容审核，扣 AI 点数）。
+  还没发布过的草稿用 homepage update 整页替换（--if-match 用 homepage get --no-html 或上次回包的 data.if_match）；
+  发布过的主页用 homepage publish --file 新页面 --if-match 发布新版本，或 homepage publish --version-id 把历史版本放回线上
+  （版本见 homepage versions）。不带 --file、--version-id 时发布当前页面（草稿首次发布或恢复发布已暂停的主页）。
+`;
+/**
+ * Answer limits are not part of survey_create (the API rejects them with
+ * FIELD_NOT_ALLOWED); they are set afterwards through content edit. Without
+ * this note callers conclude the limit cannot be set at all.
+ */
+const LIMITS_HELP = `
+限选、字数、数值范围（如“最多选 3 项”）：建卷时不能写（写了回 FIELD_NOT_ALLOWED），建好后用 content edit 设置，不要只写进题干：
+  wjx agent survey content get <survey_id> --content-format full  → data.editing.version 作为 --if-match
+  wjx agent survey content edit <survey_id> --if-match <version> --file ops.json --yes，ops.json 如
+  [{"op": "update", "index": 1, "set": {"limits": {"max_select": 3}}}]
+  limits 的键：多选 min_select、max_select；矩阵多选 min_select_per_row、max_select_per_row；
+  填空 min_length、max_length（数字、小数验证的填空为 min_value、max_value）。
+`;
+/** Line the API starts the qtype catalog with inside the survey_create description. */
+const QTYPE_CATALOG_HEADING = "\n题型速查（";
+/**
+ * Extra help for `survey create`: the request file shape plus the qtype
+ * catalog (canonical qtype names and their fields) taken from the bundled
+ * manifest, so a caller can write a correct file without probing first.
+ */
+function surveyCreateHelp() {
+    const description = findAgentOperation(loadBundledAgentManifest(), "survey_create")?.description ?? "";
+    const start = description.indexOf(QTYPE_CATALOG_HEADING);
+    const catalog = start >= 0 ? `${description.slice(start)}\n` : "";
+    return `
+问卷 JSON 写法（--file 指向的文件，内容原样作为请求体）：
+  {"survey": {"title": "门店满意度调查", "type": "survey"},
+   "questions": [{"qtype": "单选", "title": "您光顾的门店", "select": ["人民广场店", "徐家汇店"]},
+                 {"qtype": "简答题", "title": "其他建议", "required": false}]}
+  全部题目一次提交；survey.type 取 survey、assessment、vote、exam、form、democratic_review，缺省 survey。
+
+直接创建即可，不需要先 --validate-only 或 capabilities：校验不通过时不会创建任何问卷，
+并一次列出全部问题（path 定位、fix 给改法、example 是正确写法），改完重新提交一次即可。
+${catalog}${LIMITS_HELP}`;
+}
+function bindingFor(command) {
+    const binding = findAgentCommandBinding(command);
+    if (!binding)
+        throw new Error(`missing agent command binding: ${command}`);
+    return binding;
+}
+/** Parse errors inside the group keep the agent output contract: envelope on stdout, exit 2. */
+function agentExitOverride(error) {
+    if (error.code === "commander.helpDisplayed" || error.code === "commander.version")
+        throw error;
+    const message = error.code === "commander.help"
+        ? "缺少子命令，运行 wjx agent --help 查看可用命令"
+        : error.message.replace(/^error:\s*/i, "");
+    writeAgentEnvelope(errorEnvelope(new AgentInputError(message)));
+    throw new CliErrorHandled();
+}
+export function registerAgentCommands(program) {
+    const agent = program
+        .command("agent")
+        .description("问卷星智能体 API：查询能力，查询、创建、复制、发布、读取问卷，读取、修改与恢复题目，读取与修改设置、暂停、删除到回收站，"
+        + "准备与读取分析数据，AI 主页，AI 点数，图库与多媒体素材库，企业统一设置，以及本地 MCP 服务器")
+        .exitOverride(agentExitOverride)
+        .addHelpText("after", AGENT_HELP);
+    const capabilities = bindingFor("agent.capabilities");
+    agent
+        .command("capabilities")
+        .description("查询账号可用的问卷类型、题型、发布前缺少的条件和令牌权限范围（建卷前不必调用，题型名与字段见 survey create --help）")
+        .option("--qtypes <list>", "逗号分隔的题型名（最多 20 个），返回这些题型的字段、约束和示例")
+        .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+        .action(async (_opts, cmd) => {
+        await runAgentOperationCommand(program, cmd, capabilities);
+    });
+    const survey = agent.command("survey").description("问卷操作（智能体 API）");
+    const create = bindingFor("agent.survey.create");
+    survey
+        .command("create")
+        .description("按完整问卷结构创建草稿问卷（不会发布），返回答题预览链接")
+        .option("--file <path>", "问卷 JSON 文件：{\"survey\": {...}, \"questions\": [...]}，内容原样作为请求体（写法与题型速查见下方）")
+        .option("--validate-only", "只校验与发布预检，不创建（请求体 dry_run: true）；一般不需要，直接创建时做同样的校验，不通过不会创建")
+        .option("--idempotency-key <key>", "幂等键（8-64 位字母、数字或 -）；不传时自动生成，重试时复用")
+        .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+        .addHelpText("after", () => surveyCreateHelp())
+        .action(async (_opts, cmd) => {
+        await runAgentOperationCommand(program, cmd, create);
+    });
+    const copy = bindingFor("agent.survey.copy");
+    survey
+        .command("copy")
+        .description("把一份能管理的问卷复制为新的草稿问卷（同网页“复制问卷”）")
+        .argument("<survey_id>", "源问卷编号")
+        .option("--title <title>", "新问卷标题；不传时用原标题加“（副本）”")
+        .option("--target-account <owner>", "复制到本企业的其他账号（survey list 里的 owner）；只有企业版的系统管理员、未分组的问卷管理员可用")
+        .option("--copy-settings", "问卷设置一并复制（同网页“复制问卷内容及设置”）；默认只复制问卷内容")
+        .option("--copy-workflow", "一并复制流程审批设置（只有企业版的系统管理员、未分组的问卷管理员复制开通了流程审批的问卷时可用，这时默认复制）")
+        .option("--no-copy-workflow", "不复制流程审批设置")
+        .option("--validate-only", "只让服务端校验，不复制（请求体 dry_run: true）")
+        .option("--idempotency-key <key>", "幂等键（8-64 位字母、数字或 -）；不传时自动生成，重试时复用")
+        .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+        .action(async (surveyId, _opts, cmd) => {
+        await runAgentOperationCommand(program, cmd, copy, { survey_id: surveyId });
+    });
+    const publish = bindingFor("agent.survey.publish");
+    survey
+        .command("publish")
+        .description("发布问卷（对外生效：发布后答题者即可填写）；需要 --yes 或交互确认")
+        .argument("<survey_id>", "要发布的问卷编号")
+        .option("--confirm-token <token>", "开启了发布验证时：上次回包（CONFIRMATION_REQUIRED）的 data.confirm_token，用户在网页确认后带上（见下方）")
+        .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+        .addHelpText("after", PUBLISH_CONFIRM_HELP)
+        .action(async (surveyId, _opts, cmd) => {
+        await runAgentOperationCommand(program, cmd, publish, { survey_id: surveyId });
+    });
+    const list = bindingFor("agent.survey.list");
+    survey
+        .command("list")
+        .description("分页查询自己的问卷：标题、类型、状态、审核状态、答卷数、时间、文件夹；按名称找问卷编号用 --keyword")
+        .option("--keyword <text>", "问卷标题里包含的文字（按原文匹配，最多 30 字）")
+        .option("--survey-id <id>", "只查这一份问卷")
+        .option("--type <list>", "问卷类型，逗号分隔：survey、assessment、vote、evaluation_360、exam、form、user_system、teaching_evaluation、democratic_review、ai_homepage")
+        .option("--status <list>", "状态，逗号分隔：draft、collecting、paused、deleted、blocked、pending_confirmation；不写时为 draft,collecting,paused,pending_confirmation")
+        .option("--review-status <status>", "审核状态：approved、pending、rejected、realname_required")
+        .option("--owner <owner>", "me（默认）、all（可查看范围内的全部问卷）或账号名")
+        .option("--folder <name>", "文件夹名（包含其中的子文件夹；--owner all 时不能用）")
+        .option("--starred", "只列加了星标的问卷")
+        .option("--time-field <field>", "--from、--to 按哪个时间筛选：created（默认）、updated、published")
+        .option("--from <time>", "起始时间（含），如 2026-10-01 或 2026-10-01T08:00:00+08:00，不带时区按北京时间")
+        .option("--to <time>", "截止时间（不含），格式同 --from")
+        .option("--sort <order>", "updated_desc（默认）、updated_asc、created_desc、created_asc、published_desc、published_asc、id_desc、id_asc")
+        .option("--page <n>", "页码（从 1 开始）；has_more 为 true 时翻页")
+        .option("--page-size <n>", "每页份数（1-100，默认 20）")
+        .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+        .action(async (_opts, cmd) => {
+        await runAgentOperationCommand(program, cmd, list);
+    });
+    const get = bindingFor("agent.survey.get");
+    survey
+        .command("get")
+        .description("读取问卷基本信息与状态：能否填写及原因、审核结论、题数、答卷数、开始与截止时间和各类链接")
+        .argument("<survey_id>", "问卷编号")
+        .option("--detailed", "附逐题摘要（response_format=detailed）")
+        .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+        .action(async (surveyId, _opts, cmd) => {
+        await runAgentOperationCommand(program, cmd, get, { survey_id: surveyId });
+    });
+    const content = survey.command("content").description("问卷题目：读取、修改、恢复历史版本（智能体 API）");
+    const contentGet = bindingFor("agent.survey.content.get");
+    content
+        .command("get")
+        .description("读取问卷题目；要修改题目时用 --content-format full，回包 data.editing.version 作为修改的 --if-match")
+        .argument("<survey_id>", "问卷编号")
+        .option("--content-format <format>", "text（默认，适合阅读）、full（修改用，带 index 与 editing）、create（可直接作为 survey create 的 questions）")
+        .option("--questions <range>", "题目编号范围，如 5、3-8、21-")
+        .option("--language <code>", "多语言问卷的语言版本代码")
+        .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+        .action(async (surveyId, _opts, cmd) => {
+        await runAgentOperationCommand(program, cmd, contentGet, { survey_id: surveyId });
+    });
+    const contentEdit = bindingFor("agent.survey.content.edit");
+    content
+        .command("edit")
+        .description("按题修改问卷题目（改字段、改选项、插入、复制、删除、移动题目，转换题型，追加、删除、重排选项，改译文）；需要 --yes 或交互确认")
+        .argument("<survey_id>", "问卷编号")
+        .option("--file <path>", "修改操作 JSON 文件：操作数组或 {\"operations\": [...]}（写法见下方）")
+        .option("--if-match <version>", "必填：content get --content-format full 回包的 data.editing.version，或上次修改回包的 data.version")
+        .option("--validate-only", "只校验并返回 changes、impacts，不写入（请求体 dry_run: true），不需要确认")
+        .option("--language <code>", "改某个语言版本的译文（只能改文字）：语言代码；--if-match 用 content get 带同一个 --language 读到的 data.editing.version")
+        .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+        .addHelpText("after", CONTENT_EDIT_HELP)
+        .action(async (surveyId, _opts, cmd) => {
+        await runAgentOperationCommand(program, cmd, contentEdit, { survey_id: surveyId });
+    });
+    const contentRestore = bindingFor("agent.survey.content.restore");
+    content
+        .command("restore")
+        .description("把题目恢复到某个历史版本（撤销 content edit）；需要 --yes 或交互确认")
+        .argument("<survey_id>", "问卷编号")
+        .option("--history-version <n>", "必填：要恢复的历史版本号，用 wjx agent survey content history <survey_id> 列出，或取修改回包的 data.history_version")
+        .option("--if-match <version>", "必填：当前版本 data.editing.version")
+        .option("--validate-only", "只返回会恢复哪些改动（changes），不写入，不需要确认")
+        .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+        .action(async (surveyId, _opts, cmd) => {
+        await runAgentOperationCommand(program, cmd, contentRestore, { survey_id: surveyId });
+    });
+    const contentHistory = bindingFor("agent.survey.content.history");
+    content
+        .command("history")
+        .description("按页列出题目的历史版本（新的在前）：version、保存时间、原因与当时的答卷数，version 用于 content restore")
+        .argument("<survey_id>", "问卷编号")
+        .option("--before-version <n>", "翻页：上一页回包的 data.next_before_version；第一页不写")
+        .option("--page-size <n>", "每页个数（1-50，默认 20）")
+        .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+        .action(async (surveyId, _opts, cmd) => {
+        await runAgentOperationCommand(program, cmd, contentHistory, { survey_id: surveyId });
+    });
+    const settings = survey.command("settings").description("问卷设置与状态（智能体 API）");
+    const settingsGet = bindingFor("agent.survey.settings.get");
+    settings
+        .command("get")
+        .description("读取问卷设置块与发布、审核状态，回包的 versions 是修改设置、暂停、删除时的 if_match")
+        .argument("<survey_id>", "问卷编号")
+        .option("--sections <list>", "要读取的块，逗号分隔：publish_status、review_status、time、password、after_submit、answer_limits、submit_control、share_query、wechat、url_params 等")
+        .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+        .action(async (surveyId, _opts, cmd) => {
+        await runAgentOperationCommand(program, cmd, settingsGet, { survey_id: surveyId });
+    });
+    const settingsUpdate = bindingFor("agent.survey.settings.update");
+    settings
+        .command("update")
+        .description("修改问卷设置（时间、答题密码、作答次数、提交控制、提交后显示、分享与查询、微信、自定义链接等）；需要 --yes 或交互确认")
+        .argument("<survey_id>", "问卷编号")
+        .option("--file <path>", "设置 JSON 文件：{\"<块名>\": {...}, \"if_match\": {...}}，内容原样作为请求体（写法见下方）")
+        .option("--validate-only", "只校验并返回改动清单、效果与版本，不写入（请求体 dry_run: true），不需要确认")
+        .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+        .addHelpText("after", SETTINGS_UPDATE_HELP)
+        .action(async (surveyId, _opts, cmd) => {
+        await runAgentOperationCommand(program, cmd, settingsUpdate, { survey_id: surveyId });
+    });
+    const pause = bindingFor("agent.survey.pause");
+    survey
+        .command("pause")
+        .description("暂停收集中的问卷（答题者立即不能填写，并退出互填社区）；需要 --yes 或交互确认")
+        .argument("<survey_id>", "要暂停的问卷编号")
+        .option("--if-match <version>", "可选：survey settings get --sections publish_status 回包的 data.versions.publish_status；问卷在读取后变化时返回 SURVEY_CHANGED")
+        .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+        .action(async (surveyId, _opts, cmd) => {
+        await runAgentOperationCommand(program, cmd, pause, { survey_id: surveyId });
+    });
+    const remove = bindingFor("agent.survey.delete");
+    survey
+        .command("delete")
+        .description("把问卷删除到回收站（可在网页回收站还原）；需要用户在问卷星网页确认，并带 --yes 或交互确认")
+        .argument("<survey_id>", "要删除的问卷编号")
+        .option("--if-match <version>", "预演回包的 data.if_match；带 --confirm-token 时必填，不带时自动预演取得")
+        .option("--confirm-token <token>", "预演回包的 data.confirm_token（用户已在网页确认后带上，10 分钟内有效、只能用一次）；不带时自动预演并给出确认链接")
+        .option("--validate-only", "只校验并返回将删除的问卷、if_match、confirm_token 与确认链接，不删除（请求体 dry_run: true），不需要确认")
+        .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+        .addHelpText("after", SURVEY_DELETE_HELP)
+        .action(async (surveyId, _opts, cmd) => {
+        await runAgentOperationCommand(program, cmd, remove, { survey_id: surveyId });
+    });
+    const analysis = survey.command("analysis").description("问卷分析数据：逐题频数统计、开放题与人口学变量清单、答卷数据文件（智能体 API）");
+    const analysisPrepare = bindingFor("agent.survey.analysis.prepare");
+    analysis
+        .command("prepare")
+        .description("准备分析数据（不改问卷）：答卷少时本次返回 status=ready；答卷多时转后台返回 task_id，用 analysis get --task-id 查看进度，不要重复准备")
+        .argument("<survey_id>", "要分析的问卷编号")
+        .option("--mode <mode>", "auto（默认，答卷少于 1000 份时等结果，最多约 20 秒）或 async（一律转后台）")
+        .option("--refresh", "已有可用数据时也重新生成；只在数据不对、要最新数据时使用")
+        .option("--include <list>", "回包带的部分，逗号分隔：summary、files、questions、survey_text；默认 summary,files")
+        .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+        .action(async (surveyId, _opts, cmd) => {
+        await runAgentOperationCommand(program, cmd, analysisPrepare, { survey_id: surveyId });
+    });
+    const analysisGet = bindingFor("agent.survey.analysis.get");
+    analysis
+        .command("get")
+        .description("读取 analysis prepare 准备的分析数据与进度（只读，不触发生成；not_prepared 或 expired 时改用 analysis prepare）")
+        .argument("<survey_id>", "问卷编号")
+        .option("--task-id <id>", "analysis prepare 返回的任务编号（an_ 开头）；不写时返回这份问卷当前的分析数据")
+        .option("--include <list>", "回包带的部分，逗号分隔：summary、files、questions、survey_text；默认 summary,questions,files")
+        .option("--q-offset <n>", "逐题统计从第几项开始（翻页传上一页的 questions.next_offset）")
+        .option("--q-limit <n>", "逐题统计每页项数（1-50，默认 20）")
+        .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+        .action(async (surveyId, _opts, cmd) => {
+        await runAgentOperationCommand(program, cmd, analysisGet, { survey_id: surveyId });
+    });
+    const homepage = agent.command("homepage").description("AI 主页（活动介绍、落地页、海报、幻灯片）：创建草稿、读取、修改、发布与版本（智能体 API）");
+    const homepageCreate = bindingFor("agent.homepage.create");
+    homepage
+        .command("create")
+        .description("把一份完整的 HTML 页面建成 AI 主页草稿（不会发布），返回预览与编辑链接")
+        .option("--file <path>", "页面 HTML 文件（完整页面，原样作为 html_content；写法见下方）")
+        .option("--title <title>", "主页标题，不能包含“问卷星”；不写时取页面 <title>，两者都写时必须一致")
+        .option("--page-type <type>", "web（默认，网页）、poster（海报）、ppt（幻灯片）；创建后不能切换")
+        .option("--idempotency-key <key>", "幂等键（8-64 位字母、数字或 -）；不传时自动生成，重试时复用")
+        .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+        .addHelpText("after", HOMEPAGE_HELP)
+        .action(async (_opts, cmd) => {
+        await runAgentOperationCommand(program, cmd, homepageCreate);
+    });
+    const homepageGet = bindingFor("agent.homepage.get");
+    homepage
+        .command("get")
+        .description("读取 AI 主页：标题、页面类型、状态、访问者能否打开、页面源码与修改、发布用的 data.if_match")
+        .argument("<survey_id>", "AI 主页的编号（survey list --type ai_homepage 可查）")
+        .option("--no-html", "不返回页面源码（只要 if_match、状态时用，页面可能很长）")
+        .option("--version-id <id>", "读某个历史版本的页面（homepage versions 的 version_id）；if_match 仍是当前页面的")
+        .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+        .action(async (surveyId, _opts, cmd) => {
+        await runAgentOperationCommand(program, cmd, homepageGet, { survey_id: surveyId });
+    });
+    const homepageUpdate = bindingFor("agent.homepage.update");
+    homepage
+        .command("update")
+        .description("用完整的新页面整页替换还没发布过的 AI 主页草稿（原页面被覆盖，仍是草稿）；需要 --yes 或交互确认")
+        .argument("<survey_id>", "要修改的 AI 主页编号（只能是还没发布过的草稿）")
+        .option("--file <path>", "修改后的完整页面 HTML 文件（不是片段）")
+        .option("--title <title>", "新标题，不能包含“问卷星”；页面有 <title> 时两者必须一致")
+        .option("--if-match <version>", "必填：homepage get（可带 --no-html）、创建或上次修改回包的 data.if_match")
+        .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+        .addHelpText("after", HOMEPAGE_HELP)
+        .action(async (surveyId, _opts, cmd) => {
+        await runAgentOperationCommand(program, cmd, homepageUpdate, { survey_id: surveyId });
+    });
+    const homepagePublish = bindingFor("agent.homepage.publish");
+    homepage
+        .command("publish")
+        .description("发布 AI 主页（对外生效：访问者即可打开；新页面要先过 AI 内容审核并扣 AI 点数）；需要 --yes 或交互确认")
+        .argument("<survey_id>", "要发布的 AI 主页编号")
+        .option("--file <path>", "把这个新页面发布成新版本（完整 HTML）；主页在发布中时直接替换线上页面，必须同时带 --if-match")
+        .option("--title <title>", "新标题，只能与 --file 一起用")
+        .option("--version-id <id>", "把这个历史版本放到线上（homepage versions 的 version_id），与 --file 只能写一个")
+        .option("--if-match <version>", "homepage get、创建、修改或上次发布回包的 data.if_match；带 --file 时必填")
+        .option("--confirm-token <token>", "开启了发布验证时：上次回包（CONFIRMATION_REQUIRED）的 data.confirm_token，用户在网页确认后用相同参数带上（确认在 AI 审核之前，不扣点）")
+        .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+        .addHelpText("after", `${HOMEPAGE_HELP}${PUBLISH_CONFIRM_HELP}`)
+        .action(async (surveyId, _opts, cmd) => {
+        await runAgentOperationCommand(program, cmd, homepagePublish, { survey_id: surveyId });
+    });
+    const homepageVersions = bindingFor("agent.homepage.versions");
+    homepage
+        .command("versions")
+        .description("列出 AI 主页发布过的版本（最近 5 个，新的在前），标出当前线上的版本")
+        .argument("<survey_id>", "AI 主页的编号")
+        .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+        .action(async (surveyId, _opts, cmd) => {
+        await runAgentOperationCommand(program, cmd, homepageVersions, { survey_id: surveyId });
+    });
+    const points = agent.command("points").description("AI 点数：余额、交易记录与用量汇总（智能体 API）");
+    const pointsGet = bindingFor("agent.points.get");
+    points
+        .command("get")
+        .description("查询当前账号可用的 AI 点数余额（与网页“个人信息 → AI点数”一致）")
+        .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+        .action(async (_opts, cmd) => {
+        await runAgentOperationCommand(program, cmd, pointsGet);
+    });
+    const pointsTransactions = bindingFor("agent.points.transactions");
+    points
+        .command("transactions")
+        .description("分页查询近 3 个月的 AI 点数交易记录（消费、购买、赠送、人工调整、退款扣回）；问花了多少、花在哪用 points usage")
+        .option("--period <period>", "today、yesterday、last_7_days、last_30_days、this_month、last_month、last_3_months（默认）；不能与 --from、--to 同用")
+        .option("--from <time>", "起始时间（含），ISO 8601，不带时区按北京时间；最早 3 个月前")
+        .option("--to <time>", "截止时间（不含）；翻页时传首页回包的 range.to")
+        .option("--username <name>", "只看这个操作人的记录")
+        .option("--survey-id <id>", "只看与这份问卷有关的记录；none 只看未关联问卷的消费")
+        .option("--feature <name>", "功能名（如 洞察、问卷生成、AI样本），只匹配消费记录")
+        .option("--keyword <text>", "备注里包含的文字")
+        .option("--kind <list>", "类型，逗号分隔：consume、purchase、grant、adjust、clawback")
+        .option("--source <source>", "agent（智能体产生的消费）或 other")
+        .option("--view <view>", "own（默认，本账号余额）或 sub_accounts（全部子账号，需企业主账号且开了子账号独立余额）")
+        .option("--page <n>", "页码（从 1 开始）")
+        .option("--page-size <n>", "每页条数（1-20，默认 10）")
+        .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+        .action(async (_opts, cmd) => {
+        await runAgentOperationCommand(program, cmd, pointsTransactions);
+    });
+    const pointsUsage = bindingFor("agent.points.usage");
+    points
+        .command("usage")
+        .description("汇总近 3 个月的 AI 点数消费：按功能、问卷、操作人、日、月或来源分组，返回合计、各组点数与占比")
+        .option("--group-by <dimension>", "feature（默认）、survey、member、day、month、source、balance_account（只能与 --view sub_accounts 同用）")
+        .option("--period <period>", "today、yesterday、last_7_days、last_30_days、this_month、last_month、last_3_months（默认）；不能与 --from、--to 同用")
+        .option("--from <time>", "起始时间（含），ISO 8601，不带时区按北京时间；最早 3 个月前")
+        .option("--to <time>", "截止时间（不含）")
+        .option("--username <name>", "只统计这个操作人的消费")
+        .option("--survey-id <id>", "只统计这份问卷的消费；none 只统计未关联问卷的消费")
+        .option("--feature <name>", "只统计这个功能的消费")
+        .option("--source <source>", "agent（智能体产生的消费）或 other")
+        .option("--view <view>", "own（默认）或 sub_accounts")
+        .option("--limit <n>", "最多返回多少组（1-31，默认 10），其余组的合计在 others")
+        .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+        .action(async (_opts, cmd) => {
+        await runAgentOperationCommand(program, cmd, pointsUsage);
+    });
+    const asset = agent.command("asset")
+        .description("图库（图片）与多媒体素材库（视频、音频、文档）：上传、按网址导入图片、查看与列出（智能体 API），题目里按 asset_id 引用");
+    const assetUpload = bindingFor("agent.asset.upload");
+    asset
+        .command("upload")
+        .description("上传本机文件：图片进图库，视频、音频、文档进多媒体素材库，实验嵌入题的 zip 归属问卷；直传到 OSS 后自动登记，返回 asset_id")
+        .argument("<file>", "本地文件路径")
+        .option("--purpose <purpose>", "image（默认，图片进图库）、video、audio、document（进多媒体素材库）、experiment（实验嵌入题的实验文件）或 online_sign（在线签署题的签署文件）")
+        .option("--survey-id <id>", "--purpose experiment、online_sign 时必填：题目所在的问卷编号")
+        .option("--experiment-type <type>", "--purpose experiment 时必填：jsPsych 或 PsychoPy")
+        .option("--idempotency-key <key>", "幂等键（8-64 位字母、数字或 -）；不传时自动生成，重试时复用")
+        .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+        .addHelpText("after", ASSET_UPLOAD_HELP)
+        .action(async (file, _opts, cmd) => {
+        await runAgentOperationCommand(program, cmd, assetUpload, { file });
+    });
+    const assetImport = bindingFor("agent.asset.import");
+    asset
+        .command("import")
+        .description("按公网 https 网址导入一张图片到图库（png、jpg、gif、webp，不超过 10 MB），返回 asset_id 与图片链接")
+        .argument("<url>", "图片的公网 https 网址（直接指向图片文件；服务端不跟随跳转）")
+        .option("--name <name>", "图库里的显示名；不写时取网址最后一段")
+        .option("--idempotency-key <key>", "幂等键（8-64 位字母、数字或 -）；不传时自动生成，重试时复用")
+        .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+        .action(async (url, _opts, cmd) => {
+        await runAgentOperationCommand(program, cmd, assetImport, { url });
+    });
+    const assetComplete = bindingFor("agent.asset.complete");
+    asset
+        .command("complete")
+        .description("直传中断后补做收尾：核对已传到 OSS 的文件并登记（asset upload 正常结束时会自动调用）")
+        .argument("<upload_id>", "asset upload 回包的 data.upload.upload_id")
+        .option("--idempotency-key <key>", "幂等键（8-64 位字母、数字或 -）；不传时自动生成，重试时复用")
+        .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+        .action(async (uploadId, _opts, cmd) => {
+        await runAgentOperationCommand(program, cmd, assetComplete, { upload_id: uploadId });
+    });
+    const assetGet = bindingFor("agent.asset.get");
+    asset
+        .command("get")
+        .description("按 asset_id 查看一个文件：img_ 图库图片，med_ 多媒体素材库的视频、音频、文档，exp_ 实验文件（看 status 是否 ready）")
+        .argument("<asset_id>", "asset upload、asset gallery 或 asset media 回包里的 asset_id")
+        .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+        .action(async (assetId, _opts, cmd) => {
+        await runAgentOperationCommand(program, cmd, assetGet, { asset_id: assetId });
+    });
+    const assetGallery = bindingFor("agent.asset.gallery");
+    asset
+        .command("gallery")
+        .description("列出图库里的图片（新的在前；即网页“图库选择”里的图库，含网页上传、AI 设计存入与接口上传的图片）")
+        .option("--before <asset_id>", "翻页：上一页回包的 data.next_before")
+        .option("--page-size <n>", "每页张数（1-50，默认 20）")
+        .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+        .action(async (_opts, cmd) => {
+        await runAgentOperationCommand(program, cmd, assetGallery);
+    });
+    const assetMedia = bindingFor("agent.asset.media");
+    asset
+        .command("media")
+        .description("列出多媒体素材库里可用的视频、音频、文档（新的在前；只对企业版开放，转码或审核中的不在列表里，用 asset get 查看）")
+        .option("--kind <kind>", "只列一类：video、audio 或 document；不写列出全部")
+        .option("--before <asset_id>", "翻页：上一页回包的 data.next_before")
+        .option("--page-size <n>", "每页个数（1-50，默认 20）")
+        .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+        .action(async (_opts, cmd) => {
+        await runAgentOperationCommand(program, cmd, assetMedia);
+    });
+    const company = agent.command("company").description("企业（智能体 API）");
+    const companySettings = company.command("settings").description("尊享企业的统一设置：只有企业主账号能用（智能体 API）");
+    const companySettingsGet = bindingFor("agent.company.settings.get");
+    companySettings
+        .command("get")
+        .description("查看企业统一设置：提交后统一跳转与 Ajax 推送、统一数据推送、隐藏答题者来源、全局阅卷推送；回包的 version 是修改时的 --if-match")
+        .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+        .action(async (_opts, cmd) => {
+        await runAgentOperationCommand(program, cmd, companySettingsGet);
+    });
+    const companySettingsUpdate = bindingFor("agent.company.settings.update");
+    companySettings
+        .command("update")
+        .description("修改企业统一设置（影响企业里所有没有单独设置的问卷）；需要 --yes 或交互确认")
+        .option("--file <path>", "设置 JSON 文件：只写要改的块，内容原样作为请求体（写法见下方）")
+        .option("--if-match <version>", "company settings get 或 --validate-only 回包的 data.version；改跳转、推送、全局阅卷推送或关闭隐藏来源时必填")
+        .option("--validate-only", "只校验并返回改动、效果与跟随企业设置的问卷数，不写入（请求体 dry_run: true），不需要确认")
+        .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+        .addHelpText("after", COMPANY_SETTINGS_UPDATE_HELP)
+        .action(async (_opts, cmd) => {
+        await runAgentOperationCommand(program, cmd, companySettingsUpdate);
+    });
+    agent
+        .command("login")
+        .description("保存个人访问令牌（wjx_pat_ 开头），供 wjx agent 命令与本地 MCP 使用")
+        .option("--token <token>", "个人访问令牌；保存前检查格式、长度与校验码")
+        .action(async (_opts, cmd) => {
+        await runAgentLogin(program, cmd);
+    });
+    agent
+        .command("logout")
+        .description("删除 wjx agent login 保存的个人访问令牌")
+        .action(async (_opts, cmd) => {
+        await runAgentLogout(program, cmd);
+    });
+    agent
+        .command("mcp")
+        .description("启动本地 stdio MCP 服务器：每个智能体 API 操作对应一个工具")
+        .action(async (_opts, cmd) => {
+        await runAgentMcp(program, cmd);
+    });
+}
+//# sourceMappingURL=agent.js.map

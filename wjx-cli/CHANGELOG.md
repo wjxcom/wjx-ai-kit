@@ -16,8 +16,11 @@
 - 新增 `wjx agent` 命令组，对接问卷星智能体 API：`capabilities`、`survey create`、`survey copy`、`survey publish`、`survey get`，以及管理个人访问令牌的 `login`、`logout`。凭据只读 `WJX_TOKEN` 或已保存的个人访问令牌，与 `WJX_API_KEY` 互不回落；地址由 `WJX_AGENT_BASE_URL` 指定。
 - `wjx agent` 成功与失败都把结果信封写到 stdout，并使用本命令组独立的退出码：0 成功、2 需修正输入、3 需重新授权、4 可重试、5 写入结果未知、1 其他。
 - `wjx agent survey create`、`survey copy` 自动生成幂等键，网络超时或可重试结果时按服务端建议的等待时间用同一个键最多重试 2 次；写入结果未知时不重试。`survey publish` 需要 `--yes` 或交互确认。
+- `wjx agent` 新增 `survey list`、`survey content history`、`survey analysis prepare|get`、`homepage create|get|update|publish|versions`、`points get|transactions|usage`，内置操作清单覆盖智能体 API 的全部 28 个操作（本地 MCP 同样多出对应工具）。`homepage update`、`homepage publish` 需要 `--yes` 或交互确认；`homepage create` 自动生成幂等键。
 - 新增 `wjx agent mcp` 本地 stdio MCP 服务器，每个智能体 API 操作对应一个工具；CLI 内置操作清单，启动时尝试读取最新清单。
 - 新增运行时依赖 `@modelcontextprotocol/sdk`。
+- 上传与图库：内置操作清单同步为智能体 API 的 32 个操作。`wjx agent asset upload` 一律先申请直传，把文件直传到 OSS（文件段的 Content-Type 与直传表单的 `Content-Type` 字段一致）后自动登记，不再内联上传 Base64；图片进图库（问卷星网页“图库选择”里的图库），`--purpose video|audio|document` 进多媒体素材库，`--purpose experiment --survey-id <问卷编号> --experiment-type jsPsych|PsychoPy` 上传实验嵌入题的 zip。列出图库图片的命令为 `asset gallery`（对应 `gallery_image_list`），新增 `asset media` 列出多媒体素材库里的视频、音频、文档（对应 `media_library_list`）。本地 MCP 的 `asset_upload` 工具同步支持这些参数。
+- 同步智能体 API 的其他变化：新增 `asset import <网址>` 按网址导入图片到图库（自动生成幂等键）；新增 `company settings get|update` 查看与修改尊享企业的统一设置（`update` 需要 `--yes` 或交互确认，支持 `--validate-only`）；`survey copy` 新增 `--target-account`、`--copy-settings`、`--copy-workflow` / `--no-copy-workflow`；`survey publish`、`homepage publish` 新增 `--confirm-token`，开启了发布验证的账号先返回 `CONFIRMATION_REQUIRED`，用户在网页确认后带回包的 `data.confirm_token` 重新执行。
 
 ## [0.4.5] - 2026-09-14
 

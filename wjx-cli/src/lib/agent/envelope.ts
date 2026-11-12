@@ -32,6 +32,8 @@ export interface AgentEnvelope {
   warnings?: unknown[];
   next_actions?: AgentNextAction[];
   request_id?: string;
+  /** Error log id when the server logged this request (server-side failures, warned successes); quote it to support. */
+  error_id?: string;
   [key: string]: unknown;
 }
 

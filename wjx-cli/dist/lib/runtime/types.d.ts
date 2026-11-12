@@ -11,7 +11,7 @@ export interface NormalizedInput {
 export interface RequestPlan {
     service: string;
     action: string;
-    method: "GET" | "POST";
+    method: "GET" | "POST" | "PATCH";
     url: string;
     headers: Record<string, string>;
     body: string;

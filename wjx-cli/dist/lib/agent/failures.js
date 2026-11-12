@@ -1,0 +1,102 @@
+import { CliError } from "../errors.js";
+import { AgentInputError } from "./client.js";
+import { AGENT_TOKEN_ENV } from "./credentials.js";
+import { localEnvelope } from "./envelope.js";
+const NOT_SENT = "本次请求未发送";
+/** No usable Agent API token; the OpenAPI ApiKey is deliberately not a fallback. */
+export function missingTokenEnvelope(credential, isWrite) {
+    const reason = credential.source === "invalid-file"
+        ? `保存的令牌文件无法解析（${credential.path}）`
+        : "未配置问卷星智能体 API 令牌";
+    return localEnvelope({
+        code: "AUTH_REQUIRED",
+        message: `${reason}，${NOT_SENT}。`,
+        writeState: isWrite ? "not_written" : undefined,
+        nextActions: [{
+                type: "reauthorize",
+                hint: `请用户在问卷星用户中心创建个人访问令牌后运行 wjx agent login --token <令牌>，或设置环境变量 ${AGENT_TOKEN_ENV}；WJX_API_KEY 不能用于 wjx agent。`,
+            }],
+    });
+}
+/** Convert a pre-send failure into an envelope whose code drives the agent exit code. */
+export function errorEnvelope(error, options = {}) {
+    const writeState = options.isWrite ? "not_written" : undefined;
+    const suffix = options.local ? "。" : `；${NOT_SENT}。`;
+    if (error instanceof AgentInputError || (error instanceof CliError && error.code === "INPUT_ERROR")) {
+        return localEnvelope({
+            code: "REQUEST_INVALID",
+            message: `${error.message}${suffix}`,
+            writeState,
+            nextActions: [{ type: "fix_input", hint: "按 message 修正命令参数后重新执行。" }],
+        });
+    }
+    if (error instanceof CliError && error.code === "CONFIRMATION_REQUIRED") {
+        const target = typeof error.details?.target === "string" ? error.details.target : undefined;
+        return localEnvelope({
+            code: "CONFIRMATION_REQUIRED",
+            message: `该命令会对外生效，需要用户确认后才执行${suffix}`,
+            writeState,
+            data: target ? { command: error.details?.command, target } : undefined,
+            nextActions: [{
+                    type: "ask_user",
+                    question: "是否确认执行？",
+                    hint: "用户明确同意后带 --yes 重新执行；不要未经用户同意自行添加 --yes。",
+                }],
+        });
+    }
+    if (error instanceof CliError && error.code === "POLICY_DENIED") {
+        return localEnvelope({
+            code: "POLICY_DENIED",
+            message: `${error.message}${suffix}`,
+            writeState,
+            nextActions: [{ type: "stop", hint: "本地策略禁止执行该命令，向用户说明原因。" }],
+        });
+    }
+    return localEnvelope({
+        code: "CLIENT_ERROR",
+        message: `wjx-cli 本地错误：${error instanceof Error ? error.message : String(error)}${suffix}`,
+        writeState,
+        nextActions: [{ type: "stop", hint: "向用户说明错误原因；不要重复执行。" }],
+    });
+}
+function firstUserActionUrl(envelope) {
+    const action = (envelope.next_actions ?? []).find((item) => item?.type === "user_action" && typeof item.url === "string" && item.url);
+    if (action)
+        return action.url;
+    // Publish puts the confirmation page in data.confirmation.url.
+    const data = envelope.data && typeof envelope.data === "object" ? envelope.data : undefined;
+    const confirmation = data?.confirmation && typeof data.confirmation === "object" ? data.confirmation : undefined;
+    return typeof confirmation?.url === "string" && confirmation.url ? confirmation.url : undefined;
+}
+function firstErrorCode(envelope) {
+    const first = Array.isArray(envelope.errors) ? envelope.errors[0] : undefined;
+    return first && typeof first === "object" && typeof first.code === "string"
+        ? first.code
+        : undefined;
+}
+/**
+ * Extra guidance for the server-side confirmation of a write (confirm_token of survey_delete, and of
+ * survey_publish / ai_homepage_publish when the account requires publish confirmation):
+ * CONFIRMATION_REQUIRED (the user has not confirmed on the wjx.cn page yet) and
+ * CONFIRMATION_INVALID (expired, used or stale token). `cli` is the stderr line of `wjx agent`;
+ * `mcp` is appended to the tool result text of `wjx agent mcp`.
+ */
+export function confirmationHint(envelope, surface) {
+    if (envelope.ok)
+        return undefined;
+    if (envelope.code === "CONFIRMATION_REQUIRED") {
+        const url = firstUserActionUrl(envelope);
+        const open = url ? `请用户在已登录问卷星的浏览器打开 ${url} 核对并确认` : "请用户按 next_actions 在问卷星网页上核对并确认";
+        const again = surface === "cli"
+            ? "确认后用同样的参数重新执行（删除带同样的 --if-match 与 --confirm-token；发布加上 --confirm-token <data.confirm_token>）"
+            : "确认后用完全相同的参数再调用一次（发布时带上 data.confirm_token）";
+        return `需要用户在问卷星网页确认，本次没有执行：${open}，${again}。不要自动重试，也不要自己打开链接代替用户确认。`;
+    }
+    if (envelope.code === "REQUEST_INVALID" && firstErrorCode(envelope) === "CONFIRMATION_INVALID") {
+        return surface === "cli"
+            ? "确认令牌已失效（过期、已用过，或问卷在预演后有变化），没有执行：去掉 --confirm-token 重新执行（问卷有变化时同时去掉 --if-match），会重新预演并给出新的确认链接。"
+            : "确认令牌已失效（过期、已用过，或问卷在预演后有变化），没有执行：重新带 dry_run=true 预演，拿新的 confirm_token 与确认链接。";
+    }
+    return undefined;
+}
+//# sourceMappingURL=failures.js.map

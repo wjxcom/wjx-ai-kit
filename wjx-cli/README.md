@@ -79,17 +79,63 @@ wjx agent capabilities --qtypes 单选,矩阵量表
 wjx agent survey create --file survey.json --validate-only
 wjx agent survey create --file survey.json
 wjx agent survey copy 305186523 --title "门店服务满意度调查（11 月）"
+wjx agent survey list --keyword 满意度
 wjx agent survey get 305186523 --detailed
 wjx --yes agent survey publish 305186523
+wjx agent survey settings get 305186523 --sections publish_status,time,share_query
+wjx agent survey settings update 305186523 --file settings.json --validate-only
+wjx --yes agent survey settings update 305186523 --file settings.json
+wjx --yes agent survey pause 305186523
+wjx agent survey delete 305186523
+wjx --yes agent survey delete 305186523 --if-match "预演回包的 data.if_match" --confirm-token "预演回包的 data.confirm_token"
+wjx agent survey content get 305186523 --content-format full
+wjx agent survey content edit 305186523 --if-match "data.editing.version" --file ops.json --validate-only
+wjx --yes agent survey content edit 305186523 --if-match "data.editing.version" --file ops.json
+wjx agent survey content history 305186523
+wjx --yes agent survey content restore 305186523 --history-version 3 --if-match "当前的 data.editing.version"
+wjx agent survey analysis prepare 305186523
+wjx agent survey analysis get 305186523 --task-id "prepare 回包的 data.task_id"
+wjx agent homepage create --file page.html --page-type poster
+wjx --yes agent homepage publish 305186524
+wjx agent homepage versions 305186524
+wjx agent points get
+wjx agent points usage --group-by survey --period last_30_days
+wjx agent asset upload ./cover.png
+wjx agent asset upload ./intro.mp4 --purpose video
+wjx agent asset upload ./stroop.zip --purpose experiment --survey-id 305186523 --experiment-type jsPsych
+wjx agent asset import https://example.com/banner.png
+wjx agent asset gallery
+wjx agent asset media --kind video
+wjx agent company settings get
+wjx agent company settings update --file company.json --validate-only
 wjx agent logout
 ```
 
 - 凭据：只读取环境变量 `WJX_TOKEN`，或 `wjx agent login` 保存的个人访问令牌（`wjx_pat_` 开头，在问卷星用户中心的“个人访问令牌”页面创建）。`WJX_TOKEN` 优先。令牌保存在 `~/.wjx-agent-token`，可用 `WJX_AGENT_TOKEN_PATH` 指定位置；`wjx agent logout` 删除它。`WJX_API_KEY`、`--api-key`、`--profile` 不用于这一组命令，个人访问令牌也不用于其他命令。
 - 地址：默认 `https://agent-api.wjx.cn`，可用 `WJX_AGENT_BASE_URL` 指定；单次请求超时默认 65 秒，可用 `WJX_AGENT_TIMEOUT_MS`（毫秒）调整。
 - 建卷请求：`survey.json` 是完整的请求体 `{"survey": {"title": "…", "type": "survey"}, "questions": [ … ]}`，题型名与字段以 `wjx agent capabilities` 的返回为准。创建和复制的结果都是草稿；发布对外生效，必须带 `--yes` 或在终端交互确认。
-- 预演：`--dry-run` 只打印脱敏后的请求计划，不发送请求；`--validate-only`（`create`、`copy`）让服务端完整校验但不写入。
-- 幂等与重试：`create`、`copy` 不带 `--idempotency-key` 时自动生成一个。遇到网络超时，或服务端返回可重试的结果（如服务暂时不可用、同一请求仍在执行、调用太频繁），按服务端建议的等待时间用同一个幂等键自动重试，最多 2 次；写入结果未知时不会重试。自动重试用尽后，stderr 会给出本次使用的幂等键，再次提交同一请求时带上它，不要换新键。
-- 输出：成功和失败都把结果信封（`ok`、`code`、`message`、`write_state`、`retryable`、`retry_after_seconds`、`data`、`previews`、`errors`、`warnings`、`next_actions`、`request_id`）以 JSON 写到 stdout，这与其他命令把失败写到 stderr 不同。遇到不认识的 `next_actions` 类型时按 `stop` 处理。
+- 复制：`survey copy` 默认只复制问卷内容，`--copy-settings` 一并复制问卷设置；企业版的系统管理员、未分组的问卷管理员可用 `--target-account <owner>` 复制到本企业的其他账号，复制开通了流程审批的问卷时默认一并复制流程审批设置（`--no-copy-workflow` 不复制）。
+- 发布验证：问卷星开启了发布验证时，个人访问令牌的 `survey publish`、`homepage publish` 要用户先在问卷星网页确认：第一次执行返回 `CONFIRMATION_REQUIRED`（退出码 1），`data.confirmation.url` 是确认页；用户确认后用相同参数加 `--confirm-token <data.confirm_token>` 重新执行。不要自动重试，也不要自己打开链接代替用户确认。
+- 读取与修改设置：`settings get` 读取指定的设置块与发布、审核状态（`--sections` 必填），回包的 `data.versions` 是修改时的 `if_match`。`settings.json` 是修改的请求体，块名与字段名同 `settings get` 的返回，只写要改的块和字段，如 `{"time": {"end_at": "2026-11-30T18:00:00+08:00"}, "if_match": {"time": "…"}}`；会外发答卷、公开结果、动用奖品资金或不可撤销的修改必须带 `if_match`（取自 `settings get` 或 `--validate-only` 回包的 `data.versions`）。问卷编号以命令行为准，文件里的 `survey_id` 与它不同时拒绝。
+- 暂停与删除：`pause` 让答题者立即不能填写（`--if-match` 可选）；`delete` 删除到回收站，可在网页回收站还原。删除要用户在问卷星网页上确认：
+  - 在终端里运行 `wjx agent survey delete <问卷编号>`：先预演并显示将删除的问卷（标题、状态、答卷数），打印确认链接；用户在已登录问卷星的浏览器打开链接、核对后点“确认删除”，回到终端按回车即删除。服务端还没收到确认时会再提示，最多重试 3 次。
+  - 被其他程序或智能体调用（没有终端，或带 `--non-interactive`）：不等待，输出 `code` 为 `CONFIRMATION_REQUIRED` 的信封（退出码 1），`data` 里有预演结果、`if_match`、`confirm_token` 与 `confirmation.url`，`next_actions` 为 `user_action`。请用户打开链接确认后，带 `--if-match`、`--confirm-token` 与 `--yes` 重新执行。
+  - 令牌 10 分钟内有效、只能用一次。带了 `--confirm-token` 但用户还没确认时返回 `CONFIRMATION_REQUIRED`：请用户确认后原样重新执行，不要自动重试，也不要自己打开链接代替用户确认。令牌失效（`errors[0].code` 为 `CONFIRMATION_INVALID`）时去掉 `--confirm-token` 重新执行，重新预演。`--yes` 只是本地确认，不能代替网页确认。`--validate-only` 只预演，同样返回确认链接与令牌。
+- 修改题目：先 `content get --content-format full`，`--if-match` 用回包的 `data.editing.version`；`ops.json` 是操作数组（写法见 `wjx agent survey content edit --help`）。修改前的内容存为历史版本，可用 `content restore` 撤销。改译文加 `--language <语言代码>`，`--if-match` 用带同一个 `--language` 读到的版本。
+- 查找问卷：`survey list` 分页列出自己的问卷（不带 `--status` 时只列草稿、收集中、已暂停和待确认的），按名称找问卷编号用 `--keyword`；企业主账号与有查看范围的子账号可用 `--owner all`。
+- 题目历史版本：`content get --content-format full` 的 `data.editing.history` 只有最新 20 个，更早的用 `content history` 翻页（`--before-version` 传上一页的 `data.next_before_version`），`version` 用于 `content restore`。
+- 分析数据：`analysis prepare` 准备逐题频数统计、开放题与人口学变量清单和答卷数据文件链接（不改问卷）。答卷少时本次返回 `status=ready`；答卷多时转后台，按回包的 `task_id` 用 `analysis get --task-id` 查看进度，不要重复准备。`--refresh` 只在数据不对、要最新数据时使用。
+- AI 主页：`homepage create --file page.html` 把完整的 HTML 页面建成草稿（访问者打不开）。还没发布过的草稿用 `homepage update` 整页替换（`--if-match` 取自 `homepage get --no-html` 或上次回包的 `data.if_match`）。`homepage publish` 对外发布，发布前有 AI 内容审核并扣 AI 点数；带 `--file` 与 `--if-match` 发布新版本，带 `--version-id` 把 `homepage versions` 列出的历史版本放回线上。审核还没出结论（`AI_REVIEW_PENDING`）时按回包的等待时间原样自动重试，接着等同一次审核、不重复扣点。
+- AI 点数：`points get` 查余额；`points usage` 按功能、问卷、操作人、日、月或来源汇总近 3 个月的消费；`points transactions` 分页查逐笔记录。
+- 图库与多媒体素材库：`asset upload` 一律先申请直传，把文件直传到 OSS 后自动登记，返回 `asset_id`，修改题目时按它引用；登记没完成时按回包提示用 `asset complete <upload_id>` 补登记。
+  - 图片（png、jpg、gif、webp，不超过 10 MB）进图库，即问卷星网页 AI 主页等页面“图库选择”里的那个图库；`asset gallery` 分页列出图库里的图片，`asset import <网址>` 按公网 https 网址导入一张图片到图库。
+  - `--purpose video`（mp4、avi、mov、wmv）、`audio`（mp3）、`document`（pdf、doc、docx、xls、xlsx、ppt、pptx、txt）进主站的多媒体素材库，只对企业版付费用户开放、按个数计配额；视频要转码、音频文档要客服审核，`asset get` 的 `status` 为 `ready` 后才能放进题干（文档不能放进题干）。`asset media`（可带 `--kind`）列出多媒体素材库里可用的素材。
+  - `--purpose experiment --survey-id <问卷编号> --experiment-type jsPsych|PsychoPy` 上传实验嵌入题的实验文件（zip，根目录要有 `index.html`，不超过 50 MB），只能用在这份问卷里；`status` 为 `processing` 时过几秒用 `asset get` 再查，`ready` 后再写进实验嵌入题。
+- 企业统一设置：`company settings get` 查看尊享企业的统一设置（提交后统一跳转与 Ajax 推送、统一数据推送、隐藏答题者来源、全局阅卷推送，只有企业主账号能用）；`company settings update --file company.json` 修改，文件只写要改的块（写法见 `--help`），先 `--validate-only` 把改动与效果告诉用户，同意后带 `--if-match <data.version>` 与 `--yes` 正式修改。
+- 确认：`publish`、`pause`、`delete`、`settings update`、`content edit`、`content restore`、`homepage update`、`homepage publish`、`company settings update` 必须带 `--yes` 或在终端交互确认；带 `--validate-only` 时不写入，不需要确认。
+- 预演：`--dry-run` 只打印脱敏后的请求计划，不发送请求（`asset upload` 只打印直传申请，不读文件内容；`homepage` 命令不打印页面源码，只给字符数）；`--validate-only`（`create`、`copy`、`settings update`、`delete`、`content edit`、`content restore`、`company settings update`）让服务端完整校验但不写入，网络失败时按未写入处理。
+- 幂等与重试：`create`、`copy`、`homepage create`、`asset import` 不带 `--idempotency-key` 时自动生成一个。遇到网络超时，或服务端返回可重试的结果（如服务暂时不可用、同一请求仍在执行、调用太频繁），按服务端建议的等待时间用同一个幂等键自动重试，最多 2 次；写入结果未知时不会重试。自动重试用尽后，stderr 会给出本次使用的幂等键，再次提交同一请求时带上它，不要换新键。`asset upload` 同样带幂等键，但直传或登记阶段失败时不要用上次的键重新上传（会取回已过期的直传表单），按回包的 `next_actions` 处理。`publish`、`pause`、`delete`、`settings update`、`content edit`、`content restore`、`homepage update`、`homepage publish`、`company settings update` 没有幂等键：服务端按问卷（企业设置按企业）占位、不按内容去重，网络超时不重发；同一问卷另一个写操作正在执行（`OPERATION_IN_PROGRESS`）时也不自动重试，先重新读取问卷（`survey get` / `settings get`）再决定是否再次调用。
+- 输出：成功和失败都把结果信封（`ok`、`code`、`message`、`write_state`、`retryable`、`retry_after_seconds`、`data`、`previews`、`errors`、`warnings`、`next_actions`、`request_id`，服务端记了错误日志时另有 `error_id`，联系客服时提供）以 JSON 写到 stdout，这与其他命令把失败写到 stderr 不同。遇到不认识的 `next_actions` 类型时按 `stop` 处理。
 
 退出码只在 `wjx agent` 命令组内使用：
 
@@ -100,11 +146,11 @@ wjx agent logout
 | 3 | 需重新授权：`AUTH_REQUIRED`、`TOKEN_EXPIRED`、`INSUFFICIENT_SCOPE`，或 `next_actions` 首项为 `reauthorize` |
 | 4 | 可重试，自动重试已用尽 |
 | 5 | 写入结果未知：先按 `next_actions` 确认结果，不要直接重试 |
-| 1 | 其他，包括需要用户确认的发布 |
+| 1 | 其他，包括需要用户确认的发布、暂停、删除和修改设置，以及需要用户在问卷星网页确认的删除与发布（`CONFIRMATION_REQUIRED`） |
 
 ### 本地 MCP（`wjx agent mcp`）
 
-`wjx agent mcp` 启动 stdio MCP 服务器，每个智能体 API 操作对应一个同名工具：`capabilities_get`、`survey_create`、`survey_copy`、`survey_publish`、`survey_get`。工具的标题、说明、参数结构和注解来自服务端的操作清单；启动时读取一次最新清单，读取失败时使用随 CLI 发布的清单。工具结果的 `structuredContent` 是结果信封，文字内容是信封的 `message` 与下一步提示，预览链接以资源链接给出，`isError` 表示失败。本地 MCP 不生成幂等键，宿主重发同一请求时由服务端按内容去重。
+`wjx agent mcp` 启动 stdio MCP 服务器，每个智能体 API 操作对应一个同名工具。工具的名称、标题、说明、参数结构和注解来自服务端的操作清单；启动时读取一次最新清单，读取失败时使用随 CLI 发布的清单（`capabilities_get`、`survey_create`、`survey_copy`、`survey_publish`、`survey_get`、`survey_content_get`、`survey_content_edit`、`survey_content_restore`、`survey_settings_get`、`survey_settings_update`、`survey_pause`、`survey_delete`、`asset_upload`、`asset_import_url`、`asset_get`、`gallery_image_list`、`media_library_list`、`company_settings_get`、`company_settings_update` 等）。`asset_upload` 是本地工具：`file_path` 写本机文件的绝对路径，由本机读文件直传到 OSS 后自动登记；图片进图库，视频、音频、文档写 `purpose` 进多媒体素材库，实验文件写 `purpose=experiment`、`survey_id` 与 `experiment_type`；直传后登记没完成时，按回包提示只写 `upload_id` 再调一次完成登记。工具结果的 `structuredContent` 是结果信封，文字内容是信封的 `message` 与下一步提示，预览链接以资源链接给出，`isError` 表示失败。本地 MCP 不生成幂等键：宿主重发同一请求时，建卷、复制由服务端按内容去重；发布、暂停、删除、修改设置按问卷占位，重发会重新执行（已在目标状态时直接返回成功，修改设置以重发时的内容为准）。本地 MCP 不做确认：写操作是否先请用户审批由宿主按工具注解（`destructiveHint` 等）决定，服务端另有预演（`dry_run`）与版本核对（`if_match`，正式删除必须带）。删除还要带预演回包的 `confirm_token`：`data.confirmation.in_browser` 为 `true` 时先请用户在浏览器打开 `data.confirmation.url` 确认，还没确认时返回 `CONFIRMATION_REQUIRED`（不要自动重试、不要代替用户确认），令牌失效时重新 `dry_run` 预演。
 
 ```json
 {

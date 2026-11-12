@@ -201,9 +201,30 @@ export interface AgentExecuteResult {
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/**
+ * Writes guarded only by a per-survey claim (publish, pause, delete, settings update) have no
+ * content de-duplication: OPERATION_IN_PROGRESS means another write on the same survey is running,
+ * and the API asks the caller to re-read the survey before deciding to call again, so it is not replayed.
+ */
+function retriesInProgress(operation: AgentOperation): boolean {
+  return operation.idempotency !== "survey_claim";
+}
+
+/** Settings blocks a survey_settings_update request touches (to read them back after an unknown outcome). */
+function requestedSettingsSections(operation: AgentOperation, args: Record<string, unknown>): string {
+  return operation.params.body
+    .filter((name) => name !== "if_match" && name !== "dry_run" && args[name] !== undefined)
+    .join(",");
+}
+
+/** A write request that may change data: dry_run (--validate-only) is checked by the API without writing. */
+function writesData(operation: AgentOperation, args: Record<string, unknown>): boolean {
+  return operation.method !== "GET" && args.dry_run !== true;
+}
+
 /** Only retry a write after a transport failure when an idempotency key makes the replay safe. */
-function retriesTransport(operation: AgentOperation, request: AgentRequest): boolean {
-  return operation.method === "GET" || Boolean(request.headers["Idempotency-Key"]);
+function retriesTransport(operation: AgentOperation, request: AgentRequest, args: Record<string, unknown>): boolean {
+  return !writesData(operation, args) || Boolean(request.headers["Idempotency-Key"]);
 }
 
 function transportEnvelope(
@@ -214,7 +235,7 @@ function transportEnvelope(
   maybeReachedEarlier: boolean,
 ): AgentEnvelope {
   const isWrite = operation.method !== "GET";
-  const unknown = isWrite && (failure.maybeReached || maybeReachedEarlier);
+  const unknown = writesData(operation, args) && (failure.maybeReached || maybeReachedEarlier);
   const code = failure.kind === "network" ? "NETWORK_ERROR" : "INVALID_RESPONSE";
   const reason = failure.kind === "network"
     ? `请求问卷星智能体 API 失败（${failure.detail}）`
@@ -231,6 +252,49 @@ function transportEnvelope(
       nextActions = [{
         type: "retry",
         hint: `用同一个幂等键重新执行（--idempotency-key ${key}）可以安全取回首次结果；不要换新的幂等键。`,
+      }];
+    } else if (operation.name === "survey_settings_update" && surveyId) {
+      // survey_get does not show settings blocks: read back the requested ones, like the API's own unknown outcome.
+      nextActions = [{
+        type: "call",
+        operation: "survey_settings_get",
+        args: { survey_id: surveyId, sections: requestedSettingsSections(operation, args) },
+        hint: "先调用 survey_settings_get 读回这些块，确认哪些字段已经生效；确认前不要重复调用本操作。",
+      }];
+    } else if ((operation.name === "survey_content_edit" || operation.name === "survey_content_restore") && surveyId) {
+      // survey_get carries neither the content version nor the questions: read the content back and compare versions.
+      // A translation edit compares the version of the same language (if_match was read with that language).
+      const language = typeof args.language === "string" && args.language ? args.language : undefined;
+      nextActions = [{
+        type: "call",
+        operation: "survey_content_get",
+        args: { survey_id: surveyId, format: "full", ...(language ? { language } : {}) },
+        hint: `先调用 survey_content_get（format=full${language ? "，language 同本次" : ""}）读回题目：data.editing.version 与本次的 if_match 相同说明没有写入，` +
+          "不同说明已经写入或别人改过（核对题目内容）；确认前不要重复调用本操作。",
+      }];
+    } else if ((operation.name === "ai_homepage_update" || operation.name === "ai_homepage_publish") && surveyId) {
+      // survey_get does not carry the homepage page or its version: read the homepage back and compare if_match / status.
+      nextActions = [{
+        type: "call",
+        operation: "ai_homepage_get",
+        args: { survey_id: surveyId, include_html: false },
+        hint: "先调用 ai_homepage_get（include_html=false）读回主页：data.if_match 与本次请求的不同、或状态已变成发布中，说明已经写入；" +
+          "确认前不要重复调用本操作。",
+      }];
+    } else if (operation.name === "company_settings_update") {
+      // Company settings carry their own version: read them back and compare it with if_match.
+      nextActions = [{
+        type: "call",
+        operation: "company_settings_get",
+        args: {},
+        hint: "先调用 company_settings_get 读回企业设置：version 与本次的 if_match 不同、或字段已是本次的值，说明已经写入；确认前不要重复调用本操作。",
+      }];
+    } else if (operation.name === "survey_analysis_prepare" && surveyId) {
+      nextActions = [{
+        type: "call",
+        operation: "survey_analysis_get",
+        args: { survey_id: surveyId },
+        hint: "先调用 survey_analysis_get 查看这份问卷当前的分析数据状态（preparing 说明任务已在跑）；不要重复准备。",
       }];
     } else if (!acceptsIdempotencyKey(operation) && surveyId) {
       nextActions = [{
@@ -263,7 +327,8 @@ function transportEnvelope(
  * Send one Agent API operation and return its envelope.
  *
  * Retries (at most `maxRetries`) happen only for `retryable: true` envelopes,
- * never for WRITE_OUTCOME_UNKNOWN, and for transport failures only when the
+ * never for WRITE_OUTCOME_UNKNOWN nor for OPERATION_IN_PROGRESS of per-survey
+ * claimed writes (see retriesInProgress), and for transport failures only when the
  * replay is safe (reads, or writes carrying an Idempotency-Key). The same
  * request, including the idempotency key, is replayed every time.
  */
@@ -295,6 +360,7 @@ export async function executeAgentOperation(
         const retry = !envelope.ok
           && envelope.retryable === true
           && envelope.code !== "WRITE_OUTCOME_UNKNOWN"
+          && (envelope.code !== "OPERATION_IN_PROGRESS" || retriesInProgress(operation))
           && attempt <= maxRetries;
         const wait = typeof envelope.retry_after_seconds === "number" && Number.isFinite(envelope.retry_after_seconds) && envelope.retry_after_seconds >= 0
           ? envelope.retry_after_seconds
@@ -307,7 +373,7 @@ export async function executeAgentOperation(
     } catch (error) {
       failure = networkFailure(error);
     }
-    if (!failure.retryable || !retriesTransport(operation, request) || attempt > maxRetries) {
+    if (!failure.retryable || !retriesTransport(operation, request, args) || attempt > maxRetries) {
       return {
         envelope: transportEnvelope(operation, request, args, failure, maybeReachedEarlier),
         local: true,

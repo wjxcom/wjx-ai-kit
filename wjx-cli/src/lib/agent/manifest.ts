@@ -19,6 +19,8 @@ export interface AgentOperation {
   risk?: string;
   idempotency?: string;
   supports_dry_run?: boolean;
+  /** Only for clients running on the user's machine (image upload): the remote MCP endpoint does not list it. */
+  local_client_only?: boolean;
   description?: string;
   params: AgentOperationParams;
   input_schema?: unknown;
