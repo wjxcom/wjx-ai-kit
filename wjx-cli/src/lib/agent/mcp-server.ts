@@ -9,7 +9,7 @@ import {
   type Tool,
 } from "@modelcontextprotocol/sdk/types.js";
 import { isAbsolute } from "node:path";
-import { CLI_CLIENT_VERSION } from "../client-info.js";
+import { CLI_CLIENT_NAME, CLI_CLIENT_VERSION } from "../client-info.js";
 import { uploadAssetFile } from "./asset-upload.js";
 import { AgentInputError, executeAgentOperation, getAgentBaseUrl, getAgentTimeoutMs } from "./client.js";
 import { AGENT_TOKEN_ENV, resolveAgentToken } from "./credentials.js";
@@ -184,7 +184,8 @@ export function createAgentMcpServer(options: {
   // Tools are generated from JSON Schema at runtime, so the handlers are set on
   // the underlying protocol server instead of McpServer.registerTool (zod-only).
   const server = new McpServer(
-    { name: "wjx-agent", version: CLI_CLIENT_VERSION },
+    // 握手时报给宿主的名字与请求头 X-WJX-Client 一致（wjx-cli），不用 wjx-agent：那是对话站点（星仔，客户端 id starri）的项目名
+    { name: CLI_CLIENT_NAME, version: CLI_CLIENT_VERSION },
     { capabilities: { tools: {} } },
   );
   server.server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }));

@@ -41,7 +41,7 @@ wjx survey create --file survey.jsonl
 | `columntitle` | 表格/自增表格的列标题；联合分析等题型的专用列数据 |
 | `requir` | 是否必答，默认 `true`；设为 `false` 时还需把同一题目标题传入 `--optional_titles` |
 | `randomchoice` | 历史/服务端字段，仅用于理解查询结果；不要在 JSONL 中设置随机逻辑，使用 `dsl.logic` 的 `random options`，见 [逻辑参考](logic.md) |
-| `lowlimit` / `uplimit` | 多选、排序等题型的最少/最多选择数 |
+| 多选的最少/最多选择数 | JSONL 没有这个字段，不要写 `lowlimit` / `uplimit` 或自拟字段名（服务端不读取，限制不会生效），也不要只写进题干。建好后在网页编辑器里给该题设置；已配置智能体 API 令牌时可用 `wjx agent survey content edit` 设置 `set.limits` 的 `min_select` / `max_select` |
 | `minvalue` / `maxvalue` | 滑动条、矩阵滑动条等数值题型的范围；自增表格行数使用 `min_rows` / `max_rows`，**不能**代替 NPS 的 `select` |
 | `minvaluetext` / `maxvaluetext` | 量表或滑动条两端显示文案；只描述端点，不定义 NPS 的分值范围 |
 | `total` | 比重题总值，默认 100 |

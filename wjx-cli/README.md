@@ -155,7 +155,7 @@ wjx agent logout
 ```json
 {
   "mcpServers": {
-    "wjx-agent": {
+    "wjx-cli": {
       "command": "wjx",
       "args": ["agent", "mcp"],
       "env": { "WJX_TOKEN": "你的个人访问令牌" }

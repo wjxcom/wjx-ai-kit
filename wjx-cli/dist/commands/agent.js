@@ -127,7 +127,8 @@ const HOMEPAGE_HELP = `
 流程：homepage create 建草稿（访问者打不开）→ 用户看过预览、明确要求发布时 homepage publish（发布前有 AI 内容审核，扣 AI 点数）。
   还没发布过的草稿用 homepage update 整页替换（--if-match 用 homepage get --no-html 或上次回包的 data.if_match）；
   发布过的主页用 homepage publish --file 新页面 --if-match 发布新版本，或 homepage publish --version-id 把历史版本放回线上
-  （版本见 homepage versions）。不带 --file、--version-id 时发布当前页面（草稿首次发布或恢复发布已暂停的主页）。
+  （版本见 homepage versions）。不带 --file、--version-id 时发布当前页面（草稿首次发布或恢复发布已暂停的主页）；
+  恢复发布时页面与暂停前上线的相同不重新审核，暂停期间改过的要审核。
 `;
 /**
  * Answer limits are not part of survey_create (the API rejects them with
@@ -251,8 +252,8 @@ export function registerAgentCommands(program) {
         .option("--time-field <field>", "--from、--to 按哪个时间筛选：created（默认）、updated、published")
         .option("--from <time>", "起始时间（含），如 2026-10-01 或 2026-10-01T08:00:00+08:00，不带时区按北京时间")
         .option("--to <time>", "截止时间（不含），格式同 --from")
-        .option("--sort <order>", "updated_desc（默认）、updated_asc、created_desc、created_asc、published_desc、published_asc、id_desc、id_asc")
-        .option("--page <n>", "页码（从 1 开始）；has_more 为 true 时翻页")
+        .option("--sort <order>", "updated_desc（默认）、updated_asc、created_desc、created_asc、published_desc、published_asc、id_desc、id_asc、responses_desc、responses_asc（按答卷数，答卷数相同时编号小的在前；依据库里定时同步的答卷数，要精确比较以各项的 response_count 为准）")
+        .option("--page <n>", "页码（从 1 开始）；has_more 为 true 时翻页。翻页期间有问卷新建、删除或被修改时后面的页会错位：要逐份处理一批问卷时先取完各页、按 survey_id 去重再处理，不要边翻页边修改")
         .option("--page-size <n>", "每页份数（1-100，默认 20）")
         .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
         .action(async (_opts, cmd) => {
@@ -324,7 +325,7 @@ export function registerAgentCommands(program) {
         .command("get")
         .description("读取问卷设置块与发布、审核状态，回包的 versions 是修改设置、暂停、删除时的 if_match")
         .argument("<survey_id>", "问卷编号")
-        .option("--sections <list>", "要读取的块，逗号分隔：publish_status、review_status、time、password、after_submit、answer_limits、submit_control、share_query、wechat、url_params 等")
+        .option("--sections <list>", "要读取的块，逗号分隔。查看签到设置用 --sections checkin；其他块有 publish_status、review_status、time、password、after_submit、answer_limits、submit_control、share_query、wechat、url_params 等")
         .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
         .action(async (surveyId, _opts, cmd) => {
         await runAgentOperationCommand(program, cmd, settingsGet, { survey_id: surveyId });

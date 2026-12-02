@@ -21,6 +21,12 @@
 - 新增运行时依赖 `@modelcontextprotocol/sdk`。
 - 上传与图库：内置操作清单同步为智能体 API 的 32 个操作。`wjx agent asset upload` 一律先申请直传，把文件直传到 OSS（文件段的 Content-Type 与直传表单的 `Content-Type` 字段一致）后自动登记，不再内联上传 Base64；图片进图库（问卷星网页“图库选择”里的图库），`--purpose video|audio|document` 进多媒体素材库，`--purpose experiment --survey-id <问卷编号> --experiment-type jsPsych|PsychoPy` 上传实验嵌入题的 zip。列出图库图片的命令为 `asset gallery`（对应 `gallery_image_list`），新增 `asset media` 列出多媒体素材库里的视频、音频、文档（对应 `media_library_list`）。本地 MCP 的 `asset_upload` 工具同步支持这些参数。
 - 同步智能体 API 的其他变化：新增 `asset import <网址>` 按网址导入图片到图库（自动生成幂等键）；新增 `company settings get|update` 查看与修改尊享企业的统一设置（`update` 需要 `--yes` 或交互确认，支持 `--validate-only`）；`survey copy` 新增 `--target-account`、`--copy-settings`、`--copy-workflow` / `--no-copy-workflow`；`survey publish`、`homepage publish` 新增 `--confirm-token`，开启了发布验证的账号先返回 `CONFIRMATION_REQUIRED`，用户在网页确认后带回包的 `data.confirm_token` 重新执行。
+- 内置操作清单同步智能体 API：`survey list --sort` 新增 `responses_desc`、`responses_asc`，按答卷数排序，答卷数相同时编号小的在前，与网页“答卷倒序 / 答卷正序”一致；问卷题目支持考试多项简答，可以建卷、读取、修改，也能与考试多项文件互转；图库图片列表的说明写明 `url` 字段；签到设置、AI 主页版本标签、历史版本来源 `by_agent` 等说明随服务端更新。
+- 内置操作清单同步智能体 API 的说明：`survey list` 翻页期间有问卷新建、删除或被修改时后面的页会错位，要逐份处理一批问卷时先取完各页、按 `survey_id` 去重；按答卷数排序依据库里定时同步的答卷数，精确比较以 `response_count` 为准；`homepage publish` 恢复发布已暂停的主页时，页面与暂停前上线的相同不重新审核；直传表单只能传成一次（`asset upload` 每次都重新申请，不受影响）。
+
+### Fixed
+
+- 技能文档的 JSONL 字段表删掉 `lowlimit` / `uplimit`：服务端建卷不读取这两个字段，写了限制也不生效。多选的最少/最多选择数改为建好后在网页编辑器设置，或用 `wjx agent survey content edit` 设置 `set.limits`。
 
 ## [0.4.5] - 2026-09-14
 
