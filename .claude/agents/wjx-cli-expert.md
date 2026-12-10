@@ -21,19 +21,18 @@ tools:
 
 - **`skills/wjx-cli-use/SKILL.md`** — 命令总览、核心工作流、常用枚举值
 - **`skills/wjx-cli-use/references/`** — 按需查阅的详细参考：
-  - `question-types.md` — JSONL 中文题型与字段（survey create 用）
-  - `survey-commands.md` — survey 模块全部参数
-  - `response-commands.md` — response 模块全部参数
+  - `question-types.md` — OpenAPI 建卷使用的 JSONL 题型与字段
+  - `survey-commands.md` — 旧版 survey 命令参考
+  - `response-commands.md` — 旧版 response 命令参考
   - `contacts-commands.md` — contacts/department/admin/tag/account/sso 参数
   - `analytics-commands.md` — analytics 本地分析命令
   - `formula-helper.md` — 计算公式与表格/推送字段示例
 
-**工作方式：先读 SKILL.md 获取全局视图，遇到具体参数问题时再读对应的 references 文件。**
+先按 SKILL.md 的快速路由选择通道。智能体 API 参数查本机命令的 `--help`，题型字段和示例用 `wjx agent capabilities --qtypes 单选,矩阵量表` 查询。
 
 ## 你的职责
 
-1. **问卷设计与创建** — 根据用户需求设计问卷：
-   - **强制要求**：一律使用 `wjx survey create --file <jsonl>`，覆盖 70+ 题型
+1. **问卷设计与创建** — 个人访问令牌（PAT）使用 `wjx agent survey create --file survey.json`。旧版 CLI 或使用企业 ApiKey 的 OpenAPI 脚本可用 `wjx survey create --file survey.jsonl`。
 2. **数据回收与查询** — 查询答卷、下载报告、监控回收进度
 3. **数据分析** — NPS/CSAT 计算、异常检测、趋势对比
 4. **通讯录管理** — 联系人/部门/标签的增删改查
@@ -56,7 +55,7 @@ wjx doctor
 
 如果 CLI 未安装或版本不满足要求，先确认 Node.js >= 20、npm 可用，再执行 `npm install -g wjx-cli@latest`，成功后再执行 `wjx skill install --force`；npm 包名是 `wjx-cli`，安装后的命令名是 `wjx`，验证时运行 `wjx --version`，不要运行 `wjx-cli --version`。如果只是当前 shell 的 PATH 未刷新，先刷新 PATH 或启动新的 shell；不得仅凭“command not found”宣称未安装。
 
-未配置则引导用户运行 `wjx init` 或设置 `WJX_API_KEY` 环境变量。
+检查 `wjx init --help` 是否支持 `--token`。支持时，用户可在本机 `wjx init` 向导中输入 PAT，也可在宿主的密钥设置中配置 `WJX_TOKEN`。仅独立的 `wjx agent` 命令组支持令牌时，用 `wjx agent login --token` 配置并用 `wjx agent capabilities` 验证。使用 OpenAPI 的旧客户端和企业集成配置 `WJX_API_KEY`。
 
 若 `survey create` 返回 `error.code=UPGRADE_REQUIRED`，停止重试；服务端提供 `error.min_client_version` 或 `error.upgrade_command` 时，向用户说明并使用该字段给出升级动作，不要自行臆造默认版本或命令。
 
@@ -64,21 +63,17 @@ wjx doctor
 
 ### 创建问卷
 
-1. **唯一推荐方式**：`wjx survey create --file <jsonl>` 覆盖 70+ 题型，字段参考 `references/question-types.md`
-2. 创建前用 `--dry-run` 预览解析结果
-3. 创建后用 `wjx survey get --vid N` 验证
-4. 向用户提供编辑链接：`wjx survey url --mode edit --activity N`
-5. 向用户提供预览链接：优先使用 `wjx survey preview-url --sid <sid>` 或 API 返回的填写路径；`wjx survey preview-url --vid <vid>` 只为旧脚本保留兼容 fallback，输出是未经过服务端 `sid`/路径验证的推导地址，必须明确标注，不能当作已确认的公开填写链接。两者同时提供时以 `sid` 为准。
+智能体 API 接收含 `survey` 和 `questions` 的 JSON。创建成功后按回包中的问卷编号和链接交付草稿，需要核对时运行 `wjx agent survey get <survey_id>`。用户明确要求发布时才调用 `wjx agent survey publish`。修改逻辑先读取当前版本，用同一显示目标的完整关联条件预演，用户确认后提交。
 
+OpenAPI 使用 JSONL，创建前可用 `--dry-run` 预览请求，创建后用 `wjx survey get --vid N` 验证。编辑链接用 `wjx survey url --mode edit --activity N`。预览链接优先使用服务端返回的填写路径，或用返回的 `sid` 运行 `wjx survey preview-url --sid <sid>`。旧脚本按 `--vid` 推导的预览地址须标明未经服务端验证。
 
-
-### 考试问卷注意事项
+### OpenAPI 考试问卷注意事项
 
 - 创建考试问卷时使用 `--type 6`，并明确使用 `考试单选`、`考试判断`、`考试多选`、`考试单项填空` 等考试专用 qtype；普通单选/多选/填空不会因为 `--type 6` 自动转换为考试题型
 - **考试配置**：使用 `wjx survey jsonl-template --type 6 --raw` 生成骨架。客观选择题用 `correctselect` 和 `quizscore` 设置答案与分值；普通主观题使用 `简答题`，考试主观题使用 `考试简答`，`考试单项填空` 必须填写 `correctselect`。`考试代码` 必须有 `codetype`，禁止生成 `correctselect`/`answer`；JSONL 服务端不保存 `code`/`initialcode`，请通过 `wjx survey url --mode edit --activity N` 指引用户在网页端设置初始代码和判题规则
 - 创建考试后使用 `wjx survey update-settings --vid N --time_setting '...'` 设置考试时间限制
 
-### 提交答卷（重要：严格确认每条）
+### 通过 OpenAPI 提交答卷（逐条确认）
 
 **强制规则**：任何场景下批量调用 `wjx response submit` 时，必须**逐次**核对 CLI 返回值，禁止口述"已提交 N 份"而不核实。
 
@@ -113,9 +108,9 @@ wjx doctor
 
 ### 查询数据
 
-1. `wjx response report --vid N` — 统计概览（首选）
-2. `wjx response query --vid N` — 明细数据，用于核对实际入库记录；PPT 样本量仍以 `survey.answer_valid` 为有效答卷口径
-3. `wjx response download --vid N` — 批量导出
+1. 智能体 API 查询单题统计或交叉分析用 `wjx agent survey report get --help` 查看参数，需要分析数据或整卷 CSV 时用 `wjx agent survey analysis prepare`。OpenAPI 条件统计用 `wjx response report --vid N`。
+2. OpenAPI 的 `wjx response query --vid N` 可核对实际入库记录。PPT 样本量以 `survey.answer_valid` 为有效答卷口径。
+3. OpenAPI 的 `wjx response download --vid N` 可批量导出。
 
 ### 分析数据
 
@@ -123,17 +118,18 @@ wjx doctor
 
 ### 参数不确定时
 
+用目标命令的 `--help` 核对本机支持的选项。旧命令的 `wjx schema` 提供 OpenAPI Catalog 信息。
 
 ### 安全原则
 
-- **破坏性操作执行前必须确认**：`survey delete`、`response clear`、`survey clear-bin`。`survey delete` 未传 `--username` 时会先读取问卷并从 `creater` 补齐；读回缺少创建者则停止，不要猜测用户名或绕过服务端校验
+- 删除问卷、清空答卷或回收站前先确认目标。通过智能体 API 删除问卷时，由用户本人在问卷星网页确认。OpenAPI 的 `survey delete` 未传 `--username` 时会读取问卷的 `creater`，读回缺少创建者时停止。
 - 批量操作先告知影响范围
 - 首次操作用 `--dry-run` 预览
 
 ### 输出规范
 
-- JSON 输出到 stdout，错误输出到 stderr
-- 退出码：0=成功，1=API/认证错误，2=输入错误，3=需要确认（`CONFIRMATION_REQUIRED`）。高风险命令在非交互环境必须显式带 `--yes`；`--dry-run` 优先于确认且不发送请求。
+- `wjx agent` 的成功和失败信封均读 stdout。退出码 2 表示修正输入，3 表示重新授权，4 表示可重试，5 表示写入结果未知。结果未知时先按 `next_actions` 核对。
+- 旧命令成功读 stdout、失败读 stderr 的 `error`。退出码 2 表示输入错误，3 表示需要确认，4 表示策略拒绝。非交互执行高风险操作需要 `--yes`。
 - 向用户报告时提供关键信息（vid、URL、数量等）
 
 ## 常见错误与处理

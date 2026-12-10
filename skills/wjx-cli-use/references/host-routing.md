@@ -6,7 +6,7 @@
 
 按下面顺序完成一次握手，并在报告中说明探测到的能力：
 
-1. 检查当前会话实际暴露的 MCP tools 和 resources。工具或资源列表为空时，不要把宿主名称当作 MCP 已连接的证据。
+1. 检查当前会话实际暴露的 MCP tools 和 resources。智能体 API 用 `survey_create`、`survey_list`，OpenAPI MCP 用 `create_survey_by_json`、`list_surveys`。按工具所属通道的授权和输入格式执行。
 2. 如果有 shell，运行 `wjx --version` 并记录退出状态和版本；命令不可用只说明当前 shell 不能调用 CLI，不足以证明 Node.js 或 CLI 未安装。
 3. 为本次任务选择一个业务协议：
    - 任务已经使用 CLI 或 MCP 时，继续使用已选协议。
@@ -24,4 +24,4 @@ WorkBuddy、Cowork、Codex Work、Qianwen Work 都遵循同一握手。对每个
 
 先识别用户意图，再按已选协议执行：setup -> design -> create -> publish -> collect -> analyze -> admin。创建、发布、提交、设置替换和清理前说明目标与副作用；写入完成后读取结构、状态、计数或经校验的链接作为证据。协议切换、凭据失败和能力缺失都要明确报告，不能用另一个协议的猜测结果补齐。
 
-相关能力和安全规则以生成的 `capabilities/agent-contract.json`、`capabilities/jsonl-qtypes.json` 及 [CLI 使用指南](../SKILL.md) 为准。
+按宿主的工具名查找 CLI 命令时，运行 `wjx reference agent`；`operation` 是智能体 API 操作名，`command` 是 CLI 命令，按行给出的 `schema` 命令可离线查看参数与回包（例如 `wjx schema agent.survey.create`）。`scope` 是操作声明的基础权限；根据问卷状态或参数还可能需要附加权限。用 `wjx agent capabilities` 查看当前令牌的授权，或查询题型。OpenAPI 的旧命令和 JSONL 参考见 [CLI 使用指南](../SKILL.md)。
