@@ -182,6 +182,12 @@ npm run build --workspace=wjx-cli
 npm test --workspace=wjx-cli
 ```
 
+在测试站验收只读操作时，选择一份标题唯一、有题目、可查看答卷数的普通测试问卷。建议用草稿或已暂停的问卷，验收期间保持内容、状态和答卷数不变。设置 `WJX_AGENT_E2E=1`、`WJX_AGENT_BASE_URL`（测试站地址）、`WJX_AGENT_E2E_SURVEY_ID`（测试问卷的数字 `survey_id`），并通过环境变量 `WJX_TOKEN` 提供有 `survey:read` 权限的测试令牌。
+
+构建后在仓库根目录运行 `node --test wjx-cli/__tests__/agent-real-e2e.test.mjs`。测试先核对 PAT 授权，再将旧命令 `survey list`、`survey get`、`survey settings`、`response count` 与对应的 `wjx agent` 读取结果比较，检查通道、列表顺序、题目、设置块版本和有效/总答卷数。测试隔离本机的 ApiKey 和 profile，输出各命令的 `request_id`。常规测试会跳过真实站点验收。
+
+真实测试站的草稿逻辑和设置写入另行显式启用：逻辑验收设 `WJX_AGENT_LOGIC_E2E=1`（需要 `survey:write`），时间设置验收设 `WJX_AGENT_SETTINGS_E2E=1`（需要 `survey:write` 与 `survey:settings`）。两项可同时开启并共用同一份新建草稿，分别运行 `node --test wjx-cli/__tests__/agent-draft-logic-e2e.test.mjs`。逻辑测试验证增量替换、空模块和旧版本；设置测试只改新草稿的起止时间，验证字段合并与版本冲突。测试不会发布或删除草稿，结束后可按日志中的问卷编号人工清理。
+
 许可证：[MIT](../LICENSE)
 
 

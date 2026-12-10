@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
@@ -99,7 +100,34 @@ try {
   if (!(sdkExports.JSONL_SUPPORTED_QTYPES instanceof Set)) {
     throw new Error("installed local wjx-api-sdk is missing JSONL_SUPPORTED_QTYPES");
   }
-  const smokeEnv = { ...process.env, WJX_CONFIG_PATH: join(installStage, "missing.wjxrc"), WJX_API_KEY: "" };
+  const installedDist = dirname(installedCli);
+  const { Command } = createRequire(installedCli)("commander");
+  const { registerAgentCommands } = await import(pathToFileURL(join(installedDist, "commands/agent.js")).href);
+  const { AGENT_COMMAND_BINDINGS, findAgentBindingDrift } = await import(pathToFileURL(join(installedDist, "lib/agent/bindings.js")).href);
+  const { loadBundledAgentManifest } = await import(pathToFileURL(join(installedDist, "lib/agent/manifest.js")).href);
+  const program = new Command();
+  registerAgentCommands(program);
+  const manifest = loadBundledAgentManifest();
+  const drift = findAgentBindingDrift(manifest, (path) => {
+    let command = program;
+    for (const name of path.split(".")) {
+      command = command.commands.find((candidate) => candidate.name() === name);
+      if (!command) return undefined;
+    }
+    return {
+      options: command.options.map((option) => option.long).filter(Boolean),
+      arguments: command.registeredArguments.map((argument) => argument.name()),
+    };
+  });
+  if (drift.length) throw new Error(`installed CLI Agent API bindings differ from manifest:\n${drift.join("\n")}`);
+  const smokeEnv = {
+    ...process.env,
+    WJX_CONFIG_PATH: join(installStage, "missing.wjxrc"),
+    WJX_PROFILES_PATH: join(installStage, "missing-profiles.json"),
+    WJX_API_KEY: "",
+    WJX_AGENT_TOKEN_PATH: join(installStage, "missing-agent-token.json"),
+    WJX_TOKEN: "",
+  };
   const version = execFileSync(process.execPath, [installedCli, "--version"], {
     cwd: installStage, env: smokeEnv, encoding: "utf8", timeout: 15_000,
   }).trim();
@@ -109,6 +137,29 @@ try {
   }));
   if (dryRun?.ok !== true || dryRun?.data?.kind !== "dry-run") {
     throw new Error("installed CLI dry-run smoke failed");
+  }
+  const agentPreview = JSON.parse(execFileSync(process.execPath, [installedCli, "--dry-run", "survey", "list"], {
+    cwd: installStage, env: { ...smokeEnv, WJX_TOKEN: "release-smoke-token" }, encoding: "utf8", timeout: 15_000,
+  }));
+  if (agentPreview?.data?.channel !== "agent_api" || agentPreview.data.plans?.[0]?.action !== "survey_list") {
+    throw new Error("installed CLI PAT routing smoke failed");
+  }
+  const agentSchema = JSON.parse(execFileSync(process.execPath, [installedCli, "schema", "agent.survey.logic.set"], {
+    cwd: installStage, env: smokeEnv, encoding: "utf8", timeout: 15_000,
+  }));
+  if (agentSchema?.data?.name !== "survey_logic_set" || !agentSchema.data.input_schema?.properties?.if_match) {
+    throw new Error("installed CLI Agent API schema smoke failed");
+  }
+  const index = JSON.parse(execFileSync(process.execPath, [installedCli, "reference", "agent"], {
+    cwd: installStage, env: smokeEnv, encoding: "utf8", timeout: 15_000,
+  })).data;
+  if (!Array.isArray(index) || index.length !== manifest.operations.length) throw new Error("installed CLI Agent API index is incomplete");
+  const rows = new Map(index.map(row => [row.operation, row]));
+  for (const binding of AGENT_COMMAND_BINDINGS) {
+    const row = rows.get(binding.operation);
+    const op = manifest.operations.find(operation => operation.name === binding.operation);
+    if (row?.command !== "wjx " + binding.command.replaceAll(".", " ") || row.schema !== "wjx schema " + binding.command ||
+        row.scope !== op.scope || row.title !== op.title) throw new Error("incorrect Agent API reference for " + binding.operation);
   }
   // Load a command that imports the SDK's generated JSONL capability set. This
   // catches a CLI/SDK version mismatch that --version and survey list alone
