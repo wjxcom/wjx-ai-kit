@@ -20,6 +20,20 @@ function removePath(path: string): void {
   rmSync(path, { recursive: true, force: true });
 }
 
+function renameInstallPath(source: string, destination: string): void {
+  if (process.platform !== "win32") return renameSync(source, destination);
+  // Windows can briefly keep a handle open on a just-staged directory.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return renameSync(source, destination);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (attempt >= 8 || (code !== "EPERM" && code !== "EACCES" && code !== "EBUSY")) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25 * Math.min(attempt, 4));
+    }
+  }
+}
+
 function mapStagedFiles(
   destination: string,
   stagingPath: string,
@@ -66,12 +80,12 @@ export function replaceTargetsAtomically(
     for (const entry of staged) {
       mkdirSync(dirname(entry.target.destination), { recursive: true });
       if (pathExists(entry.target.destination)) {
-        renameSync(entry.target.destination, entry.backupPath);
+        renameInstallPath(entry.target.destination, entry.backupPath);
       }
       try {
-        renameSync(entry.stagingPath, entry.target.destination);
+        renameInstallPath(entry.stagingPath, entry.target.destination);
       } catch (error) {
-        if (pathExists(entry.backupPath)) renameSync(entry.backupPath, entry.target.destination);
+        if (pathExists(entry.backupPath)) renameInstallPath(entry.backupPath, entry.target.destination);
         throw error;
       }
       committed.push(entry);
@@ -87,7 +101,7 @@ export function replaceTargetsAtomically(
     for (const entry of [...committed].reverse()) {
       try {
         removePath(entry.target.destination);
-        if (pathExists(entry.backupPath)) renameSync(entry.backupPath, entry.target.destination);
+        if (pathExists(entry.backupPath)) renameInstallPath(entry.backupPath, entry.target.destination);
       } catch (rollbackError) {
         rollbackErrors.push(rollbackError);
       }
