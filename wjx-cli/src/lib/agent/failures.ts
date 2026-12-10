@@ -1,22 +1,20 @@
 import { CliError } from "../errors.js";
 import { AgentInputError } from "./client.js";
-import { AGENT_TOKEN_ENV, type AgentTokenResolution } from "./credentials.js";
+import { AGENT_TOKEN_SETUP, savedTokenProblem, type AgentTokenResolution } from "./credentials.js";
 import { localEnvelope, type AgentEnvelope } from "./envelope.js";
 
 const NOT_SENT = "本次请求未发送";
 
 /** No usable Agent API token; the OpenAPI ApiKey is deliberately not a fallback. */
 export function missingTokenEnvelope(credential: AgentTokenResolution, isWrite: boolean): AgentEnvelope {
-  const reason = credential.source === "invalid-file"
-    ? `保存的令牌文件无法解析（${credential.path}）`
-    : "未配置问卷星智能体 API 令牌";
+  const problem = savedTokenProblem(credential);
   return localEnvelope({
     code: "AUTH_REQUIRED",
-    message: `${reason}，${NOT_SENT}。`,
+    message: `${problem ?? "未配置问卷星智能体 API 令牌。"}${NOT_SENT}。`,
     writeState: isWrite ? "not_written" : undefined,
     nextActions: [{
       type: "reauthorize",
-      hint: `请用户在问卷星用户中心创建个人访问令牌后运行 wjx agent login --token <令牌>，或设置环境变量 ${AGENT_TOKEN_ENV}；WJX_API_KEY 不能用于 wjx agent。`,
+      hint: problem ?? AGENT_TOKEN_SETUP,
     }],
   });
 }
@@ -93,17 +91,24 @@ function firstErrorCode(envelope: AgentEnvelope): string | undefined {
  * CONFIRMATION_INVALID (expired, used or stale token). `cli` is the stderr line of `wjx agent`;
  * `mcp` is appended to the tool result text of `wjx agent mcp`.
  */
-export function confirmationHint(envelope: AgentEnvelope, surface: "cli" | "mcp"): string | undefined {
+export function confirmationHint(envelope: AgentEnvelope, surface: "cli" | "mcp", operationName?: string): string | undefined {
   if (envelope.ok) return undefined;
   if (envelope.code === "CONFIRMATION_REQUIRED") {
     const url = firstUserActionUrl(envelope);
     const open = url ? `请用户在已登录问卷星的浏览器打开 ${url} 核对并确认` : "请用户按 next_actions 在问卷星网页上核对并确认";
+    if (operationName === "survey_settings_update") {
+      const token = surface === "cli" ? "--confirm-token <data.confirm_token>" : "confirm_token";
+      return `${open}。确认后用相同设置块、预演返回的版本（if_match）和 ${token} 重新提交。`;
+    }
     const again = surface === "cli"
       ? "确认后用同样的参数重新执行（删除带同样的 --if-match 与 --confirm-token；发布加上 --confirm-token <data.confirm_token>）"
       : "确认后用完全相同的参数再调用一次（发布时带上 data.confirm_token）";
     return `需要用户在问卷星网页确认，本次没有执行：${open}，${again}。不要自动重试，也不要自己打开链接代替用户确认。`;
   }
   if (envelope.code === "REQUEST_INVALID" && firstErrorCode(envelope) === "CONFIRMATION_INVALID") {
+    if (operationName === "survey_settings_update") {
+      return "设置确认令牌已失效。用相同的设置块重新预演，核对新的版本和变更，再请用户在新的确认页确认。";
+    }
     return surface === "cli"
       ? "确认令牌已失效（过期、已用过，或问卷在预演后有变化），没有执行：去掉 --confirm-token 重新执行（问卷有变化时同时去掉 --if-match），会重新预演并给出新的确认链接。"
       : "确认令牌已失效（过期、已用过，或问卷在预演后有变化），没有执行：重新带 dry_run=true 预演，拿新的 confirm_token 与确认链接。";

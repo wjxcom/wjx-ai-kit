@@ -129,7 +129,6 @@ const installationPromptRequirements = [
   "PATH 未刷新",
   "npm 退出码为 0 不等于安装完成",
   "不要在证据不足时运行 winget",
-  "等我把 Key 发给你",
   "私有化部署用户",
   "wjx doctor",
   "wjx survey list --format table",
@@ -147,6 +146,9 @@ for (const file of installationPromptFiles) {
   const promptEnd = promptStart >= 0 ? text.indexOf("\n```", promptStart) : -1;
   if (promptStart >= 0 && promptEnd > promptStart) {
     const prompt = text.slice(promptStart, promptEnd);
+    if (!/本机.{0,12}终端|宿主.{0,8}(?:密钥|凭据)设置/.test(prompt)) {
+      failures.push(`${file}: installation guidance must let the user configure credentials locally`);
+    }
     const probeIndex = prompt.indexOf("wjx --version");
     const installIndex = prompt.indexOf("npm install -g wjx-cli@latest");
     if (probeIndex < 0 || installIndex < 0 || probeIndex > installIndex) {

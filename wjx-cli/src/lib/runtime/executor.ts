@@ -12,6 +12,7 @@ import { ensureConfirmation } from "./confirmation.js";
 import { createRuntimeContext, type RuntimeContext } from "./context.js";
 import { resolveProfile } from "../profiles.js";
 import { redactSensitive } from "../mask.js";
+import { routeLegacyCommand } from "../agent/legacy-channel.js";
 
 interface RuntimeCommandSpec {
   /** Command does not require an API key (for example public URL helpers). */
@@ -159,11 +160,13 @@ export async function executeRuntimeCommand(
       profile: { ...resolveProfile({ profile: program.opts().profile }) },
     });
     const routedInput = applyProfileDefaults(input, context.profile);
+    const route = await routeLegacyCommand(metadata, routedInput, program.opts(), context);
+    if (route.handled) return;
     const plans = spec.buildPlans(routedInput, { apiUrl: getProfileApiUrl(context.profile) });
 
     if (program.opts().dryRun) {
       const dryRun = renderDryRun(plans);
-      formatOutput({ ...dryRun, input: redactSensitive(routedInput) }, program.opts());
+      formatOutput({ ...dryRun, ...(route.channel && { channel: route.channel }), input: redactSensitive(routedInput) }, program.opts());
       return;
     }
 
@@ -173,7 +176,7 @@ export async function executeRuntimeCommand(
         return { apiKey: "", ...(baseUrl ? { baseUrl } : {}) };
       })()
       : applyProfileCredentials(
-        context.credentials ?? getCredentials(program.opts()),
+        route.credentials ?? context.credentials ?? getCredentials(program.opts()),
         context.profile,
       );
     await ensureConfirmation({
@@ -224,6 +227,7 @@ export async function executeRuntimeCommand(
         // verified even though the original write response was ambiguous.
         if (!isUnverifiedPostWrite(verification, spec.requiredVerification)) {
           formatOutput(appendVerification({ result: true, data: {} }, verification), program.opts());
+          if (route.warning) context.streams.stderr.write(`${route.warning}\n`);
           return;
         }
 
@@ -257,6 +261,7 @@ export async function executeRuntimeCommand(
       );
     }
     formatOutput(verified === undefined ? output : appendVerification(output, verified), program.opts());
+    if (route.warning) context.streams.stderr.write(`${route.warning}\n`);
   } catch (error) {
     handleError(error);
   }
@@ -302,9 +307,16 @@ export async function executeRuntimeAction(
     });
     const routedInput = applyProfileDefaults(input, context.profile);
     const command = getCommandPath(actionCommand);
+    const metadata = getCommandMetadata(command);
+    const route = await routeLegacyCommand(metadata, routedInput, globalOpts, context);
+    if (route.handled) return;
+    const creds = globalOpts.dryRun ? undefined : applyProfileCredentials(
+      route.credentials ?? context.credentials ?? getCredentials(globalOpts), context.profile,
+    );
+    const warning = route.warning ?? options.deprecationWarning;
     await ensureConfirmation({
       command,
-      metadata: getCommandMetadata(command),
+      metadata,
       input: routedInput,
       options: {
         yes: globalOpts.yes === true,
@@ -316,7 +328,7 @@ export async function executeRuntimeAction(
       outputStream: context.streams.stderr,
     });
 
-    if (globalOpts.dryRun) {
+    if (!creds) {
       if (options.dryRunNoRequest) {
         formatOutput({ kind: "dry-run", plans: [] }, globalOpts);
         return;
@@ -331,16 +343,13 @@ export async function executeRuntimeAction(
       const preview = options.dryRunPreview?.(input);
       formatOutput({
         ...(preview ?? {}),
+        ...(route.channel && { channel: route.channel }),
         kind: "dry-run",
         plans: request ? [redactCapturedRequest(request)] : [],
       }, globalOpts);
       return;
     }
 
-    const creds = applyProfileCredentials(
-      context.credentials ?? getCredentials(globalOpts),
-      context.profile,
-    );
     const preReadResult = options.preRead
       ? await options.preRead(routedInput, creds, context.requestOptions)
       : undefined;
@@ -377,7 +386,7 @@ export async function executeRuntimeAction(
         // A read-back that proves every required field lets the CLI report a
         // durable success even when the original write response was lost.
         if (!isUnverifiedPostWrite(verification, options.requiredVerification)) {
-          if (options.deprecationWarning) context.streams.stderr.write(`${options.deprecationWarning}\n`);
+          if (warning) context.streams.stderr.write(`${warning}\n`);
           formatOutput(appendVerification({ result: true, data: {} }, verification), globalOpts);
           return;
         }
@@ -411,7 +420,7 @@ export async function executeRuntimeAction(
         verificationErrorDetails(verified),
       );
     }
-    if (options.deprecationWarning) context.streams.stderr.write(`${options.deprecationWarning}\n`);
+    if (warning) context.streams.stderr.write(`${warning}\n`);
     formatOutput(verified === undefined ? output : appendVerification(output, verified), globalOpts);
   } catch (error) {
     handleError(error);

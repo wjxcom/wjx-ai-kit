@@ -1,8 +1,9 @@
 import { Command } from "commander";
 import { createInterface } from "node:readline/promises";
 import { stdin, stderr } from "node:process";
+import { Writable } from "node:stream";
 import { getWjxBaseUrl, listSurveys } from "wjx-api-sdk";
-import { loadConfig, saveConfig, getConfigPath } from "../lib/config.js";
+import { saveConfig, getConfigPath } from "../lib/config.js";
 import { maskApiKey } from "../lib/mask.js";
 import { installSkill } from "../lib/install-skill.js";
 import { installPptSkill } from "../lib/install-ppt-skill.js";
@@ -11,6 +12,9 @@ import { formatOutput } from "../lib/output.js";
 import { CliError } from "../lib/errors.js";
 import { getMerged } from "../lib/command-helpers.js";
 import type { WjxConfig } from "../lib/config.js";
+import { inspectApiKey } from "../lib/auth.js";
+import { AGENT_TOKEN_SETUP, resolveAgentToken, saveAgentToken, savedTokenProblem } from "../lib/agent/credentials.js";
+import { checkPersonalToken } from "../lib/agent/credential-diagnostics.js";
 
 const DEFAULT_BASE_URL = "https://www.wjx.cn";
 const API_KEY_LOGIN_PATH = "/weixinlogin.aspx?redirecturl=%2Fnewwjx%2Fmanage%2Fuserinfo.aspx%3FshowApiKey%3D1";
@@ -55,27 +59,36 @@ function saveConfigValues(apiKey: string, baseUrl: string, corpId: string | unde
   saveConfig(newConfig);
 }
 
+function saveVerifiedToken(token: string, identity: Awaited<ReturnType<typeof checkPersonalToken>>): void {
+  stderr.write(`账号：${JSON.stringify(identity.account)}，scope：${identity.scopes.join(", ")}\n`);
+  stderr.write(`已保存个人访问令牌到 ${saveAgentToken(token)}\n`);
+}
+
 /**
- * Non-interactive init: wjx init --api-key <key> [--base-url <url>] [--corp-id <id>]
+ * Non-interactive init: wjx init --token <pat> and/or --api-key <key>.
  *
  * 参数模式视为脚本/AI Agent 自动化场景。`opts.installSkill` 默认 true（核心 cli-use），
  * `opts.installPptSkill` 默认 false（PPT 报告 skill，会触发 ~30MB pip 安装，opt-in）。
  * 调用方可通过 `--no-install-skill` 关闭核心安装、`--install-ppt-skill` 显式启用 PPT。
  */
 async function initWithArgs(opts: {
-  apiKey: string;
+  apiKey?: string;
+  token?: string;
   baseUrl?: string;
   corpId?: string;
   installSkill: boolean;
   installPptSkill?: boolean;
   targetDir?: string;
 }): Promise<void> {
-  const apiKey = opts.apiKey.trim();
-  if (!apiKey) throw new CliError("INPUT_ERROR", "API Key 不能为空");
+  const apiKey = opts.apiKey?.trim();
+  const token = opts.token?.trim();
+  if (opts.apiKey !== undefined && !apiKey) throw new CliError("INPUT_ERROR", "API Key 不能为空");
+  if (opts.token !== undefined && !token) throw new CliError("INPUT_ERROR", "个人访问令牌不能为空");
   const baseUrl = nonBlank(opts.baseUrl) ?? nonBlank(process.env.WJX_BASE_URL) ?? DEFAULT_BASE_URL;
   const corpId = nonBlank(opts.corpId) ?? nonBlank(process.env.WJX_CORP_ID);
 
-  await validateApiKey(apiKey, baseUrl);
+  const identity = token ? await checkPersonalToken(token) : undefined;
+  if (apiKey) await validateApiKey(apiKey, baseUrl);
   const messages: string[] = [];
 
   if (opts.installSkill) {
@@ -94,9 +107,12 @@ async function initWithArgs(opts: {
     }
     messages.push(`wjx-survey-ppt: ${result.message}`);
   }
-  saveConfigValues(apiKey, baseUrl, corpId);
-  stderr.write("验证 API Key... OK\n");
-  stderr.write(`已保存到 ${getConfigPath()}\n`);
+  if (apiKey) {
+    saveConfigValues(apiKey, baseUrl, corpId);
+    stderr.write(`验证 API Key... OK\n已保存到 ${getConfigPath()}\n`);
+  }
+  if (token && identity) saveVerifiedToken(token, identity);
+  else stderr.write(`wjx agent 命令使用个人访问令牌。${AGENT_TOKEN_SETUP}\n`);
   for (const message of messages) stderr.write(`${message}\n`);
 }
 
@@ -108,41 +124,45 @@ async function initWithArgs(opts: {
  *   2. 是否装 wjx-survey-ppt 技能（默认 N，opt-in，会触发 ~30MB pip 安装）
  * AI Agent 自动化走 `wjx init --api-key <key> [--install-ppt-skill]` 参数模式。
  */
-async function initInteractive(opts: { targetDir?: string } = {}): Promise<void> {
-  const config = loadConfig();
-  const currentApiKey = nonBlank(process.env.WJX_API_KEY) ?? nonBlank(config?.apiKey) ?? "";
-  const currentBaseUrl = nonBlank(process.env.WJX_BASE_URL) ?? nonBlank(config?.baseUrl) ?? "";
-  const currentCorpId = nonBlank(process.env.WJX_CORP_ID) ?? nonBlank(config?.corpId) ?? "";
+async function initInteractive(opts: { targetDir?: string; profile?: string }): Promise<void> {
+  const current = inspectApiKey({ profile: opts.profile });
+  const currentApiKey = current.credentials?.apiKey;
+  const defaultUrl = current.profile.baseUrl ?? DEFAULT_BASE_URL;
+  const corpId = current.profile.corpId;
 
   stderr.write("问卷星 CLI 配置向导\n");
   stderr.write(`配置文件: ${getConfigPath()}\n\n`);
 
-  const rl = createInterface({ input: stdin, output: stderr });
+  let hidden = false;
+  const output = new Writable({ write(chunk, encoding, done) { if (hidden) done(); else stderr.write(chunk, encoding, done); } });
+  const rl = createInterface({ input: stdin, output, terminal: true, historySize: 0 });
+  const askSecret = async (label: string) => {
+    stderr.write(label);
+    hidden = true;
+    try { return (await rl.question("")).trim(); }
+    finally { hidden = false; stderr.write("\n"); }
+  };
   try {
-    // 1. API Key (required *)
-    let apiKey = "";
-    while (!apiKey) {
-      const hint = currentApiKey ? ` [${maskApiKey(currentApiKey)}]` : "";
-      if (!currentApiKey) {
-        stderr.write("获取 API Key：微信扫码登录下方链接，登录后页面会显示你的 API Key。\n");
-        stderr.write(`${buildApiKeyLoginUrl(currentBaseUrl || DEFAULT_BASE_URL)}\n\n`);
-      }
-      const input = await rl.question(`* WJX_API_KEY${hint}: `);
-      apiKey = input.trim() || currentApiKey;
-      if (!apiKey) {
-        stderr.write("  API Key 不能为空，请输入。\n");
-      }
+    let token: string | undefined;
+    let identity: Awaited<ReturnType<typeof checkPersonalToken>> | undefined;
+    if (!currentApiKey) {
+      const saved = resolveAgentToken();
+      const problem = savedTokenProblem(saved);
+      if (problem && saved.source === "unreadable-file") throw new CliError("AUTH_ERROR", problem);
+      if (problem) stderr.write(problem + "\n");
+      stderr.write(`${AGENT_TOKEN_SETUP}\n`);
+      token = (await askSecret(saved.token ? "个人访问令牌（回车使用当前令牌）: " : "个人访问令牌: ")) || saved.token;
+      if (!token) throw new CliError("AUTH_ERROR", "未提供个人访问令牌");
+      identity = await checkPersonalToken(token);
+      stderr.write(`企业集成及部分旧命令才需要 ApiKey，可稍后配置：${buildApiKeyLoginUrl(defaultUrl)}\n`);
     }
-
-    // 2. Base URL (optional)
-    const defaultUrl = currentBaseUrl || DEFAULT_BASE_URL;
-    const baseUrlInput = await rl.question(`  WJX_BASE_URL [${defaultUrl}]: `);
-    const baseUrl = baseUrlInput.trim() || defaultUrl;
-
-    // 3. Corp ID (保留已有值，不再默认询问以简化向导；如需配置请直接编辑 ~/.wjxrc)
-    const corpId = currentCorpId || undefined;
-
-    await validateApiKey(apiKey, baseUrl);
+    const prompt = currentApiKey ? `* WJX_API_KEY [${maskApiKey(currentApiKey)}]: ` : "WJX_API_KEY（回车跳过）: ";
+    const apiKey = (await askSecret(prompt)) || currentApiKey;
+    let baseUrl = defaultUrl;
+    if (apiKey) {
+      baseUrl = (await rl.question(`  WJX_BASE_URL [${defaultUrl}]: `)).trim() || defaultUrl;
+      await validateApiKey(apiKey, baseUrl);
+    }
     const messages: string[] = [];
 
     // ── 询问 1：cli-use 技能 + wjx-cli-expert 子 Agent（默认 Y，核心使用面） ──
@@ -177,10 +197,15 @@ async function initInteractive(opts: { targetDir?: string } = {}): Promise<void>
       stderr.write("已跳过。后续可运行：wjx skill install-ppt\n");
     }
 
-    saveConfigValues(apiKey, baseUrl, corpId);
-    stderr.write("验证 API Key... OK\n\n");
-    stderr.write(`已保存到 ${getConfigPath()}\n`);
-    stderr.write("提示: 也可以直接编辑该文件修改配置（如 WJX_CORP_ID 通讯录）。\n");
+    if (apiKey) {
+      if (current.profile.name === "default" && !current.profile.credentialRef) {
+        saveConfigValues(apiKey, baseUrl, corpId);
+        stderr.write(`已保存到 ${getConfigPath()}\n`);
+      }
+      stderr.write("验证 API Key... OK\n");
+    }
+    if (token && identity) saveVerifiedToken(token, identity);
+    else stderr.write(`wjx agent 命令使用个人访问令牌。${AGENT_TOKEN_SETUP}\n`);
     for (const message of messages) stderr.write(`${message}\n`);
   } finally {
     rl.close();
@@ -190,7 +215,8 @@ async function initInteractive(opts: { targetDir?: string } = {}): Promise<void>
 export function registerInitCommands(program: Command): void {
   program
     .command("init")
-    .description("初始化配置（交互式向导，或 --api-key 参数模式跳过交互）")
+    .description("初始化配置（交互式向导，或用 --token、--api-key 参数跳过交互）")
+    .option("--token <pat>", "校验并保存个人访问令牌")
     .option("--base-url <url>", "Base URL")
     .option("--corp-id <id>", "Corp ID")
     .option("--no-install-skill", "跳过 wjx-cli-use 技能安装（仅参数模式生效）")
@@ -216,44 +242,54 @@ export function registerInitCommands(program: Command): void {
       };
       // --api-key is a global option on the root program; read from parent
       const apiKeyOption = cmd.parent?.opts().apiKey as unknown;
+      const tokenOption = merged.token;
 
-      if (apiKeyOption !== undefined) {
-        if (program.opts().dryRun) {
-          formatOutput({
-            kind: "dry-run",
-            plans: [],
-            input: {
-              apiKey: "****",
-              baseUrl: input.baseUrl || DEFAULT_BASE_URL,
-              corpId: input.corpId,
-              installSkill: input.installSkill,
-              installPptSkill: input.installPptSkill,
-              targetDir: input.targetDir,
-            },
-            note: "初始化是本地配置写入操作，dry-run 不验证 API、不写配置、不安装技能",
-          }, program.opts());
-          return;
-        }
+      if (program.opts().dryRun) {
+        formatOutput({
+          kind: "dry-run",
+          plans: [],
+          input: {
+            ...(apiKeyOption !== undefined ? { apiKey: "****" } : {}),
+            ...(tokenOption !== undefined ? { token: "****" } : {}),
+            baseUrl: input.baseUrl || DEFAULT_BASE_URL,
+            corpId: input.corpId,
+            installSkill: input.installSkill,
+            installPptSkill: input.installPptSkill,
+            targetDir: input.targetDir,
+          },
+          note: "初始化是本地配置写入操作，dry-run 不验证 API、不写配置、不安装技能",
+        }, program.opts());
+        return;
+      }
+      if (apiKeyOption !== undefined || tokenOption !== undefined) {
         // 参数模式：直接配置，不弹交互
-        await initWithArgs({ apiKey: String(apiKeyOption), ...input });
+        if (tokenOption !== undefined && typeof tokenOption !== "string") throw new CliError("INPUT_ERROR", "--token 必须是字符串");
+        await initWithArgs({ apiKey: apiKeyOption === undefined ? undefined : String(apiKeyOption), token: tokenOption, ...input });
         return;
       }
 
-      // 非 TTY 且无 --api-key：无法交互
-      if (!stdin.isTTY) {
-        const config = loadConfig();
-        if (config?.apiKey) {
-          stderr.write(`已有配置 (${getConfigPath()})，API Key: ${maskApiKey(config.apiKey)}\n`);
-          stderr.write("如需更新，请使用参数模式: wjx init --api-key <key>\n");
+      // Scripts must never start the wizard, even when attached to a terminal.
+      if (!stdin.isTTY || program.opts().nonInteractive === true) {
+        const current = inspectApiKey({ profile: program.opts().profile });
+        const existing = resolveAgentToken();
+        const problem = savedTokenProblem(existing);
+        if (problem) throw new CliError("AUTH_ERROR", problem);
+        if (current.credentials || existing.token) {
+          if (current.credentials?.apiKey) stderr.write(`已有 ApiKey（${current.source}）：${maskApiKey(current.credentials.apiKey)}\n`);
+          if (existing.token) {
+            const identity = await checkPersonalToken(existing.token);
+            stderr.write(`已验证个人访问令牌，账号：${JSON.stringify(identity.account)}，scope：${identity.scopes.join(", ")}\n`);
+          }
+          else stderr.write(`wjx agent 命令使用个人访问令牌。${AGENT_TOKEN_SETUP}\n`);
           return;
         }
         throw new CliError(
           "AUTH_ERROR",
-          "非交互环境下缺少 API Key，请使用参数模式: wjx init --api-key <key> [--base-url <url>] [--corp-id <id>]",
+          `非交互环境下缺少凭据。${AGENT_TOKEN_SETUP} 企业集成使用 wjx init --api-key <key>。`,
         );
       }
 
       // 交互模式
-      await initInteractive({ targetDir: input.targetDir });
+      await initInteractive({ targetDir: input.targetDir, profile: program.opts().profile });
     });
 }

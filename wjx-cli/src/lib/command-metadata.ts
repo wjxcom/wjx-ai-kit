@@ -15,6 +15,7 @@ export interface CommandMetadata {
   postVerify?: boolean;
   ambiguousTimeout?: "stop-and-report" | "read-after-write";
   maxBatch?: number | null;
+  replacedBy?: string;
 }
 
 const USER_TARGETS = ["vid", "jid", "username", "uids", "subuser", "sysid", "type", "depts", "tags"];
@@ -151,6 +152,16 @@ const metadata: Record<string, CommandMetadata> = {
   "agent.company.settings.get": { path: "agent.company.settings.get", risk: "read", identities: ["user", "bot"], targetFields: [], httpRetryable: true, idempotent: true },
   "agent.company.settings.update": { path: "agent.company.settings.update", risk: "high-risk-write", identities: ["user"], targetFields: [] },
   "agent.login": { path: "agent.login", risk: "write", identities: ["user"], targetFields: [] },
+  "agent.survey.logic.get": { path: "agent.survey.logic.get", risk: "read", identities: ["user", "bot"], targetFields: ["survey_id"] },
+  "agent.survey.logic.set": { path: "agent.survey.logic.set", risk: "high-risk-write", identities: ["user"], targetFields: ["survey_id"] },
+  "agent.survey.quota.get": { path: "agent.survey.quota.get", risk: "read", identities: ["user", "bot"], targetFields: ["survey_id"] },
+  "agent.survey.quota.set": { path: "agent.survey.quota.set", risk: "high-risk-write", identities: ["user"], targetFields: ["survey_id"] },
+  "agent.survey.report.get": { path: "agent.survey.report.get", risk: "read", identities: ["user", "bot"], targetFields: ["survey_id", "kind"] },
+  "agent.response.import": { path: "agent.response.import", risk: "high-risk-write", identities: ["user"], targetFields: ["survey_id", "title"] },
+  "agent.response.notes": { path: "agent.response.notes", risk: "read", identities: ["user", "bot"], targetFields: ["survey_id"] },
+  "agent.response.annotate": { path: "agent.response.annotate", risk: "high-risk-write", identities: ["user"], targetFields: ["survey_id"] },
+  "agent.image.generate": { path: "agent.image.generate", risk: "write", identities: ["user", "bot"], targetFields: ["task_id"] },
+  "agent.user.ai-themes": { path: "agent.user.ai-themes", risk: "read", identities: ["user", "bot"], targetFields: [] },
   "agent.logout": { path: "agent.logout", risk: "write", identities: ["user"], targetFields: [] },
   "agent.mcp": { path: "agent.mcp", risk: "write", identities: ["user", "bot"], targetFields: [] },
   "diagnostics.whoami": { path: "diagnostics.whoami", risk: "read", identities: ["user", "bot"], targetFields: [] },
@@ -159,7 +170,24 @@ const metadata: Record<string, CommandMetadata> = {
   "doctor": { path: "doctor", risk: "read", identities: ["user", "bot"], targetFields: [] },
 };
 
+const replacements: Record<string, string> = {
+  "survey.list": "survey list", "survey.get": "survey get", "survey.create": "survey create",
+  "survey.update": "survey logic set", "survey.delete": "survey delete",
+  "survey.status": "survey publish / pause / delete", "survey.settings": "survey settings get",
+  "survey.update-settings": "survey settings update", "survey.upload": "asset upload",
+  "survey.create-ai-page": "homepage create", "survey.update-ai-page": "homepage update",
+  "response.count": "survey get",
+};
+for (const [command, replacement] of Object.entries(replacements)) metadata[command].replacedBy = `wjx agent ${replacement}`;
+
 export const COMMAND_METADATA: Readonly<Record<string, CommandMetadata>> = Object.freeze(metadata);
+
+export function addReplacementHelp(group: Command): void {
+  for (const command of group.commands) {
+    const { replacedBy } = getCommandMetadata(getCommandPath(command));
+    if (replacedBy) command.addHelpText("after", `\n对应智能体 API 命令：${replacedBy}。有 ApiKey 时走 OpenAPI；没有 ApiKey 时，可转换的用法使用个人访问令牌。\n`);
+  }
+}
 
 export interface AgentExecutionFacts {
   httpRetryable: boolean;

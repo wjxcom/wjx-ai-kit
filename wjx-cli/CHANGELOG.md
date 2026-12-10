@@ -11,15 +11,38 @@
 
 ## [Unreleased]
 
+### 旧命令迁移对照
+
+新安装用 `wjx init` 配置个人访问令牌。旧命令优先取 `--api-key`、profile 的 `credentialRef`、`WJX_API_KEY`，最后取默认 profile 的 `~/.wjxrc`；只有未配 ApiKey 时，下列用法才读取 `WJX_TOKEN` 或已保存的个人令牌。选定 profile 的凭据缺失会报错。企业集成和没有对应操作的用法继续使用 ApiKey。
+
+| 旧命令 | 对应的 `wjx agent` 子命令 | 迁移时注意 |
+|---|---|---|
+| `survey list` | `survey list` | 旧 `--name_like` 对应 `--keyword`。日期用 ISO 8601。精确筛选 360 评估子类型（`--atype 4` 或 `5`）、类型 10、彻底删除状态（`--status 4`）、旧审核状态 1 或 2 仍需 ApiKey。 |
+| `survey get`、`response count` | `survey get` | 题目另用 `survey content get`。旧格式的标签、扩展或设置仍需 ApiKey。答卷数看 `response_count` 和 `response_total`。 |
+| `survey create` | `survey create` | 支持 `--type` 为空或 1、2、3、6、7、11。智能体 API 建草稿，显式发布才对外开放。 |
+| `survey update --dsl` | `survey logic get`、`survey logic set` | 增量替换；同一显示目标的关联条件要一次写全。整卷 JSONL 更新仍需 ApiKey。 |
+| `survey delete`、`survey status` | `survey delete`、`survey publish`、`survey pause` | 状态 1/2/3 分别对应发布/暂停/删除。删除到回收站须网页确认；彻底删除仍需 ApiKey。 |
+| `survey settings`、`survey update-settings` | `survey settings get`、`survey settings update` | 按块读写；没有对应智能体 API 字段的设置会指出字段名。 |
+| `survey create-ai-page`、`survey update-ai-page` | `homepage create`、`homepage update`、`homepage publish` | 创建默认草稿；已发布主页更新为新版本；代子账号创建仍需 ApiKey。 |
+| `survey upload` | `asset upload` | 新命令直接传本地文件路径。 |
+
+旧命令保留原来的输出格式和退出码，走智能体 API 时 `data` 使用该 API 的字段名，成功时另有 `channel: "agent_api"` 和 `request_id`。原生 `wjx agent` 成功、失败都输出到 stdout，需修正输入、重新授权、可重试、写入结果未知分别用退出码 2、3、4、5。用 `wjx doctor` 或 `wjx whoami` 查看凭据来源、令牌权限和当前通道。
+
+- `WJX_API_KEY` 只有空格时，旧命令仍使用默认配置文件中的有效 ApiKey。个人令牌文件不可读时，`whoami` 和 `doctor` 会报告文件错误，同时显示 ApiKey 的检查结果和旧命令的通道。
+- `wjx agent response notes` 在发送请求前检查序号及区间。`--indexes` 中重复的序号只算一次，`--ids` 中每个非空编号计一份，合计最多 100 份；`--dry-run` 使用同一规则。
+- 没有 ApiKey 时，旧 `survey create` 走智能体 API 会把考试 JSONL 的 `quizscore` 转成 `score`、去掉 OpenAPI 内部标记 `isquiz`，并把旧模板中的答案编号对应为智能体 API 要求的选项文字；冲突或无法对应时会在发送前报错。
+- 新增 `wjx reference agent`：无需联网或配置凭据即可查看智能体 API 命令、所需基础权限以及对应的 schema 查询命令。
+- 未配置 ApiKey 且保存的个人令牌文件损坏或不可读时，旧命令明确报告凭据错误，`--dry-run` 也不会把这类错误显示成 OpenAPI 请求计划。
+
 ### Added
 
 - 新增 `wjx agent` 命令组，对接问卷星智能体 API：`capabilities`、`survey create`、`survey copy`、`survey publish`、`survey get`，以及管理个人访问令牌的 `login`、`logout`。凭据只读 `WJX_TOKEN` 或已保存的个人访问令牌，与 `WJX_API_KEY` 互不回落；地址由 `WJX_AGENT_BASE_URL` 指定。
 - `wjx agent` 成功与失败都把结果信封写到 stdout，并使用本命令组独立的退出码：0 成功、2 需修正输入、3 需重新授权、4 可重试、5 写入结果未知、1 其他。
 - `wjx agent survey create`、`survey copy` 自动生成幂等键，网络超时或可重试结果时按服务端建议的等待时间用同一个键最多重试 2 次；写入结果未知时不重试。`survey publish` 需要 `--yes` 或交互确认。
-- `wjx agent` 新增 `survey list`、`survey content history`、`survey analysis prepare|get`、`homepage create|get|update|publish|versions`、`points get|transactions|usage`，内置操作清单覆盖智能体 API 的全部 28 个操作（本地 MCP 同样多出对应工具）。`homepage update`、`homepage publish` 需要 `--yes` 或交互确认；`homepage create` 自动生成幂等键。
+- `wjx agent` 新增 `survey list`、`survey content history`、`survey analysis prepare|get`、`homepage create|get|update|publish|versions`、`points get|transactions|usage`，本地 MCP 同样提供对应工具。`homepage update`、`homepage publish` 需要 `--yes` 或交互确认；`homepage create` 自动生成幂等键。
 - 新增 `wjx agent mcp` 本地 stdio MCP 服务器，每个智能体 API 操作对应一个工具；CLI 内置操作清单，启动时尝试读取最新清单。
 - 新增运行时依赖 `@modelcontextprotocol/sdk`。
-- 上传与图库：内置操作清单同步为智能体 API 的 32 个操作。`wjx agent asset upload` 一律先申请直传，把文件直传到 OSS（文件段的 Content-Type 与直传表单的 `Content-Type` 字段一致）后自动登记，不再内联上传 Base64；图片进图库（问卷星网页“图库选择”里的图库），`--purpose video|audio|document` 进多媒体素材库，`--purpose experiment --survey-id <问卷编号> --experiment-type jsPsych|PsychoPy` 上传实验嵌入题的 zip。列出图库图片的命令为 `asset gallery`（对应 `gallery_image_list`），新增 `asset media` 列出多媒体素材库里的视频、音频、文档（对应 `media_library_list`）。本地 MCP 的 `asset_upload` 工具同步支持这些参数。
+- 上传与图库：`wjx agent asset upload` 一律先申请直传，把文件直传到 OSS（文件段的 Content-Type 与直传表单的 `Content-Type` 字段一致）后自动登记，不再内联上传 Base64；图片进图库（问卷星网页“图库选择”里的图库），`--purpose video|audio|document` 进多媒体素材库，`--purpose experiment --survey-id <问卷编号> --experiment-type jsPsych|PsychoPy` 上传实验嵌入题的 zip。列出图库图片的命令为 `asset gallery`（对应 `gallery_image_list`），新增 `asset media` 列出多媒体素材库里的视频、音频、文档（对应 `media_library_list`）。本地 MCP 的 `asset_upload` 工具同步支持这些参数。
 - 同步智能体 API 的其他变化：新增 `asset import <网址>` 按网址导入图片到图库（自动生成幂等键）；新增 `company settings get|update` 查看与修改尊享企业的统一设置（`update` 需要 `--yes` 或交互确认，支持 `--validate-only`）；`survey copy` 新增 `--target-account`、`--copy-settings`、`--copy-workflow` / `--no-copy-workflow`；`survey publish`、`homepage publish` 新增 `--confirm-token`，开启了发布验证的账号先返回 `CONFIRMATION_REQUIRED`，用户在网页确认后带回包的 `data.confirm_token` 重新执行。
 - 内置操作清单同步智能体 API：`survey list --sort` 新增 `responses_desc`、`responses_asc`，按答卷数排序，答卷数相同时编号小的在前，与网页“答卷倒序 / 答卷正序”一致；问卷题目支持考试多项简答，可以建卷、读取、修改，也能与考试多项文件互转；图库图片列表的说明写明 `url` 字段；签到设置、AI 主页版本标签、历史版本来源 `by_agent` 等说明随服务端更新。
 - 内置操作清单同步智能体 API 的说明：`survey list` 翻页期间有问卷新建、删除或被修改时后面的页会错位，要逐份处理一批问卷时先取完各页、按 `survey_id` 去重；按答卷数排序依据库里定时同步的答卷数，精确比较以 `response_count` 为准；`homepage publish` 恢复发布已暂停的主页时，页面与暂停前上线的相同不重新审核；直传表单只能传成一次（`asset upload` 每次都重新申请，不受影响）。

@@ -4,20 +4,20 @@
 
 ## 安装
 
-当前版本为 `0.4.6`。安装 CLI：
+当前版本为 `0.4.6`。本文的双凭据诊断和旧命令自动切换适用于 `wjx init --help` 中有 `--token` 的版本；如果已安装的版本只有 `--api-key`，可继续使用原有的 OpenAPI 流程。安装 CLI：
 
 > 通过 AI 安装并启用 wjx-cli：先执行 `npm install -g wjx-cli@latest`，成功后再执行 `wjx skill install --force`；安装后命令名是 `wjx`，请用 `wjx --version` 验证，不要运行 `wjx-cli --version`。
 
 ```bash
 npm install -g wjx-cli@latest
 wjx skill install --force
-wjx init --api-key "你的问卷星 API Key"
+wjx init
 wjx doctor
 ```
 
 ### 让 AI 自动完成安装
 
-把下面整段话发给你的 AI 助手。它应按顺序执行，拿到 API Key 前暂停等待，不要跳过最后的连接验收：
+把下面整段话发给你的 AI 助手，按实际用途配置凭据，再验证连接：
 
 ```text
 请帮我安装并配置问卷星 CLI（wjx-cli）：
@@ -28,16 +28,14 @@ wjx doctor
 
 2. Node.js >= 20 且 npm 可用后，先检查 `wjx --version`。若 wjx 已存在且版本 >= 0.4.1，跳过重复安装；若 wjx 缺失、版本过低或执行失败，才执行 `npm install -g wjx-cli@latest`。npm 包名是 `wjx-cli`，安装后的命令名是 `wjx`；npm 退出码为 0 不等于安装完成，必须刷新 PATH（如有需要）并再次运行 `wjx --version`。每个命令都要读取自身的真实退出码，不要用 `head`/`tail` 管道的退出码代替。禁止运行 `wjx-cli --version`。确认 CLI 可执行后，再执行 `wjx skill install --force`，并确认技能文件已落盘。
 
-3. 引导我获取问卷星 API Key：
-   - 公网用户：让我访问 https://www.wjx.cn/weixinlogin.aspx?redirecturl=%2Fnewwjx%2Fmanage%2Fuserinfo.aspx%3FshowApiKey%3D1，微信扫码登录后复制 Key
-   - 私有化部署用户：把上面的 www.wjx.cn 换成我的域名（例如 xxx.sojump.cn），登录链接和后续 `--base-url` 必须使用同一个域名
-   等我把 Key 发给你（可能还会附带域名）。未收到 Key 前暂停，不要猜测、伪造或从其他文件读取凭据。
+3. 处理问卷或 AI 主页时，引导我在 https://www.wjx.cn/NewWjx/manage/AgentTokens.aspx 创建个人访问令牌，按用途授权，并在终端的 wjx init 向导中粘贴令牌。如果当前版本只有独立的 wjx agent 命令组支持令牌，使用 wjx agent login --token 或 WJX_TOKEN 配置，然后运行 wjx agent capabilities 验证。
+   企业通讯录、子账号等操作需要 API Key。公网获取入口是 https://www.wjx.cn/weixinlogin.aspx?redirecturl=%2Fnewwjx%2Fmanage%2Fuserinfo.aspx%3FshowApiKey%3D1，私有化部署用户换成自己的域名。等我在本机终端或宿主的凭据设置中配置好 Key，再继续验证。
 
-4. 拿到 Key 后执行 `wjx init --api-key <我的Key>`；私有化部署用户加 `--base-url https://<我的域名>`。不要在回复、日志或文件中回显完整 API Key，只允许显示脱敏状态。
+4. 参数模式支持 wjx init --token <pat> 和 wjx init --api-key <key>，两种可同时配置；私有化部署的 OpenAPI 加 --base-url https://<我的域名>。不要在回复、日志或文件中回显完整 API Key 或令牌。
 
-5. 运行 `wjx doctor` 验证连接；逐项确认 API Key 已配置、Base URL 正确、网络/API 检查通过。任一步失败都不得口述“安装成功”，先报告实际失败阶段和下一步。
+5. 运行 `wjx doctor` 检查凭据来源、通道和连接；只配置一种凭据时，另一种未配置不影响该通道。需要查询权限范围、到期时间或缺少的权限时运行 wjx whoami。
 
-6. 最后运行 `wjx survey list --format table` 做一次人工验收，看到真实列表才说明接好了；这一步只用于人类查看，不要用表格推断总数、分页或填写链接。
+6. 最后用真实列表做人工验收：检查智能体 API 用 wjx agent survey list；检查旧命令用 `wjx survey list --format table`。表格只用于人类查看，不用它推断总数、分页或填写链接。
 ```
 
 从源码开发时，在 monorepo 根目录执行：
@@ -71,7 +69,9 @@ JSON 是默认输出；`--format table` 只用于人工查看；`--stdin` 接收
 
 ## 智能体 API（`wjx agent`）
 
-`wjx agent` 命令组调用问卷星智能体 API，用个人访问令牌鉴权，与上面使用 API Key 的命令相互独立。
+`wjx agent` 命令只使用个人访问令牌。已有脚本可以继续用旧命令：已配 ApiKey 时仍走 OpenAPI；没有 ApiKey 时，[迁移对照表](CHANGELOG.md#旧命令迁移对照)中支持的用法走智能体 API。比如 `wjx survey list` 两种凭据都可用，企业通讯录、彻底删除问卷、按条件下载答卷等仍需 ApiKey。旧命令走智能体 API 时保留原输出格式和退出码，成功结果带 `channel: "agent_api"`、`request_id`，`data` 内是智能体 API 的字段。OpenAPI 成功调用的替代提示写到 stderr，设 `WJX_SUPPRESS_DEPRECATION=1` 可关闭。
+
+用 `wjx reference agent` 离线列出当前 CLI 支持的智能体 API 命令、操作名和基础权限；每一项都给出查看请求和响应结构的命令，例如 `wjx schema agent.survey.create` 和 `wjx schema agent.survey.logic.set`。
 
 ```bash
 wjx agent login --token "你的个人访问令牌"
@@ -92,6 +92,12 @@ wjx agent survey content get 305186523 --content-format full
 wjx agent survey content edit 305186523 --if-match "data.editing.version" --file ops.json --validate-only
 wjx --yes agent survey content edit 305186523 --if-match "data.editing.version" --file ops.json
 wjx agent survey content history 305186523
+wjx agent survey logic get 305186523
+wjx agent survey logic set 305186523 --file logic.dsl --if-match "<上一步的 version>" --validate-only
+wjx agent response import responses.csv --survey-id 305186523 --validate-only
+wjx agent response notes 305186523 --indexes 1-3
+wjx agent response annotate 305186523 --file notes.json --validate-only
+wjx agent image generate --prompt "社区活动插图" --ratio 4:3
 wjx --yes agent survey content restore 305186523 --history-version 3 --if-match "当前的 data.editing.version"
 wjx agent survey analysis prepare 305186523
 wjx agent survey analysis get 305186523 --task-id "prepare 回包的 data.task_id"
@@ -111,7 +117,9 @@ wjx agent company settings update --file company.json --validate-only
 wjx agent logout
 ```
 
-- 凭据：只读取环境变量 `WJX_TOKEN`，或 `wjx agent login` 保存的个人访问令牌（`wjx_pat_` 开头，在问卷星用户中心的“个人访问令牌”页面创建）。`WJX_TOKEN` 优先。令牌保存在 `~/.wjx-agent-token`，可用 `WJX_AGENT_TOKEN_PATH` 指定位置；`wjx agent logout` 删除它。`WJX_API_KEY`、`--api-key`、`--profile` 不用于这一组命令，个人访问令牌也不用于其他命令。
+- 凭据：优先使用 `WJX_TOKEN`，其次用 `wjx init --token` 或 `wjx agent login --token` 保存的令牌（默认 `~/.wjx-agent-token`，`WJX_AGENT_TOKEN_PATH` 可改路径）。`wjx agent logout` 删除保存的令牌。profile 只切换 OpenAPI 账号，不切换个人令牌。
+- 修改逻辑：先用 `logic get` 读当前版本。`logic set` 只替换本次 DSL 涉及的规则；同一显示目标的关联条件会整组覆盖，要保留的条件须一次写全。`logic { };` 不改变现状，空字符串无效。先预演并核对变化，再用同一份 DSL 和版本确认提交；版本冲突时重新读取、预演。
+- 导入答卷：本地 Excel/CSV 即使使用 `--validate-only` 也会先上传。正式导入和创建图片任务都不去重；若返回“写入结果未知”，分别核对答卷数或按任务编号查询，不要自动重发。
 - 地址：默认 `https://agent-api.wjx.cn`，可用 `WJX_AGENT_BASE_URL` 指定；单次请求超时默认 65 秒，可用 `WJX_AGENT_TIMEOUT_MS`（毫秒）调整。
 - 建卷请求：`survey.json` 是完整的请求体 `{"survey": {"title": "…", "type": "survey"}, "questions": [ … ]}`，题型名与字段以 `wjx agent capabilities` 的返回为准。创建和复制的结果都是草稿；发布对外生效，必须带 `--yes` 或在终端交互确认。
 - 复制：`survey copy` 默认只复制问卷内容，`--copy-settings` 一并复制问卷设置；企业版的系统管理员、未分组的问卷管理员可用 `--target-account <owner>` 复制到本企业的其他账号，复制开通了流程审批的问卷时默认一并复制流程审批设置（`--no-copy-workflow` 不复制）。
@@ -132,8 +140,8 @@ wjx agent logout
   - `--purpose video`（mp4、avi、mov、wmv）、`audio`（mp3）、`document`（pdf、doc、docx、xls、xlsx、ppt、pptx、txt）进主站的多媒体素材库，只对企业版付费用户开放、按个数计配额；视频要转码、音频文档要客服审核，`asset get` 的 `status` 为 `ready` 后才能放进题干（文档不能放进题干）。`asset media`（可带 `--kind`）列出多媒体素材库里可用的素材。
   - `--purpose experiment --survey-id <问卷编号> --experiment-type jsPsych|PsychoPy` 上传实验嵌入题的实验文件（zip，根目录要有 `index.html`，不超过 50 MB），只能用在这份问卷里；`status` 为 `processing` 时过几秒用 `asset get` 再查，`ready` 后再写进实验嵌入题。
 - 企业统一设置：`company settings get` 查看尊享企业的统一设置（提交后统一跳转与 Ajax 推送、统一数据推送、隐藏答题者来源、全局阅卷推送，只有企业主账号能用）；`company settings update --file company.json` 修改，文件只写要改的块（写法见 `--help`），先 `--validate-only` 把改动与效果告诉用户，同意后带 `--if-match <data.version>` 与 `--yes` 正式修改。
-- 确认：`publish`、`pause`、`delete`、`settings update`、`content edit`、`content restore`、`homepage update`、`homepage publish`、`company settings update` 必须带 `--yes` 或在终端交互确认；带 `--validate-only` 时不写入，不需要确认。
-- 预演：`--dry-run` 只打印脱敏后的请求计划，不发送请求（`asset upload` 只打印直传申请，不读文件内容；`homepage` 命令不打印页面源码，只给字符数）；`--validate-only`（`create`、`copy`、`settings update`、`delete`、`content edit`、`content restore`、`company settings update`）让服务端完整校验但不写入，网络失败时按未写入处理。
+- 确认：发布、暂停、删除、修改设置或题目、设置逻辑或配额、导入答卷和修改备注等操作，正式写入需要 `--yes` 或交互确认。
+- 预演：`--dry-run` 只打印脱敏后的请求计划，不发送请求。支持 `--validate-only` 的操作可以提交给服务端校验，不执行该操作的业务写入；本地文件的答卷导入仍需先上传文件。
 - 幂等与重试：`create`、`copy`、`homepage create`、`asset import` 不带 `--idempotency-key` 时自动生成一个。遇到网络超时，或服务端返回可重试的结果（如服务暂时不可用、同一请求仍在执行、调用太频繁），按服务端建议的等待时间用同一个幂等键自动重试，最多 2 次；写入结果未知时不会重试。自动重试用尽后，stderr 会给出本次使用的幂等键，再次提交同一请求时带上它，不要换新键。`asset upload` 同样带幂等键，但直传或登记阶段失败时不要用上次的键重新上传（会取回已过期的直传表单），按回包的 `next_actions` 处理。`publish`、`pause`、`delete`、`settings update`、`content edit`、`content restore`、`homepage update`、`homepage publish`、`company settings update` 没有幂等键：服务端按问卷（企业设置按企业）占位、不按内容去重，网络超时不重发；同一问卷另一个写操作正在执行（`OPERATION_IN_PROGRESS`）时也不自动重试，先重新读取问卷（`survey get` / `settings get`）再决定是否再次调用。
 - 输出：成功和失败都把结果信封（`ok`、`code`、`message`、`write_state`、`retryable`、`retry_after_seconds`、`data`、`previews`、`errors`、`warnings`、`next_actions`、`request_id`，服务端记了错误日志时另有 `error_id`，联系客服时提供）以 JSON 写到 stdout，这与其他命令把失败写到 stderr 不同。遇到不认识的 `next_actions` 类型时按 `stop` 处理。
 
@@ -179,7 +187,7 @@ npm test --workspace=wjx-cli
 
 ## Survey JSON 与逻辑
 
-问卷创建统一使用 Survey JSON（JSONL），修改使用同一内容格式。涉及题目关联时增加可选节点：
+旧命令 `survey create` 接受 Survey JSON（JSONL）；OpenAPI 通道的 `survey update` 可用相同格式修改题目。智能体 API 的原生命令则使用上文的 JSON 请求体。旧命令涉及题目关联时增加可选节点：
 
 ```json
 {"dsl":{"logic":"logic { if \"2::1\" then show \"3\"; };"}}
@@ -187,7 +195,7 @@ npm test --workspace=wjx-cli
 
 完整请求的 `jsonl` 是 JSONL 字符串；`dsl` 是对象，只包含 `logic`。无逻辑时省略 `dsl`。已有 `relation/referselect` 字段继续保留，冲突时 DSL 优先。
 
-SDK 使用 `createSurveyByJson` / `updateSurveyByJson`；CLI 使用 `survey create` / `survey update`；MCP 使用 `create_survey_by_json` / `update_survey_by_json`。普通查询 `getSurvey` / `survey get` / `get_survey` 从实际 XML 返回可编辑的 `dsl.logic`。
+OpenAPI 通道：SDK 使用 `createSurveyByJson` / `updateSurveyByJson`，CLI 使用 `survey create` / `survey update`，MCP 使用 `create_survey_by_json` / `update_survey_by_json`；查询可读到可编辑的 `dsl.logic`。智能体 API 通道用 `wjx agent survey logic get <survey_id>` 读取逻辑。
 
 仅修改逻辑时提交 `vid + dsl`；修改题目时提交 `vid + jsonl`，可同时提交 `dsl`。修改不会隐式重新发布或迁移创建者。修改请求执行一次，之后从普通查询验证实际保存结果。
 

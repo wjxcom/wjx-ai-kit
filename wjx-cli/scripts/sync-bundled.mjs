@@ -105,6 +105,11 @@ const SYNC_FILES = [
     src: resolve(REPO_ROOT, "wjx-agents/wjx-cli-expert/wjx-cli-expert.md"),
     dest: resolve(CLI_ROOT, "bundled/wjx-cli-expert.md"),
   },
+  {
+    name: "wjx-cli-expert-claude",
+    src: resolve(REPO_ROOT, "wjx-agents/wjx-cli-expert/wjx-cli-expert.md"),
+    dest: resolve(REPO_ROOT, ".claude/agents/wjx-cli-expert.md"),
+  },
 ];
 
 // source 非排除文件数下限。任何真实 skill 都 >= 3（SKILL.md + references/ 至少 1 + ...）。

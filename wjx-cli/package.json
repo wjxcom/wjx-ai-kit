@@ -19,13 +19,15 @@
     "perf:startup": "node scripts/benchmark-startup.mjs --enforce",
     "manifest:export": "node scripts/export-manifest.mjs",
     "manifest:check": "node scripts/export-manifest.mjs --check",
+    "agent-manifest:check": "node scripts/sync-agent-manifest.mjs --check",
+    "agent-manifest:sync": "node scripts/sync-agent-manifest.mjs",
     "architecture:check": "node scripts/check-architecture-contract.mjs",
     "clean": "node scripts/clean-dist.mjs",
     "sync-bundled": "node scripts/sync-bundled.mjs",
     "sync-bundled:check": "node scripts/sync-bundled.mjs --check",
     "protocol:check": "node scripts/check-protocol-contract.mjs",
     "release:check": "npm run sync-bundled:check && npm run build && npm run manifest:check && npm run protocol:check && node scripts/check-release-artifacts.mjs",
-    "prepublishOnly": "npm run sync-bundled && npm run release:check"
+    "prepublishOnly": "npm run sync-bundled && npm run release:check && npm run agent-manifest:check"
   },
   "keywords": [
     "wjx",

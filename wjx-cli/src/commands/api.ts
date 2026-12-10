@@ -78,6 +78,7 @@ export function registerApiCommands(program: Command): void {
         });
         const routedBody = applyProfileDefaults(body, context.profile);
         const metadata = getCommandMetadata(commandPath);
+        const credentials = program.opts().dryRun ? undefined : applyProfileCredentials(getCredentials(program.opts()), context.profile);
         await ensureConfirmation({
           command: commandPath,
           metadata,
@@ -91,7 +92,7 @@ export function registerApiCommands(program: Command): void {
           inputStream: context.streams.stdin,
           outputStream: context.streams.stderr,
         });
-        if (program.opts().dryRun) {
+        if (!credentials) {
           const plan = buildRequestPlan({
             service: found.service,
             action: found.action,
@@ -101,7 +102,6 @@ export function registerApiCommands(program: Command): void {
           formatOutput(renderDryRun([plan]), program.opts());
           return;
         }
-        const credentials = applyProfileCredentials(getCredentials(program.opts()), context.profile);
         const requestOptions: CatalogRequestOptions = found.risk === "read"
           ? {
             // A read risk alone does not prove replay safety. Keep endpoints

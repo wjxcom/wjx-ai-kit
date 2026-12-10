@@ -23,6 +23,7 @@ import { resolveProfile } from "../lib/profiles.js";
 import { handleError } from "../lib/errors.js";
 import { formatOutput } from "../lib/output.js";
 import { executeRuntimeAction, executeRuntimeCommand } from "../lib/runtime/executor.js";
+import { addReplacementHelp } from "../lib/command-metadata.js";
 import { buildRequestPlan } from "../lib/runtime/request-plan.js";
 import { surveyIdentityMatches } from "../lib/runtime/identity.js";
 
@@ -775,4 +776,5 @@ export function registerResponseCommands(program: Command): void {
         return { vid: m.vid, taskid: m.taskid };
       });
     });
+  addReplacementHelp(response);
 }

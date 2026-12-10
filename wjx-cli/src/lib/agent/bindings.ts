@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { COMMAND_METADATA } from "../command-metadata.js";
 import type { RiskLevel } from "../runtime/risk.js";
-import { assetUploadArgs, assetUploadPreview, finishAssetUpload, inspectAssetFile, type AssetUploadRequest } from "./asset-upload.js";
+import { randomUUID } from "node:crypto";
+import { assetUploadArgs, assetUploadPreview, finishAssetUpload, inspectAssetFile, uploadAssetFile, type AssetUploadRequest } from "./asset-upload.js";
 import { AgentInputError, type AgentExecuteOptions } from "./client.js";
 import type { AgentEnvelope } from "./envelope.js";
 import { findAgentOperation, type AgentManifest, type AgentOperationParams } from "./manifest.js";
@@ -28,6 +29,7 @@ export interface AgentCommandBinding {
    * POSTed to OSS, then asset_upload_complete is called). Returns the envelope to print.
    */
   afterResult?: (envelope: AgentEnvelope, values: Record<string, unknown>, manifest: AgentManifest, options: AgentExecuteOptions) => Promise<AgentEnvelope>;
+  prepareRequest?: (args: Record<string, unknown>, values: Record<string, unknown>, manifest: AgentManifest, options: AgentExecuteOptions) => Promise<Record<string, unknown> | AgentEnvelope>;
   /** Arguments shown by --dry-run instead of the real ones (homepage: the page is shown as its length; asset upload: adds the follow-up steps). */
   previewArgs?: (args: Record<string, unknown>) => Record<string, unknown>;
   /**
@@ -46,6 +48,24 @@ function optionalString(value: unknown, flag: string): string | undefined {
   return value;
 }
 
+/** FileNameFromUrl on the import endpoint validates the decoded last path segment;
+ * keep the original URL, including its signature, for the actual request. */
+function validateImportUrl(url: string): void {
+  let parsed: URL;
+  try { parsed = new URL(url); }
+  catch { throw new AgentInputError("--url 必须是完整的公网 HTTPS 文件地址"); }
+  if (url.length > 4096 || !/^https:\/\//i.test(url) || parsed.port || parsed.username ||
+      parsed.password || url.includes("#")) {
+    throw new AgentInputError("--url 必须是使用默认端口的公网 HTTPS 文件地址，不带用户信息或片段，且不超过 4096 字符");
+  }
+  let name: string;
+  try { name = decodeURIComponent(parsed.pathname.split("/").at(-1) ?? ""); }
+  catch { throw new AgentInputError("--url 的文件名编码无效"); }
+  if (!name || name.length > 255 || /[\u0000-\u001f<>:"/\\|?*]/.test(name) || !/\.(?:xlsx?|csv)$/i.test(name)) {
+    throw new AgentInputError("--url 必须直接指向 xlsx、xls 或 csv 文件；文件名应有效且不超过 255 字符");
+  }
+}
+
 function requiredId(value: unknown): string {
   const text = typeof value === "string" || typeof value === "number" ? String(value).trim() : "";
   if (!text) throw new AgentInputError("缺少问卷编号 <survey_id>");
@@ -54,6 +74,34 @@ function requiredId(value: unknown): string {
 
 function compact(values: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));
+}
+
+function validateResponseNotesSelection(indexes?: string, ids?: string): void {
+  const limit = 100;
+  const maxIndex = 9223372036854775807n;
+  const overLimit = () => new AgentInputError(`--indexes 和 --ids 合计最多 ${limit} 份答卷，请分批读取`);
+  const seen = new Set<bigint>();
+  for (const raw of indexes?.split(/[,，]/) ?? []) {
+    const part = raw.trim();
+    if (!part) continue;
+    const match = /^(\d+)(?:\s*-\s*(\d+))?$/.exec(part);
+    const first = match ? BigInt(match[1]) : 0n;
+    const last = match?.[2] ? BigInt(match[2]) : first;
+    if (first < 1n || last < first || last > maxIndex) {
+      throw new AgentInputError(`--indexes 中的“${part}”不是有效答卷序号：请写正整数或从小到大的区间，如 1,3,10-20`);
+    }
+    if (last - first >= BigInt(limit)) throw overLimit();
+    for (let i = first; i <= last; i++) {
+      seen.add(i);
+      if (seen.size > limit) throw overLimit();
+    }
+  }
+  // The API deduplicates indexes, but counts each nonempty encrypted ID before resolving it.
+  let count = seen.size;
+  for (const id of ids?.split(/[,，]/) ?? []) {
+    if (id.trim() && ++count > limit) throw overLimit();
+  }
+  if (!count) throw new AgentInputError("--indexes 和 --ids 至少提供一个答卷序号或编号");
 }
 
 /** Read a --file JSON object; `shape` is the expected shape shown in error messages. */
@@ -88,10 +136,10 @@ export function readSurveyRequestFile(value: unknown): Record<string, unknown> {
  * contract test keeps this list equal to the manifest body parameters.
  */
 export const SETTINGS_BLOCKS: readonly string[] = Object.freeze([
-  "publish_status", "review_status", "time", "password", "anti_cheat", "org_members", "after_submit",
+  "time", "password", "anti_cheat", "org_members", "after_submit",
   "answer_limits", "partner_limits", "submit_control", "share_query", "data_push", "exam_push", "wechat",
   "exam_mode", "score_report", "ranking", "certificate", "url_params", "rewards", "checkin", "vote_wall", "answer_mode",
-  "appearance", "share_images", "result_images", "informed_consent",
+  "appearance", "share_images", "result_images", "informed_consent", "ai_theme",
 ]);
 
 /**
@@ -101,6 +149,7 @@ export const SETTINGS_BLOCKS: readonly string[] = Object.freeze([
  */
 export function readSettingsRequestFile(value: unknown, surveyId: string): Record<string, unknown> {
   const { survey_id: fileSurveyId, ...body } = readJsonObjectFile(value, "设置", "{\"time\": {...}, \"if_match\": {...}}");
+  if ("publish_status" in body || "review_status" in body) throw new AgentInputError("设置更新不接受 publish_status 或 review_status；发布、暂停请用 survey publish 或 survey pause");
   if (fileSurveyId !== undefined && String(fileSurveyId).trim() !== surveyId) {
     throw new AgentInputError(`--file 里的 survey_id（${String(fileSurveyId)}）与命令行的问卷编号 ${surveyId} 不一致`);
   }
@@ -303,15 +352,18 @@ export const AGENT_COMMAND_BINDINGS: readonly AgentCommandBinding[] = Object.fre
   {
     command: "agent.survey.content.get",
     operation: "survey_content_get",
-    params: { path: ["survey_id"], query: ["format", "questions", "language"], body: [] },
-    sources: { survey_id: "<survey_id>", format: "--content-format", questions: "--questions", language: "--language" },
+    params: { path: ["survey_id"], query: ["format", "questions", "language", "include_page_html", "include_js_code"], body: [] },
+    sources: { survey_id: "<survey_id>", format: "--content-format", questions: "--questions", language: "--language", include_page_html: "--include-page-html", include_js_code: "--include-js-code" },
     idempotencyKey: false,
-    buildArgs: (values) => compact({
-      survey_id: requiredId(values.survey_id),
-      format: optionalString(values.contentFormat, "--content-format"),
-      questions: optionalString(values.questions, "--questions"),
-      language: optionalString(values.language, "--language"),
-    }),
+    buildArgs: (values) => {
+      const format = optionalString(values.contentFormat, "--content-format");
+      if ((values.includePageHtml || values.includeJsCode) && format !== "full") {
+        throw new AgentInputError("--include-page-html 和 --include-js-code 只能与 --content-format full 一起用");
+      }
+      return compact({ survey_id: requiredId(values.survey_id), format,
+        questions: optionalString(values.questions, "--questions"), language: optionalString(values.language, "--language"),
+        include_page_html: flag(values.includePageHtml), include_js_code: flag(values.includeJsCode) });
+    },
   },
   {
     command: "agent.survey.content.edit",
@@ -367,11 +419,12 @@ export const AGENT_COMMAND_BINDINGS: readonly AgentCommandBinding[] = Object.fre
   {
     command: "agent.survey.settings.update",
     operation: "survey_settings_update",
-    params: { path: ["survey_id"], query: [], body: [...SETTINGS_BLOCKS, "if_match", "dry_run"] },
+    params: { path: ["survey_id"], query: [], body: [...SETTINGS_BLOCKS, "if_match", "dry_run", "confirm_token"] },
     sources: {
       survey_id: "<survey_id>",
       ...Object.fromEntries([...SETTINGS_BLOCKS, "if_match"].map((name) => [name, "--file"])),
       dry_run: "--validate-only",
+      confirm_token: "--confirm-token",
     },
     idempotencyKey: false,
     buildArgs: (values) => {
@@ -379,6 +432,7 @@ export const AGENT_COMMAND_BINDINGS: readonly AgentCommandBinding[] = Object.fre
       return {
         ...readSettingsRequestFile(values.file, surveyId),
         survey_id: surveyId,
+        ...(values.confirmToken !== undefined ? { confirm_token: optionalConfirmToken(values.confirmToken) } : {}),
         ...(values.validateOnly === true ? { dry_run: true } : {}),
       };
     },
@@ -583,15 +637,18 @@ export const AGENT_COMMAND_BINDINGS: readonly AgentCommandBinding[] = Object.fre
   {
     command: "agent.asset.upload",
     operation: "asset_upload",
-    params: { path: [], query: [], body: ["file_name", "content_type", "size", "purpose", "survey_id", "experiment_type"] },
+    params: { path: [], query: [], body: ["file_name", "content_type", "size", "purpose", "survey_id", "experiment_type", "scene"] },
     sources: {
       file_name: "<file>", content_type: "<file>", size: "<file>", purpose: "--purpose", survey_id: "--survey-id",
-      experiment_type: "--experiment-type",
+      experiment_type: "--experiment-type", scene: "--scene",
     },
     idempotencyKey: true,
-    buildArgs: (values) => assetUploadArgs(inspectAssetFile(values.file, values.purpose), assetUploadRequest(values)),
+    buildArgs: (values) => {
+      const request = { ...assetUploadRequest(values), scene: optionalString(values.scene, "--scene") };
+      return assetUploadArgs(inspectAssetFile(values.file, values.purpose, request.scene), request);
+    },
     previewArgs: assetUploadPreview,
-    afterResult: (envelope, values, manifest, options) => finishAssetUpload(envelope, inspectAssetFile(values.file, values.purpose), manifest, options),
+    afterResult: (envelope, values, manifest, options) => finishAssetUpload(envelope, inspectAssetFile(values.file, values.purpose, optionalString(values.scene, "--scene")), manifest, options),
   },
   {
     command: "agent.asset.complete",
@@ -667,6 +724,138 @@ export const AGENT_COMMAND_BINDINGS: readonly AgentCommandBinding[] = Object.fre
       dry_run: values.validateOnly === true ? true : undefined,
     }),
   },
+  {
+    command: "agent.survey.logic.get",
+    operation: "survey_logic_get",
+    params: { path: ["survey_id"], query: [], body: [] },
+    sources: { survey_id: "<survey_id>" },
+    idempotencyKey: false,
+    buildArgs: (values) => ({ survey_id: requiredId(values.survey_id) }),
+  },
+  {
+    command: "agent.survey.logic.set",
+    operation: "survey_logic_set",
+    params: { path: ["survey_id"], query: [], body: ["logic", "if_match", "dry_run"] },
+    sources: { survey_id: "<survey_id>", logic: "--file", if_match: "--if-match", dry_run: "--validate-only" },
+    idempotencyKey: false,
+    buildArgs: (values) => {
+      const file = requiredString(values.file, "--file", "包含 logic { ... }; 的 DSL 文件");
+      let logic: string;
+      try { logic = readFileSync(file, "utf8").replace(/^\uFEFF/, ""); }
+      catch { throw new AgentInputError(`无法读取逻辑文件：${file}`); }
+      if (!logic.trim() || logic.length > 20000) throw new AgentInputError("逻辑文件不能为空或超过 20000 字符");
+      return compact({ survey_id: requiredId(values.survey_id), logic,
+        if_match: requiredString(values.ifMatch, "--if-match", "survey logic get 返回的 version"), dry_run: flag(values.validateOnly) });
+    },
+  },
+  {
+    command: "agent.survey.quota.get",
+    operation: "survey_quota_get",
+    params: { path: ["survey_id"], query: [], body: [] },
+    sources: { survey_id: "<survey_id>" },
+    idempotencyKey: false,
+    buildArgs: (values) => ({ survey_id: requiredId(values.survey_id) }),
+  },
+  {
+    command: "agent.survey.quota.set",
+    operation: "survey_quota_set",
+    params: { path: ["survey_id"], query: [], body: ["if_match", "dry_run", "quotas"] },
+    sources: { survey_id: "<survey_id>", if_match: "--if-match", dry_run: "--validate-only", quotas: "--file" },
+    idempotencyKey: false,
+    buildArgs: (values) => {
+      const { quotas } = readJsonObjectFile(values.file, "配额", "{\"quotas\":[...]}");
+      if (!Array.isArray(quotas)) throw new AgentInputError("--file 必须包含 quotas 数组");
+      return compact({ survey_id: requiredId(values.survey_id), quotas,
+        if_match: requiredString(values.ifMatch, "--if-match", "survey quota get 返回的 version"), dry_run: flag(values.validateOnly) });
+    },
+  },
+  {
+    command: "agent.survey.report.get",
+    operation: "survey_report_get",
+    params: { path: ["survey_id"], query: ["kind", "topic", "x_questions", "group_by", "y_questions", "exclude_empty", "include_jump"], body: [] },
+    sources: { survey_id: "<survey_id>", kind: "--kind", topic: "--topic", x_questions: "--x-questions", group_by: "--group-by", y_questions: "--y-questions", exclude_empty: "--exclude-empty", include_jump: "--include-jump" },
+    idempotencyKey: false,
+    buildArgs: (values) => compact({ survey_id: requiredId(values.survey_id), kind: requiredString(values.kind, "--kind", "statistics 或 cross"),
+      topic: optionalString(values.topic, "--topic"), x_questions: optionalString(values.xQuestions, "--x-questions"),
+      group_by: optionalString(values.groupBy, "--group-by"), y_questions: optionalString(values.yQuestions, "--y-questions"),
+      exclude_empty: flag(values.excludeEmpty), include_jump: flag(values.includeJump) }),
+  },
+  {
+    command: "agent.response.import",
+    operation: "survey_responses_import",
+    params: { path: [], query: [], body: ["survey_id", "survey", "dry_run", "url"] },
+    sources: { survey_id: "--survey-id", survey: "--title", dry_run: "--validate-only", url: "--url" },
+    idempotencyKey: false,
+    buildArgs: (values) => {
+      const url = optionalString(values.url, "--url")?.trim();
+      const file = optionalString(values.file, "<file>")?.trim();
+      const surveyId = optionalString(values.surveyId, "--survey-id")?.trim();
+      const title = optionalString(values.title, "--title")?.trim();
+      const type = optionalString(values.type, "--type");
+      if (Boolean(url) === Boolean(file)) throw new AgentInputError("本地文件与 --url 必须二选一");
+      if (url) validateImportUrl(url);
+      if (surveyId ? (title || type) : !title) throw new AgentInputError("--survey-id 与新建问卷的 --title、--type 二选一");
+      if (type && !["survey", "form"].includes(type)) throw new AgentInputError("--type 只能是 survey 或 form");
+      if (file) inspectAssetFile(file, undefined, "survey_responses_import");
+      return compact({ survey_id: surveyId, survey: surveyId ? undefined : compact({ title, type }), dry_run: flag(values.validateOnly),
+        url: url ?? "<asset_upload_complete 返回的下载链接>" });
+    },
+    prepareRequest: async (args, values, manifest, options) => {
+      if (!values.file) return args;
+      const upload = await uploadAssetFile(values.file, { scene: "survey_responses_import" }, manifest, { ...options, idempotencyKey: randomUUID() });
+      if (!upload.ok) return upload;
+      const url = (upload.data as { asset?: { url?: unknown } } | undefined)?.asset?.url;
+      if (typeof url !== "string" || !url) throw new AgentInputError("文件上传回包缺少 data.asset.url，未提交导入");
+      return { ...args, url };
+    },
+  },
+  {
+    command: "agent.response.notes",
+    operation: "survey_response_notes_get",
+    params: { path: ["survey_id"], query: ["response_indexes", "response_ids"], body: [] },
+    sources: { survey_id: "<survey_id>", response_indexes: "--indexes", response_ids: "--ids" },
+    idempotencyKey: false,
+    buildArgs: (values) => {
+      const indexes = optionalString(values.indexes, "--indexes")?.trim();
+      const ids = optionalString(values.ids, "--ids")?.trim();
+      validateResponseNotesSelection(indexes, ids);
+      return compact({ survey_id: requiredId(values.survey_id), response_indexes: indexes, response_ids: ids });
+    },
+  },
+  {
+    command: "agent.response.annotate",
+    operation: "survey_response_annotate",
+    params: { path: ["survey_id"], query: [], body: ["items", "dry_run", "if_match"] },
+    sources: { survey_id: "<survey_id>", items: "--file", dry_run: "--validate-only", if_match: "--if-match" },
+    idempotencyKey: false,
+    buildArgs: (values) => {
+      const { items } = readJsonObjectFile(values.file, "备注", "{\"items\":[...]}");
+      if (!Array.isArray(items) || !items.length || items.length > 100) throw new AgentInputError("items 必须包含 1 到 100 份答卷");
+      return compact({ survey_id: requiredId(values.survey_id), items, if_match: optionalString(values.ifMatch, "--if-match"), dry_run: flag(values.validateOnly) });
+    },
+  },
+  {
+    command: "agent.image.generate",
+    operation: "image_generate",
+    params: { path: [], query: [], body: ["action", "prompt", "ratio", "task_id"] },
+    sources: { action: "--prompt", prompt: "--prompt", ratio: "--ratio", task_id: "--task-id" },
+    idempotencyKey: false,
+    buildArgs: (values) => {
+      const prompt = optionalString(values.prompt, "--prompt")?.trim();
+      const task = optionalString(values.taskId, "--task-id")?.trim();
+      const ratio = optionalString(values.ratio, "--ratio")?.trim();
+      if (task ? (prompt || ratio) : (!prompt || !ratio)) throw new AgentInputError("创建请用 --prompt 和 --ratio；查询只用 --task-id");
+      return task ? { action: "get", task_id: task } : { action: "create", prompt, ratio };
+    },
+  },
+  {
+    command: "agent.user.ai-themes",
+    operation: "user_ai_themes_list",
+    params: { path: [], query: [], body: [] },
+    sources: {},
+    idempotencyKey: false,
+    buildArgs: () => ({}),
+  },
 ]);
 
 export function findAgentCommandBinding(command: string): AgentCommandBinding | undefined {
@@ -735,7 +924,7 @@ export function findAgentBindingDrift(
     if (binding.idempotencyKey !== keyed) problems.push(`${binding.command}: idempotency key support differs from manifest idempotency ${operation.idempotency}`);
     if (surface.options.includes("--idempotency-key") !== binding.idempotencyKey) problems.push(`${binding.command}: --idempotency-key registration differs from binding`);
     // The browser flow previews with dry_run to get the token; publish gets it from a CONFIRMATION_REQUIRED reply instead.
-    const tokenConfirmed = operation.params.body.includes("confirm_token") && operation.supports_dry_run === true;
+    const tokenConfirmed = operation.name === "survey_delete" && operation.params.body.includes("confirm_token") && operation.supports_dry_run === true;
     if ((binding.browserConfirmation === true) !== tokenConfirmed) problems.push(`${binding.command}: browserConfirmation differs from manifest confirm_token parameter`);
     const dryRun = operation.supports_dry_run === true;
     if (surface.options.includes("--validate-only") !== dryRun) problems.push(`${binding.command}: --validate-only registration differs from supports_dry_run`);

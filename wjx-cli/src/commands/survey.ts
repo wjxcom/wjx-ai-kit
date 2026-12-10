@@ -40,6 +40,7 @@ import { applyProfileCredentials, getCredentials, getProfileBaseUrl } from "../l
 import { resolveProfile } from "../lib/profiles.js";
 import { strictInt, requireField, requirePositiveInt, requireEnum, getMerged, createCapturingFetch, printDryRunPreview, ensureNonEmptyJsonArray, ensureJsonObject, ensureStringArray } from "../lib/command-helpers.js";
 import { executeRuntimeAction, executeRuntimeCommand } from "../lib/runtime/executor.js";
+import { addReplacementHelp } from "../lib/command-metadata.js";
 import { verifySurveyPostWrite } from "../lib/runtime/post-verify.js";
 import { surveyIdentityMatches } from "../lib/runtime/identity.js";
 import { buildRequestPlan } from "../lib/runtime/request-plan.js";
@@ -445,9 +446,9 @@ export function registerSurveyCommands(program: Command): void {
     .option("--jsonl <s>", "JSONL 格式问卷文本")
     .option("--file <path>", "从文件读取 JSONL 文本")
     .option("--title <s>", "覆盖 JSONL 中的问卷标题")
-    .option("--type <n>", "问卷类型：1=调查, 2=测评, 3=投票, 4=360度评估, 5=360评估无测评关系, 6=考试, 7=表单, 9=教学评估, 10=量表, 11=民主评议", strictInt)
+    .option("--type <n>", "问卷类型：1=调查, 2=测评, 3=投票, 6=考试, 7=表单, 10=量表（需 ApiKey）, 11=民主评议", strictInt)
     .option("--optional_titles <json>", "允许设为选填的题目标题 JSON 数组")
-    .option("--publish", "显式要求创建后发布；普通题型默认发布，纯框架题型默认保持草稿")
+    .option("--publish", "创建后发布；智能体 API 默认建草稿，OpenAPI 普通题型默认发布")
     .option("--creater <s>", "创建者子账号")
     .action(async (_opts, cmd) => {
       await executeRuntimeAction(program, cmd, createSurveyByJson, (merged) => {
@@ -629,7 +630,7 @@ export function registerSurveyCommands(program: Command): void {
   // --- update-ai-page ---
   survey
     .command("update-ai-page")
-    .description("更新 AI 主页（已发布主页需先显式暂停）")
+    .description("更新 AI 主页（已发布主页：OpenAPI 需先暂停，智能体 API 发布新版本）")
     .option("--vid <n>", "传统 AI 主页 vid", strictInt)
     .option("--html_content <s>", "AI 主页 HTML 内容")
     .option("--file <path>", "从文件读取 AI 主页 HTML 内容")
@@ -1206,6 +1207,7 @@ export function registerSurveyCommands(program: Command): void {
   // --- jsonl-template ---
   survey
     .command("jsonl-template")
+    .addHelpText("after", "\n使用智能体 API 建卷见 wjx agent survey create --help。\n")
     .description("输出 create 可直接使用的 JSONL 骨架（按 --type 切换调查/投票/考试/表单等）")
     .option("--type <n>", "问卷类型：1=调查（默认）, 2=测评, 3=投票, 4=360度评估, 5=360评估无测评关系, 6=考试, 7=表单, 9=教学评估, 10=量表, 11=民主评议", strictInt)
     .option("--raw", "直接输出 JSONL 文本（不包裹 JSON），便于重定向到文件")
@@ -1292,7 +1294,6 @@ export function registerSurveyCommands(program: Command): void {
     .option("--url <s>", "问卷星问卷填写长链接")
     .action(async (_opts, cmd) => {
       await executeRuntimeCommand(program, cmd, {
-        noAuth: true,
         normalize: ({ values }) => {
           requireField(values, "url");
           const url = String(values.url).trim();
@@ -1338,6 +1339,7 @@ export function registerSurveyCommands(program: Command): void {
         },
       });
     });
+  addReplacementHelp(survey);
 }
 
 const TEMPLATE_QUESTIONS_BY_ATYPE: Record<number, Array<Record<string, unknown>>> = {

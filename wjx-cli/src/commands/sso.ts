@@ -7,8 +7,7 @@ import {
 } from "wjx-api-sdk";
 import { strictInt, requireField, requireEnum, requirePositiveInt } from "../lib/command-helpers.js";
 import { CliError } from "../lib/errors.js";
-import { getProfileBaseUrl } from "../lib/auth.js";
-import { resolveProfile } from "../lib/profiles.js";
+import { getCredentials } from "../lib/auth.js";
 
 export function registerSsoCommands(program: Command): void {
   const sso = program.command("sso").description("SSO 单点登录");
@@ -26,7 +25,7 @@ export function registerSsoCommands(program: Command): void {
     .action(async (_opts, cmd) => {
       await executeRuntimeAction(program, cmd, ((input: Parameters<typeof buildSsoSubaccountUrl>[0]) => buildSsoSubaccountUrl(
         input,
-        getProfileBaseUrl(resolveProfile({ profile: program.opts().profile })),
+        getCredentials(program.opts()).baseUrl,
       )) as never, (m) => {
         requireField(m, "subuser");
         if (m.role_id !== undefined) requireEnum(m, "role_id", [1, 2, 3, 4]);
@@ -59,7 +58,7 @@ export function registerSsoCommands(program: Command): void {
     .action(async (_opts, cmd) => {
       await executeRuntimeAction(program, cmd, ((input: Parameters<typeof buildSsoUserSystemUrl>[0]) => buildSsoUserSystemUrl(
         input,
-        getProfileBaseUrl(resolveProfile({ profile: program.opts().profile })),
+        getCredentials(program.opts()).baseUrl,
       )) as never, (m) => {
         requireField(m, "u");
         requirePositiveInt(m, "system_id");
@@ -93,7 +92,7 @@ export function registerSsoCommands(program: Command): void {
     .action(async (_opts, cmd) => {
       await executeRuntimeAction(program, cmd, ((input: Parameters<typeof buildSsoPartnerUrl>[0]) => buildSsoPartnerUrl(
         input,
-        getProfileBaseUrl(resolveProfile({ profile: program.opts().profile })),
+        getCredentials(program.opts()).baseUrl,
       )) as never, (m) => {
         requireField(m, "username");
         return {

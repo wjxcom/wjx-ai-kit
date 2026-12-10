@@ -6,8 +6,9 @@ import {
   type WjxCredentials,
 } from "wjx-api-sdk";
 import { CliError } from "./errors.js";
-import { resolveProfile } from "./profiles.js";
-import { getCredentialProvider } from "./credential-provider.js";
+import { resolveProfile, type ResolvedProfile } from "./profiles.js";
+import { getCredentialProvider, EnvCredentialProvider, MissingDefaultApiKey } from "./credential-provider.js";
+import { getConfigPath } from "./config.js";
 
 function profileString(profile: { readonly baseUrl?: unknown }, key: "baseUrl"): string | undefined {
   const value = profile[key];
@@ -69,17 +70,27 @@ export function applyProfileCredentials(
   };
 }
 
-export function getCredentials(globalOpts: { apiKey?: string; profile?: string }): WjxCredentials {
+type CredentialOptions = { apiKey?: string; profile?: string };
+
+export function inspectApiKey(globalOpts: CredentialOptions): {
+  profile: ResolvedProfile; credentials?: WjxCredentials; source?: string;
+} {
   try {
     const profile = resolveProfile({ profile: globalOpts.profile });
     const explicitApiKey = typeof globalOpts.apiKey === "string" ? globalOpts.apiKey.trim() : "";
     if (globalOpts.apiKey !== undefined && !explicitApiKey) {
       throw new CliError("AUTH_ERROR", "WJX_API_KEY 不能为空。请通过 --api-key、环境变量或 wjx init 提供有效 Key。");
     }
-    const credentials = explicitApiKey
-      ? { apiKey: explicitApiKey }
-      : getCredentialProvider().get(profile, "user");
-    return applyProfileCredentials(credentials, profile);
+    const provider = getCredentialProvider();
+    try {
+      const credentials = explicitApiKey ? { apiKey: explicitApiKey } : provider.get(profile, "user");
+      const source = explicitApiKey ? "--api-key" : !(provider instanceof EnvCredentialProvider) ? "provider"
+        : profile.credentialRef ? `WJX_CREDENTIAL_${profile.credentialRef}` : process.env.WJX_API_KEY?.trim() ? "WJX_API_KEY" : getConfigPath();
+      return { profile, credentials: applyProfileCredentials(credentials, profile), source };
+    } catch (error) {
+      if (error instanceof MissingDefaultApiKey) return { profile };
+      throw error;
+    }
   } catch (error) {
     if (error instanceof CliError) throw error;
     throw new CliError(
@@ -87,4 +98,10 @@ export function getCredentials(globalOpts: { apiKey?: string; profile?: string }
       error instanceof Error ? error.message : "WJX_API_KEY 未设置。请通过 --api-key 参数、WJX_API_KEY 环境变量、或运行 wjx init 配置。",
     );
   }
+}
+
+export function getCredentials(globalOpts: CredentialOptions): WjxCredentials {
+  const { credentials } = inspectApiKey(globalOpts);
+  if (!credentials) throw new CliError("AUTH_ERROR", "此功能需要 ApiKey。WJX_API_KEY 未设置；请使用 --api-key、WJX_API_KEY 或 wjx init --api-key 配置。");
+  return credentials;
 }

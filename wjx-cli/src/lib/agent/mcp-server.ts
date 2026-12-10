@@ -12,7 +12,7 @@ import { isAbsolute } from "node:path";
 import { CLI_CLIENT_NAME, CLI_CLIENT_VERSION } from "../client-info.js";
 import { uploadAssetFile } from "./asset-upload.js";
 import { AgentInputError, executeAgentOperation, getAgentBaseUrl, getAgentTimeoutMs } from "./client.js";
-import { AGENT_TOKEN_ENV, resolveAgentToken } from "./credentials.js";
+import { AGENT_TOKEN_ENV, resolveAgentToken, savedTokenProblem } from "./credentials.js";
 import { envelopeText, type AgentEnvelope } from "./envelope.js";
 import { confirmationHint, errorEnvelope, missingTokenEnvelope } from "./failures.js";
 import {
@@ -44,6 +44,7 @@ const LOCAL_ASSET_UPLOAD_DESCRIPTION =
   "实验嵌入题的实验文件（jsPsych、PsychoPy 导出的 zip，根目录要有 index.html，不超过 50 MB）写 purpose=experiment、survey_id 与 experiment_type，" +
   "status 为 ready 后才能写进这份问卷的实验嵌入题，processing 时过几秒用 asset_get 再查。" +
   "在线签署题的签署文件（pdf、doc、docx、jpg、jpeg、png，不超过 20 MB）写 purpose=online_sign 与 survey_id：图片在本机先转成单页 PDF（同网页），Word 由服务端转成 PDF，回包带每页尺寸。" +
+  "外观主题 CSS（.css，不超过 200 KB）写 scene=ai_theme_css 与 survey_id，省略 purpose；登记后用 data.asset.file_name 设置 ai_theme.file_name。" +
   "file_path 写本机文件的绝对路径。不修改任何问卷。";
 
 const LOCAL_ASSET_UPLOAD_SCHEMA = {
@@ -59,8 +60,12 @@ const LOCAL_ASSET_UPLOAD_SCHEMA = {
       enum: ["image", "video", "audio", "document", "experiment", "online_sign"],
       description: "文件类型，默认 image（进图库）；video、audio、document 进多媒体素材库；experiment 是实验嵌入题的实验文件，要写 survey_id 与 experiment_type；online_sign 是在线签署题的签署文件，要写 survey_id",
     },
-    survey_id: { type: "string", description: "purpose 为 experiment、online_sign 时必填：题目所在的问卷编号（文件只能用在这份问卷里）" },
+    survey_id: { type: "string", description: "purpose 为 experiment、online_sign 或 scene 为 ai_theme_css 时必填：题目所在或要设置外观的问卷编号" },
     experiment_type: { type: "string", enum: ["jsPsych", "PsychoPy"], description: "purpose 为 experiment 时必填：实验的制作工具" },
+    scene: {
+      type: "string", enum: ["media_library", "survey_responses_import", "ai_theme_css"],
+      description: "答卷 xlsx、xls、csv 用 survey_responses_import，purpose 省略或写 document。外观主题 CSS 用 ai_theme_css，须写 survey_id 并省略 purpose。",
+    },
     upload_id: {
       type: "string",
       description: "只在上次上传的回包让你“用同一个 upload_id 完成登记”时写（这时不写 file_path）：只完成那次直传的登记，不重新上传",
@@ -71,14 +76,13 @@ const LOCAL_ASSET_UPLOAD_SCHEMA = {
 /** One tool per manifest operation; names, titles, descriptions and annotations come from the manifest. */
 export function buildAgentMcpTools(manifest: AgentManifest): Tool[] {
   return manifest.operations
-    .filter((operation) => operation.local_client_only !== true || operation.name === LOCAL_ASSET_UPLOAD_TOOL)
     .map((operation) => ({
       name: operation.name,
       ...(operation.title ? { title: operation.title } : {}),
-      description: operation.local_client_only === true
+      description: operation.name === LOCAL_ASSET_UPLOAD_TOOL
         ? LOCAL_ASSET_UPLOAD_DESCRIPTION
         : operation.description ?? operation.title ?? operation.name,
-      inputSchema: (operation.local_client_only === true
+      inputSchema: (operation.name === LOCAL_ASSET_UPLOAD_TOOL
         ? LOCAL_ASSET_UPLOAD_SCHEMA
         : operationInputSchema(operation, manifest)) as Tool["inputSchema"],
       ...(operation.annotations
@@ -87,7 +91,7 @@ export function buildAgentMcpTools(manifest: AgentManifest): Tool[] {
             ...(operation.title ? { title: operation.title } : {}),
             ...operation.annotations,
             // The local upload tool sends a file from this machine to OSS (images get a public link).
-            ...(operation.local_client_only === true ? { openWorldHint: true } : {}),
+            ...(operation.name === LOCAL_ASSET_UPLOAD_TOOL ? { openWorldHint: true } : {}),
           },
         }
         : {}),
@@ -119,7 +123,7 @@ function bodyText(envelope: AgentEnvelope, operationName?: string): string {
  * Claude Code forwards only structuredContent when it is present, so the JSON block adds nothing to its context.
  */
 export function envelopeToToolResult(envelope: AgentEnvelope, operationName?: string): CallToolResult {
-  const hint = confirmationHint(envelope, "mcp");
+  const hint = confirmationHint(envelope, "mcp", operationName);
   const content: CallToolResult["content"] = [
     { type: "text", text: hint ? `${envelopeText(envelope)}\n${hint}` : envelopeText(envelope) },
     { type: "text", text: bodyText(envelope, operationName) },
@@ -157,14 +161,14 @@ async function callOperation(
     // deduplicated by the API content fingerprint. No automatic retries
     // either; the model sees retryable / retry_after_seconds and decides.
     const options = { baseUrl, token: credential.token, timeoutMs, fetchImpl, maxRetries: 0 };
-    if (operation.local_client_only === true) {
+    if (operation.name === LOCAL_ASSET_UPLOAD_TOOL) {
       const text = (value: unknown) => (typeof value === "string" ? value : undefined);
       const uploadId = typeof args.upload_id === "string" && args.upload_id.trim() ? args.upload_id.trim() : undefined;
       // A relative path would resolve against the MCP host's working directory, not the user's.
       if (!uploadId && (typeof args.file_path !== "string" || !isAbsolute(args.file_path.trim()))) {
         throw new AgentInputError("file_path 要写本机文件的绝对路径");
       }
-      const request = { purpose: text(args.purpose), surveyId: text(args.survey_id), experimentType: text(args.experiment_type) };
+      const request = { purpose: text(args.purpose), scene: text(args.scene), surveyId: text(args.survey_id), experimentType: text(args.experiment_type) };
       return await uploadAssetFile(args.file_path, request, manifest, options, uploadId);
     }
     const result = await executeAgentOperation(operation, args, options);
@@ -191,7 +195,7 @@ export function createAgentMcpServer(options: {
   server.server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }));
   server.server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const operation = findAgentOperation(options.manifest, request.params.name);
-    if (!operation || (operation.local_client_only === true && operation.name !== LOCAL_ASSET_UPLOAD_TOOL)) {
+    if (!operation) {
       throw new McpError(ErrorCode.InvalidParams, `Unknown tool: ${request.params.name}`);
     }
     const args = (request.params.arguments ?? {}) as Record<string, unknown>;
@@ -213,8 +217,10 @@ export async function runAgentMcpServer(options: {
     timeoutMs: MCP_MANIFEST_TIMEOUT_MS,
   });
   const server = createAgentMcpServer({ manifest, env, fetchImpl: options.fetchImpl });
-  if (!resolveAgentToken(env).token) {
-    process.stderr.write(`[wjx agent mcp] 未配置令牌：设置 ${AGENT_TOKEN_ENV} 或运行 wjx agent login；在此之前工具调用会返回 AUTH_REQUIRED。\n`);
+  const credential = resolveAgentToken(env);
+  if (!credential.token) {
+    const hint = savedTokenProblem(credential) ?? `未配置令牌：设置 ${AGENT_TOKEN_ENV} 或运行 wjx agent login。`;
+    process.stderr.write(`[wjx agent mcp] ${hint}在此之前工具调用会返回 AUTH_REQUIRED。\n`);
   }
   await server.connect(new StdioServerTransport());
   const shutdown = () => { void server.close(); };

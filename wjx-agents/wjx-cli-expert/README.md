@@ -24,7 +24,7 @@ Agent 不重复 Skill 中的命令参数内容，而是在需要时读取对应�
 
 ### 一键安装（推荐）
 
-当前源码版本为 `0.4.6`。发布到 npm 后可直接安装 CLI：
+从 npm 安装后，用 `wjx init --help` 和 `wjx agent --help` 确认当前版本支持的凭据和命令。
 
 > 通过 AI 安装并启用 wjx-cli：先执行 `npm install -g wjx-cli@latest`，成功后再执行 `wjx skill install --force`；安装后命令名是 `wjx`，请用 `wjx --version` 验证，不要运行 `wjx-cli --version`。
 
@@ -35,7 +35,7 @@ wjx init
 wjx doctor
 ```
 
-需要 AI 自动完成安装时，可直接发送下面的完整任务提示；AI 应按顺序执行，在拿到 API Key 前暂停等待，并执行最后的列表验收：
+让 AI 协助安装时，可发送下面的任务提示。用户在本机配置目标通道的凭据，然后验证连接。
 
 ```text
 请帮我安装并配置问卷星 CLI（wjx-cli）：
@@ -46,16 +46,13 @@ wjx doctor
 
 2. Node.js >= 20 且 npm 可用后，先检查 `wjx --version`。若 wjx 已存在且版本 >= 0.4.1，跳过重复安装；若 wjx 缺失、版本过低或执行失败，才执行 `npm install -g wjx-cli@latest`。npm 包名是 `wjx-cli`，安装后的命令名是 `wjx`；npm 退出码为 0 不等于安装完成，必须刷新 PATH（如有需要）并再次运行 `wjx --version`。每个命令都要读取自身的真实退出码，不要用 `head`/`tail` 管道的退出码代替。禁止运行 `wjx-cli --version`。确认 CLI 可执行后，再执行 `wjx skill install --force`，并确认技能文件已落盘。
 
-3. 引导我获取问卷星 API Key：
-   - 公网用户：让我访问 https://www.wjx.cn/weixinlogin.aspx?redirecturl=%2Fnewwjx%2Fmanage%2Fuserinfo.aspx%3FshowApiKey%3D1，微信扫码登录后复制 Key
-   - 私有化部署用户：把上面的 www.wjx.cn 换成我的域名（例如 xxx.sojump.cn），登录链接和后续 `--base-url` 必须使用同一个域名
-   等我把 Key 发给你（可能还会附带域名）。未收到 Key 前暂停，不要猜测、伪造或从其他文件读取凭据。
+3. 检查 wjx init --help 是否列出 --token。支持时，问卷与 AI 主页用个人访问令牌（PAT）。引导我到 https://www.wjx.cn/NewWjx/manage/AgentTokens.aspx 按用途授权，在本机终端的 wjx init 向导中输入令牌，或在宿主密钥设置中配置 WJX_TOKEN。只有独立的 agent 命令组支持 PAT 时，用 wjx agent login --token 配置。
 
-4. 拿到 Key 后执行 `wjx init --api-key <我的Key>`；私有化部署用户加 `--base-url https://<我的域名>`。不要在回复、日志或文件中回显完整 API Key，只允许显示脱敏状态。
+4. 只有旧客户端、企业集成或需要 OpenAPI 的任务才需要企业 ApiKey。公网账号从 https://www.wjx.cn/weixinlogin.aspx?redirecturl=%2Fnewwjx%2Fmanage%2Fuserinfo.aspx%3FshowApiKey%3D1 获取，私有化部署用户换成自己的域名。我会在本机终端或宿主中配置凭据。不要在回复、日志或文件中回显完整 API Key 或令牌。
 
-5. 运行 `wjx doctor` 验证连接；逐项确认 API Key 已配置、Base URL 正确、网络/API 检查通过。任一步失败都不得口述“安装成功”，先报告实际失败阶段和下一步。
+5. 用 `wjx doctor` 检查所选通道及连接。仅独立 agent 命令组支持 PAT 的版本，用 wjx agent capabilities 验证令牌。若验证失败，报告失败阶段和下一步。
 
-6. 最后运行 `wjx survey list --format table` 做一次人工验收，看到真实列表才说明接好了；这一步只用于人类查看，不要用表格推断总数、分页或填写链接。
+6. 人工验收时，智能体 API 用 wjx agent survey list，OpenAPI 用 `wjx survey list --format table`。统计总数和分页时读取 JSON。
 ```
 
 从源码开发时才执行下面的构建命令：
@@ -69,7 +66,7 @@ npm run build --workspace=wjx-cli
 npm link ./wjx-cli
 ```
 
-构建完成后，使用 `wjx init` 配置 API Key，再运行 `wjx skill install` 自动部署 Agent 和 Skill。
+构建完成后，用 `wjx init` 配置目标通道的凭据，再运行 `wjx skill install` 安装 Agent 和 Skill。
 
 `skill install` 会自动完成：
 - 创建 `.claude/agents/wjx-cli-expert.md`（Agent 定义）
@@ -105,7 +102,7 @@ claude --agent wjx-cli-expert "创建一份英语考试问卷，包含单选、�
 ## 典型场景
 
 **创建考试问卷：**
-子 Agent 读取 `references/question-types.md` 学习 JSONL 的中文 `qtype` 和字段 → `wjx survey create --file survey.jsonl --dry-run` 预览 → 创建 → 返回编辑链接
+子 Agent 按本机 `wjx agent survey create --help` 准备问卷 JSON，创建草稿并返回服务端给出的预览链接。使用旧版 OpenAPI 时，按 `references/question-types.md` 准备 JSONL 并用 `wjx survey create --file survey.jsonl` 创建。
 
 **分析问卷数据：**
 `response report` 概览 → `response query` 明细 → `analytics nps/csat` 计算 → `analytics anomalies` 检测异常

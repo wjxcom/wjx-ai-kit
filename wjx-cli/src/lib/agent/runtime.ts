@@ -28,7 +28,7 @@ import {
   resolveAgentToken,
   saveAgentToken,
 } from "./credentials.js";
-import { AGENT_EXIT_CODES, agentExitCode, localSuccess, upgradeHint, type AgentEnvelope } from "./envelope.js";
+import { AGENT_EXIT_CODES, agentExitCode, isAgentEnvelope, localSuccess, upgradeHint, type AgentEnvelope } from "./envelope.js";
 import { confirmationHint, errorEnvelope, missingTokenEnvelope } from "./failures.js";
 import { AGENT_MANIFEST_PATH, findAgentOperation, loadBundledAgentManifest } from "./manifest.js";
 
@@ -91,7 +91,7 @@ export async function runAgentOperationCommand(
     const timeoutMs = getAgentTimeoutMs(env);
     const credential = resolveAgentToken(env);
 
-    if (globalOpts.dryRun) {
+    if (globalOpts.dryRun && (credential.token || credential.source === "missing")) {
       const request = buildAgentRequest(operation, binding.previewArgs ? binding.previewArgs(args) : args, {
         baseUrl,
         token: credential.token,
@@ -129,6 +129,15 @@ export async function runAgentOperationCommand(
       timeoutMs,
       maxRetries: MAX_AGENT_RETRIES,
     };
+    let prepared = args;
+    if (binding.prepareRequest) {
+      const upload = await binding.prepareRequest(args, values, loadBundledAgentManifest(), executeOptions);
+      if (isAgentEnvelope(upload)) {
+        writeAgentEnvelope(upload);
+        return;
+      }
+      prepared = upload;
+    }
     const result = browserFlow
       ? await runBrowserConfirmedWrite({
         operation,
@@ -141,14 +150,14 @@ export async function runAgentOperationCommand(
         input: processStreams.stdin,
         output: processStreams.stderr,
       })
-      : { ...(await executeAgentOperation(operation, args, executeOptions)), hinted: false };
+      : { ...(await executeAgentOperation(operation, prepared, executeOptions)), hinted: false };
     const envelope = binding.afterResult && result.envelope.ok === true
       ? await binding.afterResult(result.envelope, values, loadBundledAgentManifest(), executeOptions)
       : result.envelope;
     const exitCode = writeAgentEnvelope(envelope);
     const upgrade = upgradeHint(envelope);
     if (upgrade) processStreams.stderr.write(`${upgrade}\n`);
-    const confirmHint = result.hinted ? undefined : confirmationHint(envelope, "cli");
+    const confirmHint = result.hinted ? undefined : confirmationHint(envelope, "cli", operation.name);
     if (confirmHint) processStreams.stderr.write(`${confirmHint}\n`);
     // After a follow-up step (asset upload: OSS + complete) the key would only replay the first request's result
     // (the same, possibly expired, upload form), so it is not offered; the envelope says how to continue.

@@ -52,6 +52,7 @@ export interface LocalAssetFile {
   fileName: string;
   /** image, video, audio, document or experiment */
   purpose: string;
+  scene?: AssetUploadRequest["scene"];
   /** Image type by file header, the fixed zip type for experiments; undefined for media library files. */
   contentType?: string;
   size: number;
@@ -63,6 +64,7 @@ export interface LocalAssetFile {
 /** What the caller asked for besides the file: purpose and, for an experiment zip, its survey and tool. */
 export interface AssetUploadRequest {
   purpose?: string;
+  scene?: string;
   surveyId?: string;
   experimentType?: string;
 }
@@ -104,7 +106,28 @@ export function normalizeAssetPurpose(value: unknown): string {
  * Check a local file for its purpose (exists, extension, size; image and zip headers).
  * Reads the first bytes only.
  */
-export function inspectAssetFile(path: unknown, purposeValue?: unknown): LocalAssetFile {
+export function inspectAssetFile(path: unknown, purposeValue?: unknown, scene?: string): LocalAssetFile {
+  if (scene !== undefined && scene !== "media_library" && scene !== "survey_responses_import" && scene !== "ai_theme_css") {
+    throw new AgentInputError("--scene 只能是 media_library、survey_responses_import 或 ai_theme_css");
+  }
+  if (scene === "survey_responses_import" || scene === "ai_theme_css") {
+    const theme = scene === "ai_theme_css";
+    const label = theme ? "外观主题文件" : "答卷导入文件";
+    if (purposeValue !== undefined && (theme || purposeValue !== "document")) {
+      throw new AgentInputError(theme ? "scene=ai_theme_css 时不要写 purpose" : "scene=survey_responses_import 时 purpose 只能省略或写 document");
+    }
+    if (typeof path !== "string" || !path.trim()) throw new AgentInputError(`缺少${label}`);
+    const file = path.trim();
+    const extension = extname(file).toLowerCase();
+    const extensions = theme ? [".css"] : [".xlsx", ".xls", ".csv"];
+    if (!extensions.includes(extension)) throw new AgentInputError(`${label}只能是 ${theme ? "css" : "xlsx、xls 或 csv"}`);
+    let size: number;
+    try { const stat = statSync(file); if (!stat.isFile()) throw new Error(); size = stat.size; }
+    catch { throw new AgentInputError(`无法读取文件：${file}`); }
+    const maxSize = theme ? 200 * 1024 : 4 * 1024 * 1024;
+    if (size <= 0 || size > maxSize) throw new AgentInputError(`${label}必须大于 0 且不超过 ${theme ? "200 KB" : "4 MB"}`);
+    return { fileName: basename(file), purpose: "document", size, path: file, scene };
+  }
   const purpose = normalizeAssetPurpose(purposeValue);
   const label = PURPOSE_LABELS[purpose];
   if (typeof path !== "string" || !path.trim()) throw new AgentInputError(`缺少要上传的${label}文件路径`);
@@ -175,8 +198,18 @@ function optionalText(value: unknown, name: string): string | undefined {
  * media library files send purpose and size; an experiment zip also names its survey and tool.
  */
 export function assetUploadArgs(file: LocalAssetFile, request: AssetUploadRequest = {}): Record<string, unknown> {
+  const scene = request.scene ?? file.scene;
+  return { ...assetUploadBody(file, request), ...(scene ? { scene } : {}) };
+}
+
+function assetUploadBody(file: LocalAssetFile, request: AssetUploadRequest): Record<string, unknown> {
   const surveyId = optionalText(request.surveyId, "survey_id（--survey-id）");
   const experimentTypeText = optionalText(request.experimentType, "experiment_type（--experiment-type）");
+  if ((request.scene ?? file.scene) === "ai_theme_css") {
+    if (!surveyId) throw new AgentInputError("外观主题文件必须写 survey_id（--survey-id）：要设置外观的问卷编号");
+    if (experimentTypeText !== undefined) throw new AgentInputError("experiment_type（--experiment-type）只用于实验文件（purpose 为 experiment）");
+    return { survey_id: surveyId, file_name: file.fileName, size: file.size };
+  }
   if (file.purpose === "online_sign") {
     if (experimentTypeText !== undefined) throw new AgentInputError("experiment_type（--experiment-type）只用于实验文件（purpose 为 experiment）");
     if (!surveyId) throw new AgentInputError("签署文件必须写 survey_id（--survey-id）：在线签署题所在的问卷编号");
@@ -355,7 +388,7 @@ export async function uploadAssetFile(
   uploadId?: string,
 ): Promise<AgentEnvelope> {
   if (uploadId) return completeAssetUpload(uploadId, manifest, options);
-  const file = inspectAssetFile(path, request.purpose);
+  const file = inspectAssetFile(path, request.purpose, request.scene);
   const args = assetUploadArgs(file, request);
   const upload = findAgentOperation(manifest, "asset_upload");
   if (!upload) throw new Error("manifest 缺少操作 asset_upload");

@@ -6,6 +6,9 @@ import { join } from "node:path";
 export const AGENT_TOKEN_ENV = "WJX_TOKEN";
 /** Optional override for the file written by `wjx agent login`. */
 export const AGENT_TOKEN_PATH_ENV = "WJX_AGENT_TOKEN_PATH";
+export const AGENT_TOKEN_SETUP = "在 https://www.wjx.cn/NewWjx/manage/AgentTokens.aspx 创建个人访问令牌，再运行 wjx init --token <pat> 或 wjx agent login --token <pat>，也可设置 WJX_TOKEN。"
+  + "按用途勾选 survey:read、survey:write、survey:publish、survey:settings、survey:delete、report:read、response:export、points:read（account:read 固定包含）。"
+  + "如需二次验证，按页面提示接收微信或短信验证码；没有可用验证渠道时到 https://www.wjx.cn/register/changephone.aspx 绑定手机号。";
 
 export const PAT_PREFIX = "wjx_pat_";
 export const PAT_RANDOM_LENGTH = 43;
@@ -57,7 +60,14 @@ export function getAgentTokenPath(env: NodeJS.ProcessEnv = process.env): string 
 
 export type AgentTokenResolution =
   | { token: string; source: "env" | "file" }
-  | { token?: undefined; source: "missing" | "invalid-file"; path: string };
+  | { token?: undefined; source: "missing" | "invalid-file" | "unreadable-file"; path: string };
+
+/** A configured token file needs attention; absence alone permits offline previews. */
+export function savedTokenProblem(credential: AgentTokenResolution): string | undefined {
+  if (credential.source === "unreadable-file") return "无法读取个人访问令牌文件；请检查 WJX_AGENT_TOKEN_PATH 和文件读取权限，或设置 WJX_TOKEN。";
+  if (credential.source === "invalid-file") return "个人访问令牌文件格式无效。请运行 wjx init --token <pat> 重新保存，或设置 WJX_TOKEN。";
+  return undefined;
+}
 
 /** `WJX_TOKEN` wins over the saved PAT. The OpenAPI ApiKey is never consulted. */
 export function resolveAgentToken(env: NodeJS.ProcessEnv = process.env): AgentTokenResolution {
@@ -69,7 +79,7 @@ export function resolveAgentToken(env: NodeJS.ProcessEnv = process.env): AgentTo
     raw = readFileSync(path, "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return { source: "missing", path };
-    throw error;
+    return { source: "unreadable-file", path };
   }
   try {
     const parsed = JSON.parse(raw) as { token?: unknown } | null;
