@@ -1,0 +1,196 @@
+import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import test from "node:test";
+import { startFixture } from "./fixtures/http-fixture.mjs";
+
+const jsonl = '{"qtype":"问卷基础信息","title":"通道测试"}\n{"qtype":"单选","title":"Q","select":["A","B"]}';
+const html = "<!doctype html><html><head><title>主页</title></head><body>测试</body></html>";
+const token = "test-routing-personal-token";
+const apiKey = "test-routing-openapi-key";
+const cases = [
+  [["survey", "list"], "survey_list"],
+  [["survey", "get", "--vid", "42"], "survey_get"],
+  [["survey", "create", "--jsonl", jsonl], "survey_create"],
+  [["survey", "update", "--vid", "42", "--dsl", '{"logic":"logic { };"}'], "survey_logic_get"],
+  [["survey", "delete", "--vid", "42"], "survey_delete"],
+  [["survey", "status", "--vid", "42", "--state", "2"], "survey_pause"],
+  [["survey", "settings", "--vid", "42"], "survey_settings_get"],
+  [["survey", "update-settings", "--vid", "42", "--time_setting", '{"begin_words":"尚未开始"}'], "survey_settings_get"],
+  [["survey", "create-ai-page", "--title", "主页", "--html_content", html], "ai_homepage_create"],
+  [["survey", "update-ai-page", "--vid", "42", "--html_content", html], "ai_homepage_get"],
+  [["survey", "upload", "--file_name", "sample.txt", "--file", "d2p4"], "asset_upload"],
+  [["response", "count", "--vid", "42"], "survey_get"],
+];
+
+test("each migrated command selects the channel before its first real request", async (t) => {
+  const fixture = await startFixture({
+    response: ({ request }) => request.path.startsWith("/agent/v1/")
+      ? { ok: false, code: "REQUEST_INVALID", message: "agent fixture", request_id: "fixture-id" }
+      : { result: false, errormsg: "openapi fixture" },
+  });
+  t.after(() => fixture.close());
+  for (const [args, operation] of cases) {
+    const patOnly = { WJX_TOKEN: token, WJX_API_KEY: "" };
+    const preview = await fixture.run(["--dry-run", ...args], { env: patOnly });
+    assert.equal(preview.exitCode, 0, args.join(" ") + preview.stderr);
+    const plan = JSON.parse(preview.stdout).data;
+    assert.equal(plan.channel, "agent_api");
+    assert.equal(plan.plans[0].action, operation);
+    assert.ok(!preview.stdout.includes(token));
+    for (const [key, pat] of [[apiKey, ""], ["", token], [apiKey, token], ["", ""]]) {
+      const start = fixture.requests().length;
+      const result = await fixture.run(["--yes", "--non-interactive", ...args], { env: { WJX_API_KEY: key, WJX_TOKEN: pat } });
+      const requests = fixture.requests().slice(start);
+      const reason = args.slice(0, 2).join(" ") + ": " + result.stderr;
+      assert.equal(result.stdout, "", reason);
+      const { error } = JSON.parse(result.stderr);
+      if (!key && !pat) {
+        assert.equal(requests.length, 0, reason);
+        assert.equal(error.code, "AUTH_ERROR", reason);
+        assert.match(error.message, /个人访问令牌/);
+      } else {
+        assert.equal(requests.length, 1, reason);
+        assert.equal(requests[0].headers.authorization, `Bearer ${key || pat}`, reason);
+        assert.equal(requests[0].path.startsWith("/agent/v1/"), !key, reason);
+        if (!key) {
+          assert.equal(error.code, "INPUT_ERROR", reason);
+          assert.equal(error.request_id, "fixture-id", reason);
+        }
+      }
+    }
+  }
+});
+
+test("a PAT cannot replace a tenant credential or authorize OpenAPI-only commands", async (t) => {
+  const fixture = await startFixture({ env: { WJX_API_KEY: "", WJX_TOKEN: token } });
+  t.after(() => fixture.close());
+  for (const args of [
+    ["survey", "create", "--jsonl", jsonl, "--type", "10"],
+    ["survey", "list", "--atype", "4"],
+    ["survey", "list", "--atype", "5"],
+    ["survey", "list", "--status", "4"],
+    ["survey", "list", "--verify_status", "1"],
+    ["survey", "list", "--verify_status", "2"],
+    ["survey", "get", "--vid", "42", "--get_tags"],
+    ["survey", "get", "--vid", "42", "--get_exts"],
+    ["survey", "get", "--vid", "42", "--get_setting"],
+    ["survey", "update", "--vid", "42", "--jsonl", jsonl],
+    ["survey", "delete", "--vid", "42", "--completely"],
+    ["survey", "create-ai-page", "--creater", "sub", "--html_content", html],
+    ["survey", "shortlink", "--url", "https://www.wjx.cn/vm/test.aspx"],
+    ["response", "query", "--vid", "42"], ["department", "list"], ["sso", "partner-url", "--username", "test"],
+  ]) {
+    const result = await fixture.run(["--yes", ...args]);
+    assert.equal(result.exitCode, 1, args.join(" ") + result.stderr);
+    assert.match(JSON.parse(result.stderr).error.message, /ApiKey/);
+  }
+  for (const field of ["get_questions", "get_items"]) {
+    const result = await fixture.run(["--stdin", "survey", "get"], { input: JSON.stringify({ vid: 42, [field]: false }) });
+    assert.equal(result.exitCode, 1, result.stderr);
+    assert.equal(JSON.parse(result.stderr).error.code, "AUTH_ERROR");
+  }
+  const profiles = join(fixture.tempDir, "profiles.json");
+  await writeFile(profiles, JSON.stringify({ version: 1, profiles: { tenant: { credentialRef: "UNSET_ROUTING_TEST" } } }));
+  const selected = await fixture.run(["--profile", "tenant", "survey", "list"], { env: { WJX_PROFILES_PATH: profiles, WJX_CREDENTIAL_UNSET_ROUTING_TEST: "" } });
+  assert.equal(selected.exitCode, 1);
+  assert.match(selected.stderr, /WJX_CREDENTIAL_UNSET_ROUTING_TEST/);
+  assert.equal(fixture.requests().length, 0);
+});
+
+test("PAT-backed shortcuts preserve successful responses and the complete upload sequence", async (t) => {
+  const uploadId = "00000000000000000000000000000001";
+  const completePath = `/agent/v1/assets/uploads/${uploadId}/complete`;
+  const draft = { survey_id: "42", status: "draft" };
+  const deleted = { survey_id: "42", status: "deleted", already_deleted: true };
+  const paused = { survey_id: "42", status: "paused" };
+  const settings = { time: { not_started_message: "尚未开始" }, versions: { time: "v1" } };
+  const counts = { response_count: 2, response_total: 3 };
+  const asset = { asset: { asset_id: "document-1", url: "https://example.test/sample.txt" } };
+  const replies = {
+    "/agent/v1/surveys": draft,
+    "/agent/v1/surveys/42/delete": deleted,
+    "/agent/v1/surveys/42/pause": paused,
+    "/agent/v1/surveys/42/settings": settings,
+    "/agent/v1/ai-homepages": draft,
+    "/agent/v1/surveys/42": { survey_id: "42", ...counts },
+    [completePath]: asset,
+  };
+  const fixture = await startFixture({
+    env: { WJX_API_KEY: "", WJX_TOKEN: token, WJX_SUPPRESS_DEPRECATION: "0" },
+    response: ({ request }) => {
+      const path = request.path.split("?")[0];
+      const data = path === "/agent/v1/assets"
+        ? { upload: { upload_id: uploadId, host: `${fixture.baseUrl}/oss`, fields: { key: "sample.txt", "Content-Type": "text/plain" } } }
+        : replies[path];
+      return path === "/oss" ? {} : data
+        ? { ok: true, code: "OK", request_id: path, data }
+        : { ok: false, code: "REQUEST_INVALID" };
+    },
+  });
+  t.after(() => fixture.close());
+
+  // List/get, update, update-settings, and update-ai-page have success-path checks in legacy-agent-workflows.test.mjs.
+  const successCases = [
+    [["survey", "create", "--jsonl", jsonl], [["POST", "/agent/v1/surveys", {
+      survey: { title: "通道测试", type: "survey", language: "zh" }, questions: [{ qtype: "单选", title: "Q", select: ["A", "B"], required: true }],
+    }]], draft],
+    [["survey", "delete", "--vid", "42"], [["POST", "/agent/v1/surveys/42/delete", { dry_run: true }]], deleted],
+    [["survey", "status", "--vid", "42", "--state", "2"], [["POST", "/agent/v1/surveys/42/pause", {}]], paused],
+    [["survey", "settings", "--vid", "42"], [["GET", "/agent/v1/surveys/42/settings?sections=time%2Cafter_submit%2Cdata_push%2Curl_params%2Cpartner_limits"]], settings],
+    [["survey", "create-ai-page", "--title", "主页", "--html_content", html, "--page_type", "1"], [["POST", "/agent/v1/ai-homepages", {
+      title: "主页", html_content: html, page_type: "poster",
+    }]], draft],
+    [["survey", "upload", "--file_name", "sample.txt", "--file", "d2p4"], [
+      ["POST", "/agent/v1/assets", { purpose: "document", file_name: "sample.txt", size: 3 }],
+      ["POST", "/oss"],
+      ["POST", completePath, {}],
+    ], asset],
+    [["response", "count", "--vid", "42"], [["GET", "/agent/v1/surveys/42"]], counts],
+  ];
+
+  for (const [args, expectedRequests, data] of successCases) {
+    const before = fixture.requests().length;
+    const result = await fixture.run(["--yes", "--non-interactive", ...args]);
+    const label = args.slice(0, 2).join(" ");
+    assert.equal(result.exitCode, 0, `${label}: ${result.stderr}`);
+    assert.equal(result.stderr, "", label);
+    const requests = fixture.requests().slice(before);
+    assert.deepEqual(requests.map(({ method, path, body }) =>
+      path !== "/oss" && body ? [method, path, JSON.parse(body)] : [method, path]), expectedRequests, label);
+    assert.deepEqual(JSON.parse(result.stdout), {
+      ok: true, channel: "agent_api", request_id: requests.at(-1).path.split("?")[0], data,
+    }, label);
+    for (const request of requests) {
+      assert.equal(request.headers.authorization, request.path === "/oss" ? undefined : `Bearer ${token}`, label);
+      if (request.path === "/oss") {
+        assert.match(request.headers["content-type"], /^multipart\/form-data; boundary=/);
+        assert.match(request.body, /filename="sample\.txt"\r\nContent-Type: text\/plain\r\n\r\nwjx\r\n/);
+      }
+    }
+  }
+});
+
+test("legacy survey list supports each output format using a PAT", async (t) => {
+  const data = { items: [{ survey_id: "42", title: "格式测试" }] };
+  const fixture = await startFixture({
+    env: { WJX_API_KEY: "", WJX_TOKEN: token, WJX_SUPPRESS_DEPRECATION: "0" },
+    response: { ok: true, code: "OK", request_id: "format-id", data },
+  });
+  t.after(() => fixture.close());
+  for (const format of ["json", "pretty", "table", "ndjson", "csv"]) {
+    const result = await fixture.run(["--format", format, "survey", "list"]);
+    assert.equal(result.exitCode, 0, result.stderr);
+    assert.equal(result.stderr, "");
+    if (format === "json") {
+      assert.deepEqual(JSON.parse(result.stdout), { ok: true, channel: "agent_api", request_id: "format-id", data });
+    } else if (format === "pretty" || format === "ndjson") {
+      assert.deepEqual(JSON.parse(result.stdout), data);
+    } else if (format === "csv") {
+      assert.deepEqual(result.stdout.trim().split(/\r?\n/), ['"survey_id","title"', '"42","格式测试"']);
+    } else {
+      assert.match(result.stdout, /格式测试/);
+      assert.match(result.stdout, /survey_id/);
+    }
+  }
+});

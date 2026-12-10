@@ -258,6 +258,68 @@ describe("wjx agent asset upload", () => {
     });
   });
 
+  test("import-scene spreadsheet uploads use the MIME type required by the signed form", async () => {
+    await withTempDir(async (dir) => {
+      for (const [ext, mime, contents] of [
+        ["csv", "text/csv", Buffer.from("city,count\nLondon,2\n")],
+        ["xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", zip],
+        ["xls", "application/vnd.ms-excel", Buffer.from("d0cf11e0a1b11ae1", "hex")],
+      ]) {
+        const file = join(dir, "answers." + ext);
+        await writeFile(file, contents);
+        const form = { upload_id: "f".repeat(32), host: "https://pubali.oss.example", fields: { key: "imports/file", "Content-Type": mime } };
+        const asset = { kind: "document", scene: "survey_responses_import", url: "https://files.example/answers." + ext };
+        const { fetchImpl, calls } = directUpload(form, asset);
+        const result = await uploadAssetFile(file, { scene: "survey_responses_import" }, manifest, options(fetchImpl));
+        assert.deepEqual(result.data.asset, asset);
+        const applied = JSON.parse(calls[0].body);
+        assert.equal(applied.scene, "survey_responses_import");
+        assert.equal(applied.size, contents.length);
+        assert.equal(applied.file_name, "answers." + ext);
+        if (applied.content_type !== undefined) assert.equal(applied.content_type, mime);
+        const part = calls[1].body.get("file");
+        assert.equal(part.type, mime);
+        assert.deepEqual(Buffer.from(await part.arrayBuffer()), contents);
+        assert.match(calls[2].url, /\/uploads\/f{32}\/complete$/);
+      }
+      const tooLarge = join(dir, "too-large.csv");
+      await writeFile(tooLarge, Buffer.alloc(4 * 1024 * 1024 + 1));
+      const { calls, fetchImpl } = mockFetch(() => ({ body: envelope() }));
+      for (const [file, request, message] of [
+        [tooLarge, { scene: "survey_responses_import" }, /4 MB/],
+        [join(dir, "notes.txt"), { scene: "survey_responses_import" }, /xlsx、xls 或 csv/],
+        [join(dir, "answers.csv"), { scene: "survey_responses_import", purpose: "image" }, /purpose/],
+      ]) await assert.rejects(uploadAssetFile(file, request, manifest, options(fetchImpl)), message);
+      assert.equal(calls.length, 0);
+    });
+  });
+
+  test("theme CSS uploads target one survey and return the registered theme file name", async () => {
+    await withTempDir(async (dir) => {
+      const file = join(dir, "theme.css");
+      const css = "body { color: #333; }";
+      await writeFile(file, css);
+      const form = { upload_id: "f".repeat(32), host: "https://pubali.oss.example", fields: { key: "themes/registered.css", "Content-Type": "text/css" } };
+      const asset = { scene: "ai_theme_css", file_name: form.fields.key, css_url: "https://files.example/themes/registered.css" };
+      const { fetchImpl, calls } = directUpload(form, asset);
+      const request = { scene: "ai_theme_css", surveyId: "305186523" };
+      const result = await uploadAssetFile(file, request, manifest, options(fetchImpl));
+      assert.deepEqual(result.data.asset, asset);
+      assert.deepEqual(JSON.parse(calls[0].body), { scene: "ai_theme_css", survey_id: "305186523", file_name: "theme.css", size: Buffer.byteLength(css) });
+      const part = calls[1].body.get("file");
+      assert.equal(part.type, "text/css");
+      assert.equal(await part.text(), css);
+      assert.match(calls[2].url, /\/uploads\/f{32}\/complete$/);
+
+      const invalid = mockFetch(() => ({ body: envelope() }));
+      await assert.rejects(uploadAssetFile(file, { scene: "ai_theme_css" }, manifest, options(invalid.fetchImpl)), /--survey-id/);
+      await assert.rejects(uploadAssetFile(file, { ...request, purpose: "document" }, manifest, options(invalid.fetchImpl)), /purpose/);
+      await writeFile(file, Buffer.alloc(200 * 1024 + 1));
+      await assert.rejects(uploadAssetFile(file, request, manifest, options(invalid.fetchImpl)), /200 KB/);
+      assert.equal(invalid.calls.length, 0);
+    });
+  });
+
   test("an online-sign document names its survey; Word is sent as is for the API to convert", async () => {
     await withTempDir(async (dir) => {
       const file = join(dir, "agreement.docx");
@@ -424,9 +486,9 @@ describe("wjx agent asset upload", () => {
   });
 });
 
-/** Tool names the local MCP serves: local-only operations other than asset_upload are internal steps of the upload tool. */
+/** Local clients expose the full manifest, including registration of an earlier upload. */
 function servedTools(source) {
-  return source.operations.filter((item) => !item.local_client_only || item.name === "asset_upload").map((item) => item.name).sort();
+  return source.operations.map((item) => item.name).sort();
 }
 
 describe("wjx agent manifest", () => {
@@ -435,10 +497,12 @@ describe("wjx agent manifest", () => {
       "ai_homepage_create", "ai_homepage_get", "ai_homepage_publish", "ai_homepage_update", "ai_homepage_versions",
       "ai_points_get", "ai_points_transaction_list", "ai_points_usage_summary",
       "asset_get", "asset_import_url", "asset_upload", "asset_upload_complete",
-      "capabilities_get", "company_settings_get", "company_settings_update", "gallery_image_list", "media_library_list",
+      "capabilities_get", "company_settings_get", "company_settings_update", "gallery_image_list", "image_generate", "media_library_list",
       "survey_analysis_get", "survey_analysis_prepare", "survey_content_edit", "survey_content_get",
       "survey_content_history", "survey_content_restore", "survey_copy", "survey_create",
-      "survey_delete", "survey_get", "survey_list", "survey_pause", "survey_publish", "survey_settings_get", "survey_settings_update",
+      "survey_delete", "survey_get", "survey_list", "survey_logic_get", "survey_logic_set", "survey_pause", "survey_publish",
+      "survey_quota_get", "survey_quota_set", "survey_report_get", "survey_response_annotate", "survey_response_notes_get",
+      "survey_responses_import", "survey_settings_get", "survey_settings_update", "user_ai_themes_list",
     ]);
     for (const item of manifest.operations) {
       const schema = operationInputSchema(item, manifest);
@@ -515,13 +579,15 @@ describe("wjx agent command and manifest consistency", () => {
       "agent", "agent.asset", "agent.asset.complete", "agent.asset.gallery", "agent.asset.get", "agent.asset.import", "agent.asset.media",
       "agent.asset.upload", "agent.capabilities", "agent.company", "agent.company.settings", "agent.company.settings.get",
       "agent.company.settings.update", "agent.homepage", "agent.homepage.create", "agent.homepage.get", "agent.homepage.publish",
-      "agent.homepage.update", "agent.homepage.versions", "agent.login", "agent.logout", "agent.mcp",
+      "agent.homepage.update", "agent.homepage.versions", "agent.image", "agent.image.generate", "agent.login", "agent.logout", "agent.mcp",
       "agent.points", "agent.points.get", "agent.points.transactions", "agent.points.usage",
+      "agent.response", "agent.response.annotate", "agent.response.import", "agent.response.notes",
       "agent.survey", "agent.survey.analysis", "agent.survey.analysis.get", "agent.survey.analysis.prepare",
       "agent.survey.content", "agent.survey.content.edit", "agent.survey.content.get", "agent.survey.content.history",
       "agent.survey.content.restore", "agent.survey.copy", "agent.survey.create", "agent.survey.delete", "agent.survey.get",
-      "agent.survey.list", "agent.survey.pause", "agent.survey.publish", "agent.survey.settings", "agent.survey.settings.get",
-      "agent.survey.settings.update",
+      "agent.survey.list", "agent.survey.logic", "agent.survey.logic.get", "agent.survey.logic.set", "agent.survey.pause",
+      "agent.survey.publish", "agent.survey.quota", "agent.survey.quota.get", "agent.survey.quota.set", "agent.survey.report",
+      "agent.survey.report.get", "agent.survey.settings", "agent.survey.settings.get", "agent.survey.settings.update", "agent.user", "agent.user.ai-themes",
     ]);
   });
 
@@ -562,14 +628,24 @@ describe("wjx agent command and manifest consistency", () => {
       await writeFile(imageFile, Buffer.from("89504E470D0A1A0A0000000D49484452", "hex"));
       const companyFile = join(dir, "company.json");
       await writeFile(companyFile, JSON.stringify({ hide_source: true, redirect: null }), "utf8");
+      const logicFile = join(dir, "rules.dsl"), quotaFile = join(dir, "quota.json"), notesFile = join(dir, "notes.json");
+      await writeFile(logicFile, "logic { };");
+      await writeFile(quotaFile, JSON.stringify({ quotas: [] }));
+      await writeFile(notesFile, JSON.stringify({ items: [{ response_index: 1, note: "已核实" }] }));
       const values = { file, validateOnly: true, qtypes: "单选", title: "副本", detailed: true, ifMatch: "v1", sections: "time", survey_id: "305186523",
         contentFormat: "full", questions: "1-3", language: "en", historyVersion: "2", upload_id: "0".repeat(32), asset_id: "img_1", pageSize: "5",
-        url: "https://example.com/a.png", name: "a.png", kind: "video", before: "img_9", targetAccount: "sub1", copySettings: true, copyWorkflow: false };
+        url: "https://example.com/a.csv", name: "a.csv", kind: "video", before: "img_9", targetAccount: "sub1", copySettings: true, copyWorkflow: false };
       for (const binding of AGENT_COMMAND_BINDINGS) {
         const params = new Set([...binding.params.path, ...binding.params.query, ...binding.params.body]);
         const fileFor = binding.operation === "survey_settings_update" ? settingsFile : binding.operation === "survey_content_edit" ? opsFile
           : binding.operation === "asset_upload" ? imageFile : binding.operation === "company_settings_update" ? companyFile : file;
-        const args = binding.buildArgs({ ...values, file: fileFor });
+        const overrides = {
+          survey_logic_set: { file: logicFile }, survey_quota_set: { file: quotaFile },
+          survey_responses_import: { file: undefined, title: "导入表单", type: "form" },
+          survey_response_notes_get: { indexes: "1-3" }, survey_response_annotate: { file: notesFile },
+          survey_report_get: { kind: "statistics", topic: "1" }, image_generate: { prompt: "测试", ratio: "1:1" },
+        };
+        const args = binding.buildArgs({ ...values, file: fileFor, ...overrides[binding.operation] });
         for (const key of Object.keys(args)) assert.ok(params.has(key), `${binding.command} produced ${key}`);
       }
     });
@@ -716,13 +792,17 @@ describe("wjx agent command and manifest consistency", () => {
 
   test("settings blocks follow the manifest and the command line decides the survey", async () => {
     const settings = operation("survey_settings_update");
-    assert.deepEqual([...SETTINGS_BLOCKS, "if_match", "dry_run"], settings.params.body);
+    assert.deepEqual([...SETTINGS_BLOCKS, "if_match", "dry_run", "confirm_token"], settings.params.body);
     const binding = AGENT_COMMAND_BINDINGS.find((item) => item.operation === "survey_settings_update");
     await withTempDir(async (dir) => {
       const file = join(dir, "settings.json");
       await writeFile(file, `\uFEFF${JSON.stringify({ survey_id: "1", time: { end_at: null } })}`, "utf8");
       assert.throws(() => binding.buildArgs({ survey_id: "305186523", file }), /survey_id（1）与命令行的问卷编号 305186523 不一致/);
       assert.deepEqual(binding.buildArgs({ survey_id: "1", file, validateOnly: true }), { time: { end_at: null }, survey_id: "1", dry_run: true });
+      for (const readOnly of ["publish_status", "review_status"]) {
+        await writeFile(file, JSON.stringify({ [readOnly]: {} }));
+        assert.throws(() => binding.buildArgs({ survey_id: "1", file }), /publish_status|review_status/);
+      }
       assert.throws(() => binding.buildArgs({ survey_id: "1" }), /必须用 --file 指定设置 JSON 文件/);
       await writeFile(file, "[1]", "utf8");
       assert.throws(() => binding.buildArgs({ survey_id: "1", file }), /--file 必须是 JSON 对象，形如 \{"time"/);
@@ -821,6 +901,29 @@ describe("wjx agent request building and retries", () => {
       assert.equal(calls.length, 1, body.code);
       assert.deepEqual(result.envelope, body);
     }
+  });
+
+  test("image creation and formal response imports never replay, while image lookup can retry", async () => {
+    const timeout = Object.assign(new Error("timed out"), { name: "TimeoutError" });
+    for (const [name, args] of [
+      ["image_generate", { action: "create", prompt: "test", ratio: "1:1" }],
+      ["survey_responses_import", { survey_id: "42", url: "https://files.example/answers.csv" }],
+    ]) {
+      const failed = failure("SERVICE_UNAVAILABLE", { retryable: true, retry_after_seconds: 0, write_state: "not_written" });
+      const transport = mockFetch(() => timeout), upstream = mockFetch(() => ({ status: 503, body: failed }));
+      const run = (fetchImpl) => executeAgentOperation(operation(name), args, { ...base, token: PAT, fetchImpl, maxRetries: 2, sleep: noSleep() });
+      const uncertain = await run(transport.fetchImpl);
+      assert.equal(agentExitCode(uncertain.envelope), 5);
+      assert.equal(transport.calls.length, 1);
+      if (args.survey_id) assert.equal(uncertain.envelope.next_actions[0].operation, "survey_get");
+      assert.deepEqual((await run(upstream.fetchImpl)).envelope, failed);
+      assert.equal(upstream.calls.length, 1);
+    }
+    const lookup = mockFetch((_call, index) => index === 1 ? timeout : { body: envelope({ data: { status: "succeeded" } }) });
+    const found = await executeAgentOperation(operation("image_generate"), { action: "get", task_id: "a".repeat(16) },
+      { ...base, token: PAT, fetchImpl: lookup.fetchImpl, maxRetries: 2, sleep: noSleep() });
+    assert.equal(found.envelope.data.status, "succeeded");
+    assert.equal(lookup.calls.length, 2);
   });
 
   test("long server back-off is returned instead of blocking", async () => {
@@ -972,12 +1075,13 @@ describe("wjx agent MCP tools", () => {
         const source = operation(tool.name);
         assert.equal(tool.title, source.title);
         for (const [key, value] of Object.entries(source.annotations)) {
-          if (source.local_client_only && key === "openWorldHint") continue;
+          if (source.name === "asset_upload" && key === "openWorldHint") continue;
           assert.equal(tool.annotations[key], value, `${tool.name}.${key}`);
         }
-        if (source.local_client_only) {
+        if (source.name === "asset_upload") {
           // File upload is a local tool here: it takes a file path and does the direct upload and completion itself.
-          assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), ["experiment_type", "file_path", "purpose", "survey_id", "upload_id"]);
+          assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), ["experiment_type", "file_path", "purpose", "scene", "survey_id", "upload_id"]);
+          assert.deepEqual(tool.inputSchema.properties.scene.enum, ["media_library", "survey_responses_import", "ai_theme_css"]);
           assert.deepEqual(tool.inputSchema.properties.purpose.enum, ["image", "video", "audio", "document", "experiment", "online_sign"]);
           assert.match(tool.description, /图库/);
           assert.doesNotMatch(tool.description, /图片素材库/);
@@ -991,8 +1095,7 @@ describe("wjx agent MCP tools", () => {
       const publish = tools.find((tool) => tool.name === "survey_publish");
       assert.equal(publish.annotations.destructiveHint, false);
       assert.equal(publish.annotations.openWorldHint, true);
-      assert.deepEqual(buildAgentMcpTools(manifest).map((tool) => tool.name),
-        manifest.operations.filter((item) => !item.local_client_only || item.name === "asset_upload").map((item) => item.name));
+      assert.deepEqual(buildAgentMcpTools(manifest).map((tool) => tool.name), manifest.operations.map((item) => item.name));
     } finally {
       await close();
     }
@@ -1037,6 +1140,9 @@ describe("wjx agent MCP tools", () => {
       const finished = await client.callTool({ name: "asset_upload", arguments: { upload_id: "f".repeat(32) } });
       assert.equal(finished.isError, false);
       assert.match(calls[0].url, /\/agent\/v1\/assets\/uploads\/f{32}\/complete$/);
+      const complete = await client.callTool({ name: "asset_upload_complete", arguments: { upload_id: "e".repeat(32) } });
+      assert.equal(complete.isError, false);
+      assert.match(calls[1].url, /\/agent\/v1\/assets\/uploads\/e{32}\/complete$/);
     } finally {
       await close();
     }
@@ -1112,6 +1218,32 @@ describe("wjx agent MCP tools", () => {
   test("tool text appends the existing upgrade guidance", () => {
     const result = envelopeToToolResult(failure("UPGRADE_REQUIRED", { message: "客户端版本过低。", data: { min_client_version: "0.5.0", upgrade_command: "npm install -g wjx-cli@latest" } }));
     assert.match(result.content[0].text, /请升级 wjx-cli 至 0\.5\.0 或更高版本：npm install -g wjx-cli@latest/);
+  });
+
+  test("a tool can recover from an unreadable or damaged token file without restarting MCP", async () => {
+    await withTempDir(async (dir) => {
+      const file = join(dir, "token.json");
+      const env = { WJX_AGENT_TOKEN_PATH: dir };
+      const { fetchImpl, calls } = mockFetch(() => ({ body: envelope() }));
+      const { client, close } = await connect(fetchImpl, env);
+      const read = () => client.callTool({ name: "survey_get", arguments: { survey_id: "1" } });
+      try {
+        const unreadable = await read();
+        assert.equal(unreadable.structuredContent.code, "AUTH_REQUIRED");
+        assert.match(unreadable.structuredContent.message, /无法读取个人访问令牌文件/);
+        env.WJX_AGENT_TOKEN_PATH = file;
+        await writeFile(file, "{}");
+        const invalid = await read();
+        assert.equal(invalid.structuredContent.code, "AUTH_REQUIRED");
+        assert.match(invalid.structuredContent.message, /令牌文件格式无效/);
+        assert.equal(calls.length, 0);
+        await writeFile(file, JSON.stringify({ token: PAT }));
+        assert.equal((await read()).structuredContent.ok, true);
+        assert.equal(calls.length, 1);
+      } finally {
+        await close();
+      }
+    });
   });
 
   test("tool content carries the envelope JSON for hosts that only forward content (same as the remote endpoint)", () => {
@@ -1309,6 +1441,125 @@ describe("wjx agent CLI", () => {
   function parseStdout(result) {
     return JSON.parse(result.stdout);
   }
+
+  test("response import previews locally without uploading, then validates or imports using only the registered URL", async () => {
+    let host;
+    let failedCompletion = false;
+    const url = "https://files.example/import/answers.csv", uploadId = "b".repeat(32);
+    const response = ({ request }) => {
+      if (request.path === "/agent/v1/assets") return envelope({ data: { upload: { upload_id: uploadId,
+        host: host + "/oss", fields: { key: "incoming/answers.csv", "Content-Type": "text/csv" } } } });
+      if (request.path.endsWith("/complete")) return failedCompletion ? failure("ASSET_INVALID") : envelope({ data: { asset: { url } } });
+      return envelope({ data: { imported_rows: 1 } });
+    };
+    await withAgentFixture(response, async ({ fixture, runAgent }) => {
+      host = fixture.baseUrl;
+      const file = join(fixture.tempDir, "answers.csv"), csv = "name,value\nsample,2\n";
+      await writeFile(file, csv);
+      const argv = ["agent", "response", "import", file, "--survey-id", "42"];
+      const preview = await runAgent(["--dry-run", ...argv]);
+      assert.equal(preview.exitCode, 0, preview.stdout + preview.stderr);
+      assert.doesNotMatch(preview.stdout, /sample,2/);
+      const refused = await runAgent(["--non-interactive", ...argv]);
+      assert.equal(parseStdout(refused).code, "CONFIRMATION_REQUIRED");
+      assert.equal(fixture.requests().length, 0);
+      for (const validate of [true, false]) {
+        const start = fixture.requests().length;
+        const result = await runAgent(validate ? [...argv, "--validate-only"] : ["--yes", ...argv]);
+        assert.equal(result.exitCode, 0, result.stdout + result.stderr);
+        const [apply, oss, finish, imported] = fixture.requests().slice(start);
+        assert.deepEqual([apply.path, oss.path, finish.path, imported.path],
+          ["/agent/v1/assets", "/oss", "/agent/v1/assets/uploads/" + uploadId + "/complete", "/agent/v1/responses/import"]);
+        assert.equal(JSON.parse(apply.body).scene, "survey_responses_import");
+        assert.match(oss.body, /Content-Type: text\/csv/i);
+        assert.ok(oss.body.includes(csv));
+        assert.deepEqual(JSON.parse(imported.body), { survey_id: "42", url, ...(validate ? { dry_run: true } : {}) });
+        assert.equal(imported.headers["idempotency-key"], undefined);
+      }
+      failedCompletion = true;
+      const start = fixture.requests().length;
+      const failed = await runAgent(["--yes", ...argv]);
+      assert.equal(parseStdout(failed).code, "ASSET_INVALID");
+      assert.equal(fixture.requests().slice(start).length, 3, "do not import after an unsuccessful registration");
+    });
+  });
+
+  test("logic previews send just the DSL file and its version; a rejected version is never silently replayed", async () => {
+    const logic = 'logic { if "1::2" then show "2"; };';
+    const conflict = failure("SURVEY_CHANGED", { write_state: "not_written", next_actions: [{ type: "fix_input", hint: "重新读取逻辑" }] });
+    await withAgentFixture(({ request }) => JSON.parse(request.body).dry_run ? envelope({ data: { changes: ["show"], impacts: [] } }) : conflict,
+      async ({ fixture, runAgent }) => {
+        const file = join(fixture.tempDir, "changes.dsl");
+        await writeFile(file, "\uFEFF" + logic);
+        const argv = ["agent", "survey", "logic", "set", "42", "--file", file, "--if-match", "v1"];
+        const preview = await runAgent([...argv, "--validate-only"]);
+        assert.equal(preview.exitCode, 0, preview.stdout + preview.stderr);
+        const refused = await runAgent(["--non-interactive", ...argv]);
+        assert.equal(parseStdout(refused).code, "CONFIRMATION_REQUIRED");
+        const result = await runAgent(["--yes", ...argv]);
+        assert.deepEqual(parseStdout(result), conflict);
+        assert.deepEqual(fixture.requests().map(({ body, method, path }) => [method, path, JSON.parse(body)]), [
+          ["PUT", "/agent/v1/surveys/42/logic", { logic, if_match: "v1", dry_run: true }],
+          ["PUT", "/agent/v1/surveys/42/logic", { logic, if_match: "v1" }],
+        ]);
+    });
+  });
+
+  test("new command arguments bind to the published paths, body fields and query names", async () => {
+    await withAgentFixture(envelope(), async ({ fixture, runAgent }) => {
+      const quotas = [], items = [{ response_index: 1, note: "核实" }];
+      const quotaFile = join(fixture.tempDir, "quota.json"), noteFile = join(fixture.tempDir, "notes.json");
+      await writeFile(quotaFile, JSON.stringify({ quotas }));
+      await writeFile(noteFile, JSON.stringify({ items }));
+      const lookup = "a".repeat(16), url = "https://files.example/sheet.xlsx";
+      const cases = [
+        [["survey", "logic", "get", "42"], "GET", "/agent/v1/surveys/42/logic"],
+        [["survey", "quota", "get", "42"], "GET", "/agent/v1/surveys/42/quota"],
+        [["survey", "quota", "set", "42", "--file", quotaFile, "--if-match", "v2", "--validate-only"], "PUT", "/agent/v1/surveys/42/quota", { quotas, if_match: "v2", dry_run: true }],
+        [["survey", "report", "get", "42", "--kind", "cross", "--group-by", "city", "--y-questions", "3,4", "--exclude-empty"], "GET", "/agent/v1/surveys/42/report", { kind: "cross", group_by: "city", y_questions: "3,4", exclude_empty: "true" }],
+        [["response", "notes", "42", "--indexes", "2-3", "--ids", "id"], "GET", "/agent/v1/responses/42/notes", { response_indexes: "2-3", response_ids: "id" }],
+        [["response", "annotate", "42", "--file", noteFile, "--if-match", "v3", "--validate-only"], "POST", "/agent/v1/responses/42/annotate", { items, if_match: "v3", dry_run: true }],
+        [["response", "import", "--url", url, "--title", "数据", "--type", "form", "--validate-only"], "POST", "/agent/v1/responses/import", { survey: { title: "数据", type: "form" }, url, dry_run: true }],
+        [["image", "generate", "--prompt", "鸟", "--ratio", "1:1"], "POST", "/agent/v1/images/generate", { action: "create", prompt: "鸟", ratio: "1:1" }],
+        [["image", "generate", "--task-id", lookup], "POST", "/agent/v1/images/generate", { action: "get", task_id: lookup }],
+        [["user", "ai-themes"], "GET", "/agent/v1/users/me/ai-themes"],
+        [["survey", "content", "get", "42", "--content-format", "full", "--include-page-html", "--include-js-code"], "GET", "/agent/v1/surveys/42/content", { format: "full", include_page_html: "true", include_js_code: "true" }],
+      ];
+      for (const [args, method, path, params = {}] of cases) {
+        const start = fixture.requests().length;
+        const result = await runAgent(["agent", ...args]);
+        assert.equal(result.exitCode, 0, result.stdout + result.stderr);
+        const calls = fixture.requests().slice(start);
+        assert.equal(calls.length, 1, args.join(" "));
+        const target = new URL(calls[0].path, fixture.baseUrl);
+        assert.deepEqual([calls[0].method, target.pathname], [method, path]);
+        assert.deepEqual(method === "GET" ? Object.fromEntries(target.searchParams) : JSON.parse(calls[0].body), params);
+      }
+    });
+  });
+
+  test("invalid combinations and missing inputs to new commands fail before transport", async () => {
+    await withAgentFixture(envelope(), async ({ fixture, runAgent }) => {
+      const file = join(fixture.tempDir, "input.txt");
+      await writeFile(file, "logic { };");
+      for (const args of [
+        ["survey", "logic", "set", "42", "--file", file],
+        ["survey", "quota", "set", "42", "--file", file, "--if-match", "v1"],
+        ["survey", "content", "get", "42", "--include-page-html"],
+        ["response", "notes", "42"],
+        ["response", "import", file, "--url", "https://files.example/sheet.csv", "--survey-id", "42"],
+        ["response", "import", "--url", "https://files.example/sheet.csv", "--survey-id", "42", "--title", "问卷"],
+        ["response", "import", "--url", "http://files.example/sheet.csv", "--title", "问卷"],
+        ["response", "annotate", "42", "--file", file],
+        ["image", "generate", "--task-id", "a".repeat(16), "--prompt", "鸟"],
+        ["image", "generate", "--ratio", "1:1"],
+      ]) {
+        const result = await runAgent(["agent", ...args]);
+        assert.equal(result.exitCode, 2, args.join(" ") + ": " + result.stdout + result.stderr);
+      }
+      assert.equal(fixture.requests().length, 0);
+    });
+  });
 
   test("create sends the file as the body with client headers and an auto-generated key", async () => {
     const created = envelope({ write_state: "written", data: { survey_id: "305186523" } });
@@ -1529,6 +1780,20 @@ describe("wjx agent CLI", () => {
       assert.equal(missing.exitCode, 2);
       assert.match(parseStdout(missing).message, /必须用 --file 指定设置 JSON 文件/);
       assert.equal(fixture.requests().length, 2);
+    });
+  });
+
+  test("settings requiring browser confirmation keep the settings and preflight versions together", async () => {
+    await withAgentFixture(confirmationPending(), async ({ fixture, runAgent }) => {
+      const file = join(fixture.tempDir, "push.json");
+      const body = { data_push: { url: "https://example.test/inbox" }, if_match: { data_push: "v1" } };
+      await writeFile(file, JSON.stringify(body), "utf8");
+      const result = await runAgent(["--yes", "agent", "survey", "settings", "update", "42", "--file", file]);
+      assert.equal(parseStdout(result).code, "CONFIRMATION_REQUIRED");
+      assert.ok(result.stderr.includes(CONFIRM_URL));
+      assert.match(result.stderr, /相同设置块.*if_match.*--confirm-token/);
+      assert.equal(fixture.requests().length, 1);
+      assert.deepEqual(JSON.parse(fixture.requests()[0].body), body);
     });
   });
 

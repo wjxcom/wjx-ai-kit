@@ -365,7 +365,7 @@ test("profile base URL is used by local URL builders", async () => {
     WJX_PROFILES_PATH: profilesPath,
   };
   try {
-    const sso = await fixture.run(["--profile", "alt", "sso", "subaccount-url", "--subuser", "u-1"], { env });
+    const sso = await fixture.run(["--api-key", "sso-test", "--profile", "alt", "sso", "subaccount-url", "--subuser", "u-1"], { env });
     assert.equal(sso.exitCode, 0);
     assert.equal(JSON.parse(sso.stdout).data, "https://profile.example.test/zunxiang/login.aspx?subuser=u-1");
 

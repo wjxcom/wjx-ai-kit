@@ -212,6 +212,7 @@ describe("wjx CLI", () => {
   it("survey shortlink execution uses the selected profile base URL", async () => {
     const fixture = await startFixture({
       response: { success: true, msg: null, data: "http://short.example/s/abc" },
+      env: { WJX_API_KEY: "shortlink-test" },
     });
     const profilesPath = resolve(__dirname, `__shortlink-exec-profile-${Date.now()}.json`);
     writeFileSync(profilesPath, JSON.stringify({
@@ -238,7 +239,7 @@ describe("wjx CLI", () => {
     }
   });
 
-  it("survey shortlink execution uses the selected profile endpoint without an API key", async () => {
+  it("survey shortlink needs an API key before contacting the selected profile endpoint", async () => {
     const fixture = await startFixture({
       response: { success: true, msg: null, data: "https://short.example/s/abc" },
       env: { WJX_API_KEY: "" },
@@ -257,14 +258,9 @@ describe("wjx CLI", () => {
           WJX_SHORTLINK_URL: "",
         },
       });
-      assert.equal(result.exitCode, 0, result.stderr);
-      const plan = JSON.parse(result.stdout);
-      assert.equal(plan.ok, true);
-      assert.equal(plan.data.success, true);
-      const request = fixture.requests()[0];
-      assert.equal(request.method, "GET");
-      assert.match(request.path, /^\/wjx\/openapi\/shortlink\.aspx\?url=/);
-      assert.equal(request.headers.authorization, undefined);
+      assert.equal(result.exitCode, 1, result.stdout);
+      assert.equal(JSON.parse(result.stderr).error.code, "AUTH_ERROR");
+      assert.equal(fixture.requests().length, 0);
     } finally {
       await fixture.close();
     }
@@ -299,7 +295,8 @@ describe("errors: exit code routing", () => {
     const err = parseProblem(result.stderr);
     assert.equal(err.code, "AUTH_ERROR");
     assert.equal(err.exitCode, 1);
-    assert.ok(err.message.includes("WJX_API_KEY"));
+    assert.match(err.message, /个人访问令牌/);
+    assert.match(err.message, /AgentTokens\.aspx/);
   });
 
   it("INPUT_ERROR → exit 2 + stderr JSON (missing --vid)", async () => {
@@ -1142,7 +1139,7 @@ describe("sso", () => {
   });
 
   it("sso subaccount-url with --subuser returns JSON with url", () => {
-    const out = run(["sso", "subaccount-url", "--subuser", "test123"]);
+    const out = run(["sso", "subaccount-url", "--subuser", "test123"], { WJX_API_KEY: "sso-test" });
     // noAuth command, should return URL directly
     assert.match(out, /test123/);
   });
@@ -1155,7 +1152,7 @@ describe("sso", () => {
   });
 
   it("sso partner-url with --username returns URL", () => {
-    const out = run(["sso", "partner-url", "--username", "partner1"]);
+    const out = run(["sso", "partner-url", "--username", "partner1"], { WJX_API_KEY: "sso-test" });
     assert.match(out, /partner1/);
   });
 
@@ -1562,6 +1559,25 @@ describe("survey list help", () => {
 // ═══════════════════════════════════════
 
 describe("reference", () => {
+  it("reads the Agent API request schema from the installed snapshot without credentials", async () => {
+    const fixture = await startFixture();
+    try {
+      const result = await fixture.run(["schema", "agent.survey.logic.set"]);
+      assert.equal(result.exitCode, 0, result.stderr);
+      assert.equal(result.stderr, "");
+      assert.equal(fixture.requests().length, 0);
+      const { data } = JSON.parse(result.stdout);
+      assert.equal(data.command, "agent.survey.logic.set");
+      assert.equal(data.name, "survey_logic_set");
+      assert.equal(data.method, "PUT");
+      assert.ok(data.input_schema.required.includes("if_match"));
+      assert.equal(data.input_schema.properties.logic.type, "string");
+      assert.doesNotMatch(JSON.stringify(data.input_schema), /"#\/schemas\//);
+    } finally {
+      await fixture.close();
+    }
+  });
+
   it("reference is listed in main --help", () => {
     const out = run(["--help"]);
     assert.match(out, /reference/);

@@ -24,5 +24,5 @@ test("CLI exposes only survey create", async () => {
 test("AI homepage update does not expose page type conversion", async () => {
   const { stdout } = await runHelp(["survey", "update-ai-page"]);
   assert.doesNotMatch(stdout, /--page_type/);
-  assert.match(stdout, /已发布主页需先显式暂停/);
+  assert.match(stdout, /OpenAPI 需先暂停，智能体 API 发布新版本/);
 });

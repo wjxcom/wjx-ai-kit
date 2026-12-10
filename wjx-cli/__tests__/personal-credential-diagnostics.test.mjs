@@ -1,0 +1,207 @@
+import assert from "node:assert/strict";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import test from "node:test";
+import { patChecksum } from "../dist/lib/agent/credentials.js";
+import { startFixture } from "./fixtures/http-fixture.mjs";
+
+const body = "wjx_pat_" + "A".repeat(43);
+const pat = body + patChecksum(body);
+const identity = {
+  ok: true, code: "OK",
+  data: { account: { plan: "Professional", is_sub_account: true }, token: { scopes: ["account:read", "survey:write"], expires_at: "2027-04-01" } },
+};
+
+async function session(t, response = ({ request }) => request.path === "/agent/v1/capabilities" ? identity : { result: true, data: { total_count: 2 } }) {
+  const fixture = await startFixture({ response });
+  t.after(() => fixture.close());
+  const env = { WJX_API_KEY: "", WJX_TOKEN: "", WJX_AGENT_TOKEN_PATH: join(fixture.tempDir, "pat.json"),
+    WJX_AGENT_BASE_URL: fixture.baseUrl, WJX_PROFILES_PATH: join(fixture.tempDir, "profiles.json") };
+  const run = (args, extra) => fixture.run(args, { env: { ...env, ...extra } });
+  return { fixture, env, run };
+}
+
+test("init checks both credential types, saves them separately and never prints them", async (t) => {
+  const { fixture, env, run } = await session(t);
+  const key = "openapi-private-test";
+  const args = ["--api-key", key, "init", "--token", pat, "--no-install-skill"];
+  const preview = await run(["--dry-run", ...args]);
+  assert.equal(preview.exitCode, 0, preview.stderr);
+  assert.ok(!preview.stdout.includes(key) && !preview.stdout.includes(pat));
+  assert.equal(fixture.requests().length, 0);
+  await assert.rejects(readFile(env.WJX_AGENT_TOKEN_PATH), { code: "ENOENT" });
+  const result = await run(args);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.match(result.stderr, /Professional/);
+  assert.match(result.stderr, /account:read/);
+  assert.ok(!result.stderr.includes(key) && !result.stderr.includes(pat));
+  assert.deepEqual(fixture.requests().map(r => [new URL(r.path, fixture.baseUrl).pathname, r.headers.authorization]), [
+    ["/agent/v1/capabilities", "Bearer " + pat], ["/openapi/default.aspx", "Bearer " + key],
+  ]);
+  assert.deepEqual(JSON.parse(await readFile(env.WJX_AGENT_TOKEN_PATH, "utf8")), { token: pat });
+  const config = JSON.parse(await readFile(fixture.env.WJX_CONFIG_PATH, "utf8"));
+  assert.equal(config.apiKey, key);
+  assert.equal(config.token, undefined);
+  const diagnostics = JSON.parse((await run(["whoami"])).stdout).data;
+  assert.equal(diagnostics.legacy_command_channel, "openapi");
+  assert.equal(diagnostics.agent_token.source, "file");
+  assert.ok(diagnostics.api_key.source);
+});
+
+test("a malformed or expired PAT cannot replace an already saved PAT", async (t) => {
+  const { fixture, env, run } = await session(t, { ok: false, code: "TOKEN_EXPIRED" });
+  await writeFile(env.WJX_AGENT_TOKEN_PATH, JSON.stringify({ token: "old" }));
+  const bad = await run(["init", "--token", pat.slice(0, -1), "--no-install-skill"]);
+  assert.equal(bad.exitCode, 2);
+  assert.equal(fixture.requests().length, 0);
+  const expired = await run(["init", "--token", pat, "--no-install-skill"]);
+  assert.equal(expired.exitCode, 1);
+  assert.equal(JSON.parse(expired.stderr).error.agent_code, "TOKEN_EXPIRED");
+  assert.deepEqual(JSON.parse(await readFile(env.WJX_AGENT_TOKEN_PATH, "utf8")), { token: "old" });
+});
+
+test("PAT setup and diagnostics preserve the server's CLI upgrade instructions", async (t) => {
+  const data = { min_client_version: "0.5.0", upgrade_command: "npm install -g wjx-cli@latest" };
+  const { fixture, env, run } = await session(t, { ok: false, code: "UPGRADE_REQUIRED", data });
+  for (const args of [["init", "--token", pat, "--no-install-skill"], ["whoami"]]) {
+    const result = await run(args, { WJX_TOKEN: pat });
+    assert.equal(result.exitCode, 1);
+    const { error } = JSON.parse(result.stderr);
+    assert.equal(error.code, "UPGRADE_REQUIRED");
+    assert.equal(error.min_client_version, data.min_client_version);
+    assert.equal(error.upgrade_command, data.upgrade_command);
+  }
+  const doctor = await run(["doctor"], { WJX_TOKEN: pat });
+  assert.equal(doctor.exitCode, 1);
+  const { checks } = JSON.parse(doctor.stdout).data;
+  assert.ok(checks.some((check) => check.status === "fail" && check.detail.includes(data.upgrade_command)));
+  assert.deepEqual(fixture.requests().map((r) => r.path), Array(3).fill("/agent/v1/capabilities"));
+  await assert.rejects(readFile(env.WJX_AGENT_TOKEN_PATH), { code: "ENOENT" });
+});
+
+test("non-interactive init checks the configured PAT and dry-run never checks or saves it", async (t) => {
+  const { fixture, env, run } = await session(t);
+  const args = ["--non-interactive", "init"];
+  const without = await run(args);
+  assert.equal(without.exitCode, 1);
+  assert.match(JSON.parse(without.stderr).error.message, /AgentTokens\.aspx/);
+  const preview = await run(["--dry-run", ...args], { WJX_TOKEN: pat });
+  assert.equal(preview.exitCode, 0);
+  assert.equal(fixture.requests().length, 0);
+  const configured = await run(args, { WJX_TOKEN: pat });
+  assert.equal(configured.exitCode, 0, configured.stderr);
+  assert.match(configured.stderr, /Professional/);
+  assert.ok(!configured.stderr.includes(pat));
+  assert.deepEqual(fixture.requests().map(r => r.path), ["/agent/v1/capabilities"]);
+  await assert.rejects(readFile(env.WJX_AGENT_TOKEN_PATH), { code: "ENOENT" });
+  await writeFile(env.WJX_AGENT_TOKEN_PATH, "{");
+  const invalid = await run(args);
+  assert.equal(JSON.parse(invalid.stderr).error.code, "AUTH_ERROR");
+  assert.match(invalid.stderr, /令牌文件格式无效/);
+  assert.equal(fixture.requests().length, 1);
+});
+
+test("PAT-only diagnostics show source, scopes, affected commands and selected channel", async (t) => {
+  const { fixture, run } = await session(t);
+  for (const name of ["whoami", "doctor"]) {
+    const result = await run([name], { WJX_TOKEN: pat });
+    assert.equal(result.exitCode, 0, result.stderr);
+    const data = JSON.parse(result.stdout).data;
+    assert.equal(data.legacy_command_channel, "agent_api");
+    assert.equal(data.agent_token.source, "env");
+    assert.equal(data.agent_token.format, "pat");
+    assert.deepEqual(data.agent_token.account, identity.data.account);
+    assert.equal(data.agent_token.expires_at, identity.data.token.expires_at);
+    assert.deepEqual(data.agent_token.scopes, identity.data.token.scopes);
+    assert.ok(data.agent_token.missing_scopes.find(x => x.scope === "survey:publish").commands.includes("wjx agent survey publish"));
+    assert.ok(!data.agent_token.missing_scopes.some(x => x.scope === "survey:read"));
+    assert.ok(!result.stdout.includes(pat));
+  }
+  assert.deepEqual(fixture.requests().map(x => x.path), ["/agent/v1/capabilities", "/agent/v1/capabilities"]);
+});
+
+test("diagnostics do not probe a PAT when the selected tenant's credentialRef is unresolved", async (t) => {
+  const { fixture, env, run } = await session(t);
+  await writeFile(env.WJX_PROFILES_PATH, JSON.stringify({ version: 1, profiles: { tenant: { credentialRef: "TENANT_TEST" } } }));
+  for (const name of ["whoami", "doctor"]) {
+    const result = await run(["--profile", "tenant", name], { WJX_TOKEN: pat, WJX_CREDENTIAL_TENANT_TEST: "" });
+    assert.equal(result.exitCode, 1);
+    assert.match(result.stdout + result.stderr, /WJX_CREDENTIAL_TENANT_TEST/);
+  }
+  assert.equal(fixture.requests().length, 0);
+});
+
+test("a blank WJX_API_KEY preserves the default profile key for diagnostics and legacy commands", async (t) => {
+  const { fixture, run } = await session(t);
+  const key = "saved-default-key";
+  await writeFile(fixture.env.WJX_CONFIG_PATH, JSON.stringify({ apiKey: key }));
+  const env = { WJX_API_KEY: "   ", WJX_TOKEN: pat };
+  for (const name of ["whoami", "doctor"]) {
+    const result = await run([name], env);
+    assert.equal(result.exitCode, 0, result.stderr);
+    const data = JSON.parse(result.stdout).data;
+    assert.equal(data.api_key.source, fixture.env.WJX_CONFIG_PATH);
+    assert.equal(data.legacy_command_channel, "openapi");
+  }
+  const result = await run(["survey", "list"], env);
+  assert.equal(result.exitCode, 0, result.stderr);
+  const last = fixture.requests().at(-1);
+  assert.equal(new URL(last.path, fixture.baseUrl).pathname, "/openapi/default.aspx");
+  assert.equal(last.headers.authorization, "Bearer " + key);
+});
+
+test("an unreadable PAT file does not hide the independent ApiKey check", async (t) => {
+  const { fixture, run } = await session(t);
+  const env = { WJX_API_KEY: "diagnostic-key", WJX_AGENT_TOKEN_PATH: fixture.tempDir };
+  for (const name of ["whoami", "doctor"]) {
+    const result = await run([name], env);
+    assert.equal(result.exitCode, 1);
+    const info = name === "doctor" ? JSON.parse(result.stdout).data : JSON.parse(result.stderr).error;
+    assert.equal(info.legacy_command_channel, "openapi");
+    assert.deepEqual(info.api_key, { source: "WJX_API_KEY", status: "ok" });
+    assert.equal(info.agent_token.source, "unreadable-file");
+    assert.equal(info.agent_token.status, "fail");
+    assert.ok(info.checks.some(x => x.status === "fail" && x.detail.includes("WJX_AGENT_TOKEN_PATH")));
+  }
+  assert.deepEqual(fixture.requests().map(r => new URL(r.path, fixture.baseUrl).pathname),
+    ["/openapi/default.aspx", "/openapi/default.aspx"]);
+});
+
+test("a damaged token file is not a missing credential or an OpenAPI dry-run route", async (t) => {
+  const { fixture, env, run } = await session(t);
+  const native = ["agent", "survey", "pause", "42"];
+  const legacy = ["survey", "list"];
+  for (const args of [native, legacy]) {
+    const preview = await run(["--dry-run", ...args]);
+    assert.equal(preview.exitCode, 0, preview.stderr);
+  }
+  await writeFile(env.WJX_AGENT_TOKEN_PATH, '{"token":"sensitive-truncated');
+  for (const [path, reason] of [[env.WJX_AGENT_TOKEN_PATH, /令牌文件格式无效/], [fixture.tempDir, /无法读取个人访问令牌文件/]]) {
+    const creds = { WJX_AGENT_TOKEN_PATH: path };
+    for (const flags of [[], ["--dry-run"]]) {
+      const old = await run([...flags, ...legacy], creds);
+      assert.equal(old.exitCode, 1);
+      assert.equal(old.stdout, "");
+      const error = JSON.parse(old.stderr).error;
+      assert.equal(error.code, "AUTH_ERROR");
+      assert.match(error.message, reason);
+      const agent = await run([...flags, ...native], creds);
+      assert.equal(agent.exitCode, 3);
+      const envelope = JSON.parse(agent.stdout);
+      assert.equal(envelope.code, "AUTH_REQUIRED");
+      assert.equal(envelope.write_state, "not_written");
+      assert.match(envelope.message, reason);
+      assert.ok(!(old.stderr + agent.stdout + agent.stderr).includes("sensitive-truncated"));
+    }
+    const init = await run(["--non-interactive", "init"], creds);
+    assert.equal(JSON.parse(init.stderr).error.code, "AUTH_ERROR");
+    assert.match(JSON.parse(init.stderr).error.message, reason);
+  }
+  assert.equal(fixture.requests().length, 0);
+  const key = await run(legacy, { WJX_API_KEY: "configured-key" });
+  assert.equal(key.exitCode, 0, key.stderr);
+  const token = await run(["agent", "capabilities"], { WJX_TOKEN: pat });
+  assert.equal(token.exitCode, 0, token.stdout);
+  assert.deepEqual(fixture.requests().map(r => new URL(r.path, fixture.baseUrl).pathname),
+    ["/openapi/default.aspx", "/agent/v1/capabilities"]);
+});

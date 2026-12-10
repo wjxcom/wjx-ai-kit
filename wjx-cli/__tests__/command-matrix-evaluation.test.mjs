@@ -1453,11 +1453,11 @@ else if (action !== "install") process.exitCode = 1;\n`);
   test("all output formats preserve successful data and aliases stay silent", async () => {
     const response = { result: true, data: { rows: [{ id: 1, title: "one" }, { id: 2, title: "two" }] } };
     for (const format of ["json", "pretty", "table", "ndjson", "csv"]) {
-      const fixture = await startFixture({ response, env: { WJX_API_KEY: "format-key" } });
+      const fixture = await startFixture({ response, env: { WJX_API_KEY: "format-key", WJX_SUPPRESS_DEPRECATION: "" } });
       try {
         const result = await fixture.run(["survey", "list", "--format", format]);
         assert.equal(result.exitCode, 0, `${format}: ${result.stderr}`);
-        assert.equal(result.stderr.trim(), "", `${format} emitted a runtime deprecation warning`);
+        assert.equal(result.stderr.trim(), "[提示] 可改用 wjx agent survey list（智能体 API，需要个人访问令牌，见 wjx agent --help）");
         assert.ok(result.stdout.trim(), `${format} emitted no data`);
         if (format === "json") assert.equal(JSON.parse(result.stdout).ok, true);
         if (format === "ndjson") assert.equal(JSON.parse(result.stdout.trim()).rows.length, 2);
@@ -1472,6 +1472,9 @@ else if (action !== "install") process.exitCode = 1;\n`);
 
     const aliasFixture = await startFixture({ response, env: { WJX_API_KEY: "format-key" } });
     try {
+      const quiet = await aliasFixture.run(["survey", "list"], { env: { WJX_SUPPRESS_DEPRECATION: "1" } });
+      assert.equal(quiet.exitCode, 0, quiet.stderr);
+      assert.equal(quiet.stderr, "");
       for (const alias of ["--json", "--table"]) {
         const result = await aliasFixture.run([alias, "survey", "list"]);
         assert.equal(result.exitCode, 2, alias);
@@ -1559,7 +1562,7 @@ else if (action !== "install") process.exitCode = 1;\n`);
       { id: "reference", args: ["reference", "analytics"] },
     ];
     for (const item of cases) {
-      const result = await runCli(item.args);
+      const result = await runCli(item.args, { env: item.id.startsWith("sso.") ? { WJX_API_KEY: "sso-test" } : {} });
       assert.equal(result.exitCode, 0, `${item.id}: ${result.stderr}`);
       assert.equal(result.stderr.trim(), "", `${item.id} wrote diagnostics`);
       if (item.raw) assert.match(result.stdout, item.raw, item.id);
@@ -1722,7 +1725,7 @@ else if (action !== "install") process.exitCode = 1;\n`);
         `option matrix did not execute every command-local option (covered ${covered.size}, expected ${expectedLocalOptions.size})`);
       // This is the current command-local occurrence denominator. Keep it
       // explicit so a help/parser drift cannot silently shrink the matrix.
-      assert.equal(expectedLocalOptions.size, 274,
+      assert.equal(expectedLocalOptions.size, 275,
         "update the command-local option denominator only when the public surface intentionally changes");
     } finally {
       await rm(tempDir, { recursive: true, force: true });

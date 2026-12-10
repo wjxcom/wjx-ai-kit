@@ -15,7 +15,10 @@ function runCli(args, { env = {}, input, cwd, timeout = 20_000 } = {}) {
   return new Promise((done) => {
     const child = execFile(process.execPath, [CLI, ...args], {
       cwd,
-      env: { ...process.env, WJX_CONFIG_PATH: NO_CONFIG, ...env },
+      env: {
+        ...process.env, WJX_CONFIG_PATH: NO_CONFIG, WJX_API_KEY: "", WJX_TOKEN: "",
+        WJX_AGENT_TOKEN_PATH: NO_CONFIG + ".pat", WJX_SUPPRESS_DEPRECATION: "1", ...env,
+      },
       encoding: "utf8",
       timeout,
     }, (error, stdout, stderr) => done({
@@ -576,7 +579,7 @@ describe("Skill black-box completeness: local command edges", () => {
       ["sso", "partner-url", "--username", "partner", "--mobile", "13800138000"],
     ];
     for (const args of valid) {
-      const result = await runCli(args);
+      const result = await runCli(args, { env: { WJX_API_KEY: "sso-fixture-key" } });
       const data = parseSuccess(result).data;
       assert.match(String(data), /^https?:\/\//);
       if (args.includes("子账号") || args.includes("用户 1")) assert.match(String(data), /%/);
