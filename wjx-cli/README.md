@@ -4,7 +4,7 @@
 
 ## 安装
 
-当前版本为 `0.4.6`。本文的双凭据诊断和旧命令自动切换适用于 `wjx init --help` 中有 `--token` 的版本；如果已安装的版本只有 `--api-key`，可继续使用原有的 OpenAPI 流程。安装 CLI：
+当前版本为 `0.4.7`。本文的双凭据诊断和旧命令自动切换适用于 `wjx init --help` 中有 `--token` 的版本；如果已安装的版本只有 `--api-key`，可继续使用原有的 OpenAPI 流程。安装 CLI：
 
 > 通过 AI 安装并启用 wjx-cli：先执行 `npm install -g wjx-cli@latest`，成功后再执行 `wjx skill install --force`；安装后命令名是 `wjx`，请用 `wjx --version` 验证，不要运行 `wjx-cli --version`。
 

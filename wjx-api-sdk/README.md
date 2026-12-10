@@ -4,7 +4,7 @@
 
 ## 安装
 
-当前版本为 `0.4.6`。安装 SDK：
+当前版本为 `0.4.7`。安装 SDK：
 
 ```bash
 npm install wjx-api-sdk

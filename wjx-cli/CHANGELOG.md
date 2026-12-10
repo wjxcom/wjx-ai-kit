@@ -1,15 +1,6 @@
 # 更新日志
 
-## [0.4.6] - 2026-11-11
-
-- SDK、CLI、MCP Server 版本统一为 `0.4.6`。
-- 创建和修改统一使用 Survey JSON，按需附加 dsl.logic；DSL 转换为原生 XML 逻辑，冲突时优先。
-- 新增 survey update；问卷逻辑通过 Survey JSON 的可选 dsl.logic 提交并转换为 XML 原生逻辑。
-- 随 SDK 修复 DSL 分页随机、矩阵更新读回核验和答案引用，并同步发布产物回归覆盖。
-
-> 说明：以下 0.x 条目保留为历史记录。条目中出现的旧创建能力仅用于历史追溯，不属于当前 CLI，也不得据此恢复入口。当前问卷创建唯一使用 `survey create`。
-
-## [Unreleased]
+## [0.4.7] - 2026-12-10
 
 ### 旧命令迁移对照
 
@@ -49,7 +40,17 @@
 
 ### Fixed
 
+- Windows 安装 Skill 时，对短暂占用导致的目录重命名失败进行有限重试。
 - 技能文档的 JSONL 字段表删掉 `lowlimit` / `uplimit`：服务端建卷不读取这两个字段，写了限制也不生效。多选的最少/最多选择数改为建好后在网页编辑器设置，或用 `wjx agent survey content edit` 设置 `set.limits`。
+
+## [0.4.6] - 2026-11-11
+
+- SDK、CLI、MCP Server 版本统一为 `0.4.6`。
+- 创建和修改统一使用 Survey JSON，按需附加 dsl.logic；DSL 转换为原生 XML 逻辑，冲突时优先。
+- 新增 survey update；问卷逻辑通过 Survey JSON 的可选 dsl.logic 提交并转换为 XML 原生逻辑。
+- 随 SDK 修复 DSL 分页随机、矩阵更新读回核验和答案引用，并同步发布产物回归覆盖。
+
+> 说明：以下 0.x 条目保留为历史记录。条目中出现的旧创建能力仅用于历史追溯，不属于当前 CLI，也不得据此恢复入口。当前问卷创建唯一使用 `survey create`。
 
 ## [0.4.5] - 2026-09-14
 

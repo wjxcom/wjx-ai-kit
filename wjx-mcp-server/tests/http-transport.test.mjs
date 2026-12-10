@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it, after } from "node:test";
 
 // Set dummy env vars before importing server code
@@ -72,6 +73,8 @@ describe("HTTP transport", () => {
       new URL(`${baseUrl}/mcp`),
     );
     await client.connect(clientTransport);
+    const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+    assert.deepEqual(client.getServerVersion(), { name: pkg.name, version: pkg.version });
 
     const { tools } = await client.listTools();
     assert.ok(Array.isArray(tools), "tools should be an array");
