@@ -42,11 +42,12 @@
       "risk": "read",
       "idempotency": "none",
       "supports_dry_run": false,
-      "description": "查询当前账号能创建哪些问卷类型、各题型对当前账号是否可用、发布前还缺什么，以及当前访问令牌的权限范围与到期时间。建卷前不必调用：survey_create 的说明已列出全部题型名与字段，题型对账号不可用时建卷会直接说明原因。用于：用户想了解账号能做什么、能用哪些题型；要用高级题型时，用 qtypes 参数一次查齐这些题型的字段、约束和示例（一次最多 20 个）。没有 survey:publish 权限时不要调用 survey_publish，改为提示用户。web_only_survey_types 是接口不能创建、只能在网页创建的问卷类型（如 360 度评估），不要用其他类型代替。",
+      "description": "查询当前账号能创建哪些问卷类型、各题型对当前账号是否可用、发布前还缺什么，以及当前访问令牌的权限范围与到期时间。建卷前不必调用：survey_create 的说明已列出全部题型名与字段，题型对账号不可用时建卷会直接说明原因。例外是按调研需求表（带题号、选项编码、显示条件、终止、随机、配额说明，常见于市场调研）建卷或核对已建问卷：带 guide=research_spec 调用一次，research_spec_guide 给出需求表写法与问卷星设置的对应关系、接口做不到要到网页补的项和建卷流程。用于：用户想了解账号能做什么、能用哪些题型；要用高级题型时，用 qtypes 参数一次查齐这些题型的字段、约束和示例（一次最多 20 个）。没有 survey:publish 权限时不要调用 survey_publish，改为提示用户。web_only_survey_types 是接口不能创建、只能在网页创建的问卷类型（如 360 度评估），不要用其他类型代替。",
       "params": {
         "path": [],
         "query": [
-          "qtypes"
+          "qtypes",
+          "guide"
         ]
       },
       "input_schema": {
@@ -2642,6 +2643,13 @@
         "qtypes": {
           "type": "string",
           "description": "逗号分隔的题型名（最多 20 个）；带上时返回这些题型的字段、约束和示例"
+        },
+        "guide": {
+          "type": "string",
+          "enum": [
+            "research_spec"
+          ],
+          "description": "research_spec：另返回 research_spec_guide（按调研需求表建卷时，需求表写法与问卷星设置的对应关系和建卷流程）"
         }
       }
     },
@@ -5203,6 +5211,38 @@
         },
         "publish_precheck": {
           "$ref": "#/schemas/PublishPrecheck"
+        },
+        "research_spec_guide": {
+          "type": "object",
+          "description": "带 guide=research_spec 时才有：purpose 适用场景，workflow 建卷步骤，mapping 每项为一种需求表写法（spec）、问卷星的做法（how）与限制或做不到时的处理（limits）",
+          "properties": {
+            "purpose": {
+              "type": "string"
+            },
+            "workflow": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "mapping": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "spec": {
+                    "type": "string"
+                  },
+                  "how": {
+                    "type": "string"
+                  },
+                  "limits": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },

@@ -8,6 +8,8 @@ import { runAgentLogin, runAgentLogout, runAgentMcp, runAgentOperationCommand, w
 const AGENT_HELP = `
 创建问卷：wjx agent survey create --help 里有问卷 JSON 写法与题型速查（全部题型名与字段），
   按它写好文件直接创建即可，不需要先查 capabilities 或 --validate-only。
+  例外：按调研需求表（带题号、选项编码、显示条件、终止、随机、配额说明）建卷或核对已建问卷时，
+  先用 wjx agent capabilities --guide research_spec 读一次需求表写法与问卷星设置的对应关系和建卷流程。
 
 输出（仅 wjx agent 命令组）：
   结果信封以 JSON 写到 stdout，失败时同样写到 stdout（其他 wjx 命令把失败写到 stderr）。
@@ -193,6 +195,7 @@ export function registerAgentCommands(program) {
         .command("capabilities")
         .description("查询账号可用的问卷类型、题型、发布前缺少的条件和令牌权限范围（建卷前不必调用，题型名与字段见 survey create --help）")
         .option("--qtypes <list>", "逗号分隔的题型名（最多 20 个），返回这些题型的字段、约束和示例")
+        .option("--guide <name>", "research_spec：另返回按调研需求表建卷的指南 research_spec_guide（需求表写法与问卷星设置的对应关系、接口做不到要到网页补的项、建卷流程）")
         .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
         .action(async (_opts, cmd) => {
         await runAgentOperationCommand(program, cmd, capabilities);

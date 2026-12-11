@@ -1,5 +1,11 @@
 # 更新日志
 
+## [Unreleased]
+
+### Added
+
+- `wjx agent capabilities` 新增 `--guide research_spec`，对应智能体 API `capabilities_get` 的 `guide` 参数：另返回 `research_spec_guide`，给出按调研需求表建卷时需求表写法与问卷星设置的对应关系、接口做不到要到网页补的项和建卷流程；本地 MCP 的 `capabilities_get` 工具同样多出 `guide` 参数。
+
 ## [0.4.7] - 2026-12-10
 
 ### 旧命令迁移对照

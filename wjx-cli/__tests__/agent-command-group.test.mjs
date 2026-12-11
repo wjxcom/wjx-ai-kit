@@ -1649,7 +1649,8 @@ describe("wjx agent CLI", () => {
       assert.equal((await runAgent(["agent", "survey", "get", "305186523", "--detailed"])).exitCode, 0);
       assert.equal((await runAgent(["agent", "capabilities", "--qtypes", "单选,矩阵量表"])).exitCode, 0);
       assert.equal((await runAgent(["agent", "capabilities"])).exitCode, 0);
-      const [get, capabilities, plain] = fixture.requests();
+      assert.equal((await runAgent(["agent", "capabilities", "--guide", "research_spec"])).exitCode, 0);
+      const [get, capabilities, plain, guide] = fixture.requests();
       assert.equal(get.method, "GET");
       assert.equal(get.path, "/agent/v1/surveys/305186523?response_format=detailed");
       assert.equal(get.body, "");
@@ -1657,6 +1658,7 @@ describe("wjx agent CLI", () => {
       assert.equal(get.headers["idempotency-key"], undefined);
       assert.equal(new URL(capabilities.path, fixture.baseUrl).searchParams.get("qtypes"), "单选,矩阵量表");
       assert.equal(plain.path, "/agent/v1/capabilities");
+      assert.equal(guide.path, "/agent/v1/capabilities?guide=research_spec");
     });
   });
 

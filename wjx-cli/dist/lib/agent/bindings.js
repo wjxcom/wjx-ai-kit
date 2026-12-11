@@ -176,10 +176,13 @@ export const AGENT_COMMAND_BINDINGS = Object.freeze([
     {
         command: "agent.capabilities",
         operation: "capabilities_get",
-        params: { path: [], query: ["qtypes"], body: [] },
-        sources: { qtypes: "--qtypes" },
+        params: { path: [], query: ["qtypes", "guide"], body: [] },
+        sources: { qtypes: "--qtypes", guide: "--guide" },
         idempotencyKey: false,
-        buildArgs: (values) => compact({ qtypes: optionalString(values.qtypes, "--qtypes") }),
+        buildArgs: (values) => compact({
+            qtypes: optionalString(values.qtypes, "--qtypes"),
+            guide: optionalString(values.guide, "--guide"),
+        }),
     },
     {
         command: "agent.survey.create",

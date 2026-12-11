@@ -76,6 +76,7 @@ JSON 是默认输出；`--format table` 只用于人工查看；`--stdin` 接收
 ```bash
 wjx agent login --token "你的个人访问令牌"
 wjx agent capabilities --qtypes 单选,矩阵量表
+wjx agent capabilities --guide research_spec   # 按调研需求表建卷：需求表写法与问卷星设置的对应关系、建卷流程
 wjx agent survey create --file survey.json --validate-only
 wjx agent survey create --file survey.json
 wjx agent survey copy 305186523 --title "门店服务满意度调查（11 月）"
