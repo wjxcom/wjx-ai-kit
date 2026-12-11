@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ErrorCode, ListToolsRequestSchema, McpError, } from "@modelcontextprotocol/sdk/types.js";
 import { isAbsolute } from "node:path";
-import { CLI_CLIENT_VERSION } from "../client-info.js";
+import { CLI_CLIENT_NAME, CLI_CLIENT_VERSION } from "../client-info.js";
 import { uploadAssetFile } from "./asset-upload.js";
 import { AgentInputError, executeAgentOperation, getAgentBaseUrl, getAgentTimeoutMs } from "./client.js";
 import { AGENT_TOKEN_ENV, resolveAgentToken } from "./credentials.js";
@@ -151,7 +151,7 @@ export function createAgentMcpServer(options) {
     const tools = buildAgentMcpTools(options.manifest);
     // Tools are generated from JSON Schema at runtime, so the handlers are set on
     // the underlying protocol server instead of McpServer.registerTool (zod-only).
-    const server = new McpServer({ name: "wjx-agent", version: CLI_CLIENT_VERSION }, { capabilities: { tools: {} } });
+    const server = new McpServer({ name: CLI_CLIENT_NAME, version: CLI_CLIENT_VERSION }, { capabilities: { tools: {} } });
     server.server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }));
     server.server.setRequestHandler(CallToolRequestSchema, async (request) => {
         const operation = findAgentOperation(options.manifest, request.params.name);
