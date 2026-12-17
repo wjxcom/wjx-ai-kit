@@ -1150,7 +1150,7 @@ export function registerSurveyTools(server: McpServer): void {
               "显式传值始终优先于兜底推断。",
           ),
         publish: z.boolean().optional().describe(
-          "是否立即发布；未指定时普通题型默认发布，包含纯框架题型（含循环评价、考试代码，需二次编辑完善）时默认保持草稿",
+          "是否立即发布；未指定时普通题型默认发布，包含纯框架题型（含考试代码，需二次编辑完善）时默认保持草稿",
         ),
         creater: z.string().optional().describe("创建者子账号用户名"),
       },

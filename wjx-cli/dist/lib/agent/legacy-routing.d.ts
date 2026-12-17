@@ -1,0 +1,24 @@
+import { type OutputOpts } from "../output.js";
+import type { RuntimeStreams } from "../runtime/streams.js";
+type Fields = Record<string, unknown>;
+/** The same eligibility predicate selects the PAT channel and the OpenAPI migration hint. */
+export declare function legacyReplacement(command: string, input: Fields): string | undefined;
+interface Execution {
+    command: string;
+    input: Fields;
+    token?: string;
+    options: OutputOpts & {
+        dryRun?: boolean;
+        nonInteractive?: boolean;
+        yes?: boolean;
+    };
+    streams: RuntimeStreams;
+    canSwitch: () => Promise<boolean>;
+    confirm: (request?: {
+        outward?: boolean;
+        afterPreview?: boolean;
+        requireFresh?: boolean;
+    }) => Promise<unknown>;
+}
+export declare function executeLegacyAgent({ command, input, options, token, streams, confirm, canSwitch }: Execution): Promise<void | "openapi">;
+export {};

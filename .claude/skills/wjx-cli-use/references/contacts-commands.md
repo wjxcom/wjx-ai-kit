@@ -201,11 +201,14 @@ wjx tag delete --type 2 --tags '["学历"]'
 
 ## Account 模块（子账号管理）
 
+下列命令由主账号通过 OpenAPI 管理子账号。`--subuser` 指定被管理的子账号。若当前操作者是子账号，只能使用自己的 AgentToken，不能生成或借用主账号的 ApiKey，请主账号本人执行这些操作。
+
 ### wjx account list
 
 ```bash
 wjx account list
 wjx account list --role 2 --name_like "张"
+wjx account list --role 4 --status false
 ```
 
 | Flag | 说明 |
@@ -213,6 +216,7 @@ wjx account list --role 2 --name_like "张"
 | `--subuser <s>` | 精确匹配用户名 |
 | `--name_like <s>` | 名称模糊搜索（最多 10 字符） |
 | `--role <n>` | 按角色筛选 |
+| `--status <bool>` | `true` 查正常账号，`false` 查已删除账号。仅按角色或分组查询时默认 `true`。系统账号名中的 `$` 可能被接口拒绝，请在返回列表中核对完整用户名。状态为 `false` 表示已删除 |
 | `--group <n>` | 按分组筛选 |
 | `--page_index <n>` | 页码 |
 | `--page_size <n>` | 每页数量 |

@@ -17,6 +17,10 @@ wjx-cli 可通过智能体 API 操作问卷和 AI 主页，也支持用企业 Ap
 
 > 通过 AI 安装并启用 wjx-cli：先执行 `npm install -g wjx-cli@latest`，成功后再执行 `wjx skill install --force`；安装后命令名是 `wjx`，请用 `wjx --version` 验证，不要运行 `wjx-cli --version`。
 
+首次使用时检查 `wjx doctor` 的个人访问令牌状态。仅有 ApiKey 时也要引导用户创建 AgentToken。优先提供 CLI 返回的当前站点令牌页，让用户在本机终端执行 `wjx agent login` 并粘贴令牌，输入不会显示。不要索取或接收聊天中的令牌。用户配置后运行 `wjx agent capabilities` 查询账号能力，再继续原任务。查询能力和 AI 点数余额（`wjx agent points get`）只需默认的 `account:read`，查询点数用量和交易明细需 `points:read`。不要用 `doctor` 或 `whoami` 的连接结果代替账号能力。
+
+面向用户说明操作结果、影响和需要确认的事项。常规执行时省略命令参数、重试过程和内部判断，例如无需播报“正在带 --yes 暂停”。涉及确认时仍须先说明操作对象和影响，获得授权后再执行。
+
 ## AI 安装与配置任务模板
 
 需要 AI 协助安装时，可使用下面的模板。凭据由用户在自己的终端或宿主密钥设置中配置。
@@ -30,13 +34,13 @@ wjx-cli 可通过智能体 API 操作问卷和 AI 主页，也支持用企业 Ap
 
 2. Node.js >= 20 且 npm 可用后，先检查 `wjx --version`。若 wjx 已存在且版本 >= 0.4.1，跳过重复安装；若 wjx 缺失、版本过低或执行失败，才执行 `npm install -g wjx-cli@latest`。npm 包名是 `wjx-cli`，安装后的命令名是 `wjx`；npm 退出码为 0 不等于安装完成，必须刷新 PATH（如有需要）并再次运行 `wjx --version`。每个命令都要读取自身的真实退出码，不要用 `head`/`tail` 管道的退出码代替。禁止运行 `wjx-cli --version`。确认 CLI 可执行后，再执行 `wjx skill install --force`，并确认技能文件已落盘。
 
-3. 检查 wjx init --help 是否列出 --token。支持时，问卷与 AI 主页默认使用个人访问令牌（PAT）。让我到 https://www.wjx.cn/NewWjx/manage/AgentTokens.aspx 创建令牌，按用途选择权限，在本机 wjx init 向导输入。自动化环境可在宿主密钥设置中配置 WJX_TOKEN。若只有独立的 agent 命令组支持 PAT，用 wjx agent login --token 在用户终端配置。如果没有 agent 命令组，使用下文的 OpenAPI 命令。
+3. 主账号和子账号都先配置自己的 AgentToken（PAT）。让我到 https://www.wjx.cn/NewWjx/manage/AgentTokens.aspx 按用途授权，私有化部署用户请使用自己的站点域名。在本机终端运行 wjx agent login 或在宿主密钥设置中配置 WJX_TOKEN。若本机没有 agent 命令组，请先升级。配置后用 wjx agent capabilities 查询账号能力。
 
-4. 企业集成和需要 OpenAPI 的命令使用 ApiKey。我可以在自己的终端用 wjx init --api-key <key> 配置，或在宿主密钥设置中配置 WJX_API_KEY。私有化部署用户在自己的站点获取 ApiKey，并使用该站点的 --base-url。不要在回复、日志或文件中回显完整 API Key 或 PAT，也不要要求我将凭据粘贴到聊天中。
+4. 所有账号都优先使用自己的 AgentToken。只有确认当前操作者是主账号，且智能体 API 不支持该操作或明确返回权限不足时，支持切换的命令才会自动使用该主账号已配置的 ApiKey。子账号只能使用自己的 AgentToken，不能生成、借用或切换到 ApiKey。OpenAPI 专属操作请由主账号本人执行。请勿要求我把凭据发到聊天里，也不要在回复、日志或文件中回显完整 API Key 或令牌。
 
 5. 运行 `wjx doctor` 检查目标通道。支持双凭据的 CLI 会报告已配置凭据的来源和检查结果。只有独立 agent 命令组支持 PAT 的版本，用 wjx agent capabilities 验证令牌。若连接失败，说明原因与下一步。
 
-6. 人工验收用目标通道读取问卷列表。智能体 API 用 wjx agent survey list，OpenAPI 用 `wjx survey list --format table`。需要判断总数、分页或填写链接时读取 JSON。
+6. 用 wjx agent survey list 验证问卷列表。旧命令 `wjx survey list --format table` 也可供人工验收，实际通道以调用结果为准。需要判断总数、分页或填写链接时读取 JSON。
 ```
 
 OpenAPI 的默认域名是 `www.wjx.cn`。私有化部署使用同域名的 ApiKey 获取入口和 `--base-url`。智能体 API 的地址由 `WJX_AGENT_BASE_URL` 指定。
@@ -45,7 +49,11 @@ OpenAPI 的默认域名是 `www.wjx.cn`。私有化部署使用同域名的 ApiK
 
 ## 智能体 API 与旧命令
 
-本机支持目标 `wjx agent` 子命令时，根据[快速路由](#快速路由)选择操作。用 `wjx agent capabilities` 查询当前账号可用的能力和权限，题型或字段不明确时查看对应命令的 `--help`。已有脚本使用旧命令时，支持双凭据的 CLI 会优先用 ApiKey 走 OpenAPI，只有没有 ApiKey 且该用法支持迁移时才走智能体 API。使用 `--profile` 时若指定的凭据缺失，应按提示配置该账号。
+所有账号都优先使用自己的 AgentToken。只有确认当前操作者是主账号，且智能体 API 不支持该操作或明确返回权限不足时，支持切换的命令才会自动使用该主账号已配置的 ApiKey。子账号只能使用自己的 AgentToken，不能生成、借用或切换到 ApiKey。OpenAPI 专属操作请由主账号本人执行。
+
+用 `wjx agent capabilities` 查看当前账号与令牌的可用能力。AgentToken 和 ApiKey 的权限相互独立，调整一方的授权不会改变另一方的权限，也不能从一方的授权推断另一方能否执行操作。身份不明时先核实操作者身份，不要根据本地存在 ApiKey 或已选 `--profile` 判断账号类型。写入超时、断线或结果不确定时，先查询实际状态，不要换凭据重复提交。根据[快速路由](#快速路由)选择操作，题型或字段不明确时查看对应命令的 `--help`。
+
+需要自动选择凭据时，优先使用对应的 `wjx survey` 或 `wjx response count` 命令。查看 JSON 的 `channel`，`agent_api` 表示使用 AgentToken，`openapi` 表示已切换到 ApiKey。显式 `wjx agent` 命令使用智能体 API，`wjx api` 指定 OpenAPI。
 
 - 用 `wjx agent survey create --file survey.json` 提交一个 JSON 对象，传入 `survey` 和 `questions`。创建或复制问卷、创建 AI 主页都得到草稿。用户明确要求发布时再执行相应的 `publish`。返回链接取自服务端的 `links` 或 `previews`。
 - 修改逻辑先用 `wjx agent survey logic get <survey_id>` 取当前 DSL 与版本，再用 `logic set --file ... --if-match ... --validate-only` 预演。未涉及的逻辑保留，同一显示目标的关联条件会整组替换，需要保留的条件应一次提交。展示影响，等用户确认后用同一份 DSL 和版本提交。版本冲突时重读并确认。
@@ -94,7 +102,7 @@ AI 主页是独立的纯展示内容，与表单/问卷创建互斥：
 
 ### 规则 3.2：OpenAPI 的纯框架题型默认保持草稿
 
-普通题型未指定发布选项时默认发布；但 `折叠栏目`、`轮播图`、`AI追问`、`AI处理`、`AI访谈`、`图片OCR`、`分页计时器`、`循环评价`、`考试代码` 仅凭 JSONL 骨架无法完善。问卷包含任一上述题型时，创建接口默认保持草稿。`VlookUp问卷关联`、`矩阵数值题`、`多项文件题`、`多项简答题` 和 `当前语音` 属于读取/Web 编辑器边界，当前 JSONL 创建接口直接拒绝，不能按草稿路径重试。先获取详情和编辑入口，指导用户补充素材/配置；只有用户明确要求发布时才显式传 `--publish` 或执行发布状态操作。
+普通题型未指定发布选项时默认发布；但 `折叠栏目`、`轮播图`、`AI追问`、`AI处理`、`AI访谈`、`图片OCR`、`分页计时器`、`考试代码` 仅凭 JSONL 骨架无法完善。问卷包含任一上述题型时，创建接口默认保持草稿。`VlookUp问卷关联`、`矩阵数值题`、`多项文件题`、`多项简答题` 和 `当前语音` 属于读取/Web 编辑器边界，当前 JSONL 创建接口直接拒绝，不能按草稿路径重试。`循环评价` 需要在 Web 编辑器添加子题目。`答卷摄像` 已改在问卷发送页 → 作答模式 → 音视频设置中配置。两者均不能用 JSONL 创建。先获取详情和编辑入口，指导用户补充素材/配置；只有用户明确要求发布时才显式传 `--publish` 或执行发布状态操作。
 
 ### 规则 3.1：用户体系只允许兼容维护
 
@@ -117,8 +125,10 @@ CLI 是你（AI）在后台执行的工具，**不要**在回复中展示命令�
 
 ### 规则 5：按操作所用的凭据处理授权问题
 
-- 智能体 API 返回 `AUTH_REQUIRED`、`TOKEN_EXPIRED` 或 `INSUFFICIENT_SCOPE` 时，根据提示配置有效的 PAT 或补充所需权限。在支持双凭据的版本，`wjx whoami` 可查令牌来源、权限和到期时间。
-- OpenAPI 返回 `API Key is required`、`Invalid API Key` 或 `appkey error` 时，引导用户用实际部署域名获取或更新 ApiKey。不要只复述错误信息。凭据经用户在本机配置后再继续原任务。企业通讯录等旧操作仍需企业 ApiKey。
+不要只复述错误信息。说明当前使用的凭据、操作是否已执行，以及用户可以采取的下一步。
+
+- `AUTH_REQUIRED` 或 `TOKEN_EXPIRED` 时引导当前用户在本机配置有效 AgentToken。`INSUFFICIENT_SCOPE` 表示令牌缺权限，先查看命令是否已自动切换。仍缺权限时，按该账号的业务需要补充授权。
+- OpenAPI 返回 `API Key is required`、`Invalid API Key` 或 `appkey error` 时，仅引导已确认的主账号在自己的站点获取或更新 ApiKey。子账号遇到 OpenAPI 专属任务，请主账号本人处理。
 
 ### 规则 6：OpenAPI 发布与提交答卷
 
@@ -197,7 +207,7 @@ CLI 是你（AI）在后台执行的工具，**不要**在回复中展示命令�
 | 创建、读取或更新 AI 主页、海报、PPT | `wjx agent homepage create/get/update/publish`。只创建主页时无需创建表单。已发布主页按 `homepage publish --help` 发布新版本。 |
 | 上传素材、查看统计或分析数据 | `wjx agent asset upload`、`survey report get`、`survey analysis prepare/get` |
 | 导入答卷、读取或修改备注 | `wjx agent response import/notes/annotate`。导入结果未知时先核对答卷数。 |
-| 查询、按条件下载或提交单份答卷，管理通讯录、子账号或 SSO | 使用下表或命令总览中的旧命令，并配置 ApiKey。 |
+| 查询、按条件下载或提交单份答卷，管理通讯录、子账号或 SSO | 见下表或命令总览。OpenAPI 专属操作由主账号处理，SSO 链接可本地生成。 |
 
 表中斜线分隔同级的不同操作。下表是**旧版本或 OpenAPI** 的用法。本地分析命令可直接使用。
 
@@ -245,11 +255,11 @@ npm run build --workspace=wjx-cli
 npm link ./wjx-cli
 ```
 
-### 步骤 2：按任务配置个人令牌或企业 ApiKey
+### 步骤 2：配置当前账号的个人令牌
 
 使用智能体 API 时，通过上文的令牌页创建 PAT，并在本机终端按 `wjx init` 的提示输入。非交互环境可设置 `WJX_TOKEN`。CLI 先取环境变量，再读取 `wjx init --token` 或 `wjx agent login --token` 保存的文件。可用 `WJX_AGENT_TOKEN_PATH` 切换令牌文件。
 
-以下获取步骤适用于企业 ApiKey。
+仅当当前操作者已确认为主账号且任务需要 OpenAPI 时，才按下列步骤配置该主账号的企业 ApiKey。子账号跳过这部分。
 
 **确定域名**：默认 `www.wjx.cn`。如果用户使用自定义域名（如 `xxx.sojump.cn`），替换下方链接中的域名。
 
@@ -304,7 +314,7 @@ wjx doctor
 | `department` | list, add, modify, delete | 部门管理 |
 | `admin` | add, delete, restore | 管理员管理 |
 | `tag` | list, add, modify, delete | 标签管理 |
-| `account` | list, add, modify, delete, restore | 子账号管理 |
+| `account` | list, add, modify, delete, restore | 主账号管理子账号，`--subuser` 指定被管理的账号 |
 | `user-system` | add-participants, modify-participants, delete-participants, bind, query-binding, query-surveys | 已过时的用户体系兼容维护 |
 | `sso` | subaccount-url, user-system-url（兼容/已过时）, partner-url | SSO 链接生成 |
 | `analytics` | decode, nps, csat, anomalies, compare, decode-push | 本地分析（无需 API Key） |
@@ -351,8 +361,8 @@ OpenAPI 可建类型有 `--type 1` 调查（默认）、`2` 测评、`3` 投票�
 | 错误信息 | 原因 | 解决方案 |
 |---------|------|---------|
 | `AUTH_REQUIRED` / `TOKEN_EXPIRED` / `INSUFFICIENT_SCOPE` | 智能体 API 令牌缺失、过期或权限不足 | 引导用户到令牌页按用途授权，并在本机配置有效 PAT。 |
-| `API Key is required` | OpenAPI 缺少 ApiKey | 引导用户在本机执行 `wjx init --api-key <key>` 或在宿主中配置 `WJX_API_KEY`。 |
-| `Invalid API Key` / "appkey error" | Key 错误或过期 | 明确提醒用户重新获取 API Key（见步骤 2），配置成功后继续原任务 |
+| `API Key is required` | OpenAPI 缺少 ApiKey | 仅由主账号在本机执行 `wjx init --api-key <key>` 或在宿主中配置 `WJX_API_KEY`。 |
+| `Invalid API Key` / "appkey error" | Key 错误或过期 | 由主账号本人更新 ApiKey（见步骤 2），确认之前的写入未执行后再继续。 |
 | `vid is required` | 未指定问卷 ID | 先 `wjx survey list` 获取 vid |
 | `Corp ID is required` | 通讯录操作需企业 ID | `wjx init` 配置 `WJX_CORP_ID` |
 | `Network Error` / 超时 | 网络不通或 base_url 错误 | `wjx doctor` 检查，`--dry-run` 预览 |

@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { queryResponses, queryResponsesRealtime, downloadResponses, getReport, submitResponse, getWinners, modifyResponse, get360Report, clearResponses, getSurvey, normalizeSubmitdata, buildSubmitTemplate, Action, } from "wjx-api-sdk";
+import { queryResponses, queryResponsesRealtime, downloadResponses, getReport, submitResponse, getWinners, modifyResponse, parseScorePatch, get360Report, clearResponses, getSurvey, normalizeSubmitdata, buildSubmitTemplate, Action, } from "wjx-api-sdk";
 import { CliError, ensureApiSuccess } from "../lib/errors.js";
 import { strictInt, requireField, requirePositiveInt, requireEnum, requireIntRange, ensureJsonArray, getMerged, createCapturingFetch, printDryRunPreview } from "../lib/command-helpers.js";
 import { applyProfileCredentials, getCredentials } from "../lib/auth.js";
@@ -7,6 +7,7 @@ import { resolveProfile } from "../lib/profiles.js";
 import { handleError } from "../lib/errors.js";
 import { formatOutput } from "../lib/output.js";
 import { executeRuntimeAction, executeRuntimeCommand } from "../lib/runtime/executor.js";
+import { addReplacementHelp } from "../lib/command-metadata.js";
 import { buildRequestPlan } from "../lib/runtime/request-plan.js";
 import { surveyIdentityMatches } from "../lib/runtime/identity.js";
 function responseRecord(value) {
@@ -83,7 +84,7 @@ function responseJid(row) {
 }
 const ANSWER_VALUE_KEYS = [
     "answer_score", "answerScore", "answer_value", "answerValue", "item_value", "itemValue",
-    "score", "score_value", "scoreValue", "value", "answer", "answer_text", "answerText", "content",
+    "score", "score_value", "scoreValue",
 ];
 function answerValue(value) {
     if (value === null || typeof value !== "object" || Array.isArray(value))
@@ -167,37 +168,6 @@ function comparableAnswer(value) {
     catch {
         return String(value);
     }
-}
-/** Accept the documented JSON patch and the legacy q$answer wire shorthand. */
-function parseModifyAnswers(value) {
-    if (typeof value !== "string" || value.trim() === "") {
-        throw new CliError("INPUT_ERROR", "--answers 必须是非空 JSON 对象（格式：{\"10000\":\"85\"}）");
-    }
-    try {
-        const parsed = JSON.parse(value);
-        const record = responseRecord(parsed);
-        if (record && Object.keys(record).length > 0)
-            return record;
-    }
-    catch {
-        // Keep accepting the pre-0.4 q$answer shorthand for compatibility.
-    }
-    const legacy = {};
-    for (const segment of value.split("}")) {
-        if (!segment)
-            continue;
-        const separator = segment.indexOf("$");
-        if (separator <= 0) {
-            throw new CliError("INPUT_ERROR", "--answers 必须是合法 JSON 对象（或 q$answer 格式）");
-        }
-        const key = segment.slice(0, separator).trim();
-        if (!key)
-            throw new CliError("INPUT_ERROR", "--answers 中存在空题号");
-        legacy[key] = segment.slice(separator + 1);
-    }
-    if (Object.keys(legacy).length > 0)
-        return legacy;
-    throw new CliError("INPUT_ERROR", "--answers 必须是非空 JSON 对象（格式：{\"10000\":\"85\"}）");
 }
 function findResponseByJid(data, jid) {
     const expected = String(jid);
@@ -456,10 +426,10 @@ export function registerResponseCommands(program) {
     // --- modify ---
     response
         .command("modify")
-        .description("修改答卷")
+        .description("修改考试答卷中人工判分题的分数")
         .option("--vid <n>", "问卷ID", strictInt)
         .option("--jid <n>", "答卷ID", strictInt)
-        .option("--answers <s>", "答案数据")
+        .option("--answers <s>", '分数 JSON，如 {"10000":"8"}，键为题序 × 10000，矩阵题再加行号。兼容旧版 1$8')
         .action(async (_opts, cmd) => {
         await executeRuntimeAction(program, cmd, modifyResponse, (m) => {
             requirePositiveInt(m, "vid");
@@ -467,8 +437,13 @@ export function registerResponseCommands(program) {
             requireField(m, "answers");
             // Parse before the confirmation/transport boundary so malformed score
             // patches cannot trigger an unsafe write.
-            parseModifyAnswers(m.answers);
-            return { vid: m.vid, jid: m.jid, type: 1, answers: m.answers };
+            try {
+                const scores = parseScorePatch(m.answers);
+                return { vid: m.vid, jid: m.jid, type: 1, answers: JSON.stringify(scores) };
+            }
+            catch (error) {
+                throw new CliError("INPUT_ERROR", "--answers " + error.message);
+            }
         }, {
             // A score update is unsafe and must establish that the target exists
             // before sending the write. The same target is read again afterwards
@@ -489,10 +464,11 @@ export function registerResponseCommands(program) {
             },
             requiredVerification: ["structure", "status"],
             postVerify: async (_result, input, credentials) => {
-                const requested = parseModifyAnswers(input.answers);
+                const requested = parseScorePatch(input.answers);
                 let readBack;
                 try {
                     readBack = await queryResponses({
+                        nocache: 1,
                         vid: input.vid,
                         jid: String(input.jid),
                         page_index: 1,
@@ -684,7 +660,7 @@ export function registerResponseCommands(program) {
                 printDryRunPreview(getCapturedRequest(), globalOpts);
                 return;
             }
-            const creds = getCredentials(globalOpts);
+            const creds = await getCredentials(globalOpts);
             const survey = await getSurvey({ vid: merged.vid, get_questions: true, get_items: true }, creds);
             ensureApiSuccess(survey);
             const surveyData = survey.data;
@@ -720,5 +696,6 @@ export function registerResponseCommands(program) {
             return { vid: m.vid, taskid: m.taskid };
         });
     });
+    addReplacementHelp(response);
 }
 //# sourceMappingURL=response.js.map

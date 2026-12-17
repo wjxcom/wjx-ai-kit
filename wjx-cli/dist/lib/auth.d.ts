@@ -1,4 +1,5 @@
 import { type WjxCredentials } from "wjx-api-sdk";
+import { type ResolvedProfile } from "./profiles.js";
 export type ApiService = "default" | "user-system" | "subuser" | "contacts";
 export declare function getProfileApiUrl(profile: {
     readonly baseUrl?: unknown;
@@ -14,7 +15,15 @@ export declare function applyProfileCredentials(credentials: WjxCredentials, pro
     readonly baseUrl?: unknown;
     readonly corpId?: unknown;
 }): WjxCredentials;
-export declare function getCredentials(globalOpts: {
+type CredentialOptions = {
     apiKey?: string;
     profile?: string;
-}): WjxCredentials;
+};
+export declare function inspectApiKey(globalOpts: CredentialOptions): {
+    profile: ResolvedProfile;
+    credentials?: WjxCredentials;
+    source?: string;
+};
+/** Guard OpenAPI-only commands as well as raw API calls. A supplied key is not proof of the Agent user's role. */
+export declare function getCredentials(globalOpts: CredentialOptions, supplied?: WjxCredentials): Promise<WjxCredentials>;
+export {};

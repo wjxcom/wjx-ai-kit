@@ -2,7 +2,9 @@
 
 | 变量 | 默认值 | 作用 |
 | --- | --- | --- |
-| `WJX_API_KEY` | 无 | 问卷星 OpenAPI 凭据 |
+| `WJX_TOKEN` | 无 | 当前账号的 AgentToken，优先于本机保存的个人令牌 |
+| `WJX_AGENT_BASE_URL` | 问卷星公网 | 智能体 API 站点地址，私有化部署使用自己的域名 |
+| `WJX_API_KEY` | 无 | 主账号调用 OpenAPI 的独立凭据，子账号不可使用 |
 | `WJX_CREDENTIAL_<REF>` | 无 | 命名 profile 的凭据；`<REF>` 对应 `profiles.json` 中的 `credentialRef` |
 | `WJX_PROFILES_PATH` | `~/.wjx/profiles.json` | CLI 命名 profile 配置文件路径 |
 | `WJX_CORP_ID` | 无 | 企业通讯录相关操作 |

@@ -176,7 +176,7 @@ export async function executeRuntimeCommand(
         return { apiKey: "", ...(baseUrl ? { baseUrl } : {}) };
       })()
       : applyProfileCredentials(
-        route.credentials ?? context.credentials ?? getCredentials(program.opts()),
+        route.credentials ?? await getCredentials(program.opts(), context.credentials),
         context.profile,
       );
     await ensureConfirmation({
@@ -226,7 +226,7 @@ export async function executeRuntimeCommand(
         // A successful read-back is sufficient to report the operation as
         // verified even though the original write response was ambiguous.
         if (!isUnverifiedPostWrite(verification, spec.requiredVerification)) {
-          formatOutput(appendVerification({ result: true, data: {} }, verification), program.opts());
+          formatOutput(appendVerification({ result: true, data: {} }, verification), program.opts(), route.switched ? route.channel : undefined);
           if (route.warning) context.streams.stderr.write(`${route.warning}\n`);
           return;
         }
@@ -260,7 +260,7 @@ export async function executeRuntimeCommand(
         verificationErrorDetails(verified),
       );
     }
-    formatOutput(verified === undefined ? output : appendVerification(output, verified), program.opts());
+    formatOutput(verified === undefined ? output : appendVerification(output, verified), program.opts(), route.switched ? route.channel : undefined);
     if (route.warning) context.streams.stderr.write(`${route.warning}\n`);
   } catch (error) {
     handleError(error);
@@ -311,7 +311,7 @@ export async function executeRuntimeAction(
     const route = await routeLegacyCommand(metadata, routedInput, globalOpts, context);
     if (route.handled) return;
     const creds = globalOpts.dryRun ? undefined : applyProfileCredentials(
-      route.credentials ?? context.credentials ?? getCredentials(globalOpts), context.profile,
+      route.credentials ?? await getCredentials(globalOpts, context.credentials), context.profile,
     );
     const warning = route.warning ?? options.deprecationWarning;
     await ensureConfirmation({
@@ -387,7 +387,7 @@ export async function executeRuntimeAction(
         // durable success even when the original write response was lost.
         if (!isUnverifiedPostWrite(verification, options.requiredVerification)) {
           if (warning) context.streams.stderr.write(`${warning}\n`);
-          formatOutput(appendVerification({ result: true, data: {} }, verification), globalOpts);
+          formatOutput(appendVerification({ result: true, data: {} }, verification), globalOpts, route.switched ? route.channel : undefined);
           return;
         }
 
@@ -421,7 +421,7 @@ export async function executeRuntimeAction(
       );
     }
     if (warning) context.streams.stderr.write(`${warning}\n`);
-    formatOutput(verified === undefined ? output : appendVerification(output, verified), globalOpts);
+    formatOutput(verified === undefined ? output : appendVerification(output, verified), globalOpts, route.switched ? route.channel : undefined);
   } catch (error) {
     handleError(error);
   }

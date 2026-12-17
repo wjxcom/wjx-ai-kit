@@ -63,6 +63,8 @@ export interface UpdateSurveyStatusInput {
 export interface GetSurveySettingsInput {
     vid: number;
     additional_setting?: string;
+    /** 读取最新设置，跳过 OpenAPI 响应缓存。 */
+    nocache?: 1;
 }
 export interface UpdateSurveySettingsInput {
     vid: number;

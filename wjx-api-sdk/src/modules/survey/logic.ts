@@ -144,6 +144,7 @@ function rules(value: unknown): Rule[] {
     if (token === "{" || token === "}") invalid("不能包含嵌套模块");
     if (token !== ";") { statement.push(token); continue; }
     if (!statement.length) invalid("包含空规则");
+    if (statement[0] === "delete") invalid("暂不支持 delete，请在网页编辑器中删除逻辑规则");
     const then = statement.indexOf("then");
     if (statement[0] === "if") {
       if (then < 2 || then === statement.length - 1) invalid("条件规则需要 if 条件 then 动作");
@@ -313,12 +314,14 @@ function groupEffects(parsed: Rule[], input: boolean): Map<string, Effect> {
 }
 
 /** Validate the shared, native-backed logic grammar before any transport. */
-export function prepareSurveyDslJson(value: unknown): SurveyDslJson | undefined {
+export function prepareSurveyDslJson(value: unknown, mode: "update" | "jsonl" | "patch" = "patch"): SurveyDslJson | undefined {
   if (value === undefined) return undefined;
   if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== 1
     || !("logic" in value) || typeof value.logic !== "string") throw new TypeError("dsl 必须是仅包含字符串 logic 的 JSON 对象");
   const logic = normalizeModule(value.logic);
-  groupEffects(rules(logic), true);
+  const parsed = rules(logic);
+  if (mode === "update" && !parsed.length) invalid("空模块不会清除逻辑，请提供具体规则或到网页编辑器中删除");
+  groupEffects(parsed, true);
   return { logic };
 }
 

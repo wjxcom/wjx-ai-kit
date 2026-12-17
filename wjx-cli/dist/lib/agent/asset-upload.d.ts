@@ -27,6 +27,7 @@ export interface LocalAssetFile {
     fileName: string;
     /** image, video, audio, document or experiment */
     purpose: string;
+    scene?: AssetUploadRequest["scene"];
     /** Image type by file header, the fixed zip type for experiments; undefined for media library files. */
     contentType?: string;
     size: number;
@@ -37,6 +38,7 @@ export interface LocalAssetFile {
 /** What the caller asked for besides the file: purpose and, for an experiment zip, its survey and tool. */
 export interface AssetUploadRequest {
     purpose?: string;
+    scene?: string;
     surveyId?: string;
     experimentType?: string;
 }
@@ -48,7 +50,7 @@ export declare function normalizeAssetPurpose(value: unknown): string;
  * Check a local file for its purpose (exists, extension, size; image and zip headers).
  * Reads the first bytes only.
  */
-export declare function inspectAssetFile(path: unknown, purposeValue?: unknown): LocalAssetFile;
+export declare function inspectAssetFile(path: unknown, purposeValue?: unknown, scene?: string): LocalAssetFile;
 /**
  * asset_upload arguments (a direct-upload application). Images send the header type;
  * media library files send purpose and size; an experiment zip also names its survey and tool.

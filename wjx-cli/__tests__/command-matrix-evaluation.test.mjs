@@ -81,7 +81,7 @@ const REMOTE_CASES = [
   { id: "survey.delete", path: ["survey", "delete"], action: Action.DELETE_SURVEY, highRisk: true, required: ["--vid"], args: ["--vid", "42", "--username", "owner"], stdin: { vid: 42, username: "owner" } },
   { id: "survey.status", path: ["survey", "status"], action: Action.UPDATE_STATUS, highRisk: true, required: ["--vid", "--state"], args: ["--vid", "42", "--state", "1"], stdin: { vid: 42, state: 1 } },
   { id: "survey.settings", path: ["survey", "settings"], action: Action.GET_SETTINGS, required: ["--vid"], args: ["--vid", "42"], stdin: { vid: 42 } },
-  { id: "survey.update-settings", path: ["survey", "update-settings"], action: Action.UPDATE_SETTINGS, highRisk: true, required: ["--vid"], args: ["--vid", "42", "--api_setting", "{}"], stdin: { vid: 42, api_setting: {} } },
+  { id: "survey.update-settings", path: ["survey", "update-settings"], action: Action.UPDATE_SETTINGS, highRisk: true, required: ["--vid"], args: ["--vid", "42", "--api_setting", '{"limit_type":1}'], stdin: { vid: 42, api_setting: { limit_type: 1 } } },
   { id: "survey.tags", path: ["survey", "tags"], action: Action.GET_TAGS, required: ["--username"], args: ["--username", "owner"], stdin: { username: "owner" } },
   { id: "survey.tag-details", path: ["survey", "tag-details"], action: Action.GET_TAG_DETAILS, required: ["--tag_id"], args: ["--tag_id", "7"], stdin: { tag_id: 7 } },
   { id: "survey.clear-bin", path: ["survey", "clear-bin"], action: Action.CLEAR_RECYCLE_BIN, highRisk: true, required: ["--username"], args: ["--username", "owner"], stdin: { username: "owner" } },
@@ -107,7 +107,7 @@ const REMOTE_CASES = [
   { id: "admin.add", path: ["admin", "add"], action: Action.ADD_ADMIN, required: ["--users"], args: ["--users", json([{ uid: "u-1" }]), "--corpid", "corp-1"], stdin: { users: [{ uid: "u-1" }], corpid: "corp-1" } },
   { id: "admin.delete", path: ["admin", "delete"], action: Action.DELETE_ADMIN, highRisk: true, required: ["--uids"], args: ["--uids", "u-1", "--corpid", "corp-1"], stdin: { uids: "u-1", corpid: "corp-1" } },
   { id: "admin.restore", path: ["admin", "restore"], action: Action.RESTORE_ADMIN, required: ["--uids"], args: ["--uids", "u-1", "--corpid", "corp-1"], stdin: { uids: "u-1", corpid: "corp-1" } },
-  { id: "account.list", path: ["account", "list"], action: Action.QUERY_SUB_ACCOUNTS, args: ["--page_index", "1"], stdin: { page_index: 1 } },
+  { id: "account.list", path: ["account", "list"], action: Action.QUERY_SUB_ACCOUNTS, args: ["--page_index", "1", "--status", "false"], stdin: { page_index: 1, status: false } },
   { id: "account.add", path: ["account", "add"], action: Action.ADD_SUB_ACCOUNT, required: ["--subuser"], args: ["--subuser", "child-1", "--password", "secret"], stdin: { subuser: "child-1", password: "secret" } },
   { id: "account.modify", path: ["account", "modify"], action: Action.MODIFY_SUB_ACCOUNT, required: ["--subuser"], args: ["--subuser", "child-1", "--email", "child@example.test"], stdin: { subuser: "child-1", email: "child@example.test" } },
   { id: "account.delete", path: ["account", "delete"], action: Action.DELETE_SUB_ACCOUNT, highRisk: true, required: ["--subuser"], args: ["--subuser", "child-1"], stdin: { subuser: "child-1" } },
@@ -294,6 +294,12 @@ async function coverageValue(command, option, tempDir) {
     ["department.delete:--type", "1"],
     ["tag.delete:--type", "1"],
     ["account.list:--role", "1"],
+    ["account.list:--status", "false"],
+    ["survey.update-settings:--api_setting", '{"limit_type":1}'],
+    ["survey.update-settings:--msg_setting", '{"retry":true}'],
+    ["survey.update-settings:--time_setting", '{"max_answer_seconds":60}'],
+    ["survey.update-settings:--sojumpparm_setting", '{"join_limit":2}'],
+    ["survey.update-settings:--after_submit_setting", '{"thank_words":"Thanks"}'],
     ["account.add:--role", "1"],
     ["account.modify:--role", "1"],
     ["sso.subaccount-url:--role_id", "1"],
@@ -1021,7 +1027,7 @@ else if (action !== "install") process.exitCode = 1;\n`);
     let dslSurvey;
     let aiPageHtml = "<main>原始主页</main>";
     const settings = {
-      api_setting: {},
+      api_setting: { limit_type: 0 },
       after_submit_setting: {},
       msg_setting: {},
       sojumpparm_setting: {},
@@ -1176,6 +1182,37 @@ else if (action !== "install") process.exitCode = 1;\n`);
         assert.equal(requests.at(-1).headers.authorization, "Bearer matrix-key", `${item.id} did not send credentials`);
         if (item.id === "response.submit") assert.equal(requests.length, 1, "explicit jpmversion should submit without metadata prefetch");
       }
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  test("response modify converts legacy matrix scores and verifies the exact row", async () => {
+    let score = 0;
+    const fixture = await startFixture({
+      response: ({ request }) => {
+        const body = JSON.parse(request.body);
+        if (body.action === "1001007") {
+          score = Number(JSON.parse(body.answers)["10001"]);
+          return { result: true, data: {} };
+        }
+        return { result: true, data: { answers: { "3": {
+          jid: 1000874750984, answer_items: { 10001: { item_value: score } },
+        } } } };
+      },
+      env: { WJX_API_KEY: "modify-legacy-key" },
+    });
+    try {
+      const args = ["--yes", "response", "modify", "--vid", "42", "--jid", "1000874750984", "--answers"];
+      const invalid = await fixture.run([...args, "10001$-1"]);
+      assert.equal(invalid.exitCode, 2);
+      assert.equal(fixture.requests().length, 0);
+      const result = await fixture.run([...args, "10001$8"]);
+      assert.equal(result.exitCode, 0, result.stderr);
+      assert.equal(parseSuccess(result).data.outcome, "verified");
+      assert.equal(score, 8);
+      assert.equal(JSON.parse(fixture.requests()[2].body).nocache, 1);
+      assert.deepEqual(fixture.requests().map(request => JSON.parse(request.body).action), ["1001002", "1001007", "1001002"]);
     } finally {
       await fixture.close();
     }
@@ -1725,7 +1762,7 @@ else if (action !== "install") process.exitCode = 1;\n`);
         `option matrix did not execute every command-local option (covered ${covered.size}, expected ${expectedLocalOptions.size})`);
       // This is the current command-local occurrence denominator. Keep it
       // explicit so a help/parser drift cannot silently shrink the matrix.
-      assert.equal(expectedLocalOptions.size, 275,
+      assert.equal(expectedLocalOptions.size, 276,
         "update the command-local option denominator only when the public surface intentionally changes");
     } finally {
       await rm(tempDir, { recursive: true, force: true });

@@ -1,14 +1,25 @@
 import { chmodSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { resolveProfile } from "../profiles.js";
 
 /** Environment variable holding an Agent API token (PAT or site access token). */
 export const AGENT_TOKEN_ENV = "WJX_TOKEN";
 /** Optional override for the file written by `wjx agent login`. */
 export const AGENT_TOKEN_PATH_ENV = "WJX_AGENT_TOKEN_PATH";
-export const AGENT_TOKEN_SETUP = "在 https://www.wjx.cn/NewWjx/manage/AgentTokens.aspx 创建个人访问令牌，再运行 wjx init --token <pat> 或 wjx agent login --token <pat>，也可设置 WJX_TOKEN。"
-  + "按用途勾选 survey:read、survey:write、survey:publish、survey:settings、survey:delete、report:read、response:export、points:read（account:read 固定包含）。"
-  + "如需二次验证，按页面提示接收微信或短信验证码；没有可用验证渠道时到 https://www.wjx.cn/register/changephone.aspx 绑定手机号。";
+/** Use the configured website for the user-facing link only. The API endpoint is independent. */
+export function agentTokenSetup(options: { env?: NodeJS.ProcessEnv; profile?: string; baseUrl?: string; scope?: string } = {}) {
+  const site = options.baseUrl ?? resolveProfile({ env: options.env, profile: options.profile }).baseUrl;
+  const parsed = site && URL.canParse(site) ? new URL(site) : undefined;
+  const origin = parsed && ["https:", "http:"].includes(parsed.protocol) ? parsed.origin : "https://www.wjx.cn";
+  const url = origin + "/NewWjx/manage/AgentTokens.aspx";
+  const permission = options.scope === "account:read" ? "查询账号能力和 AI 点数余额只需默认包含的 account:read"
+    : options.scope ? `请勾选 ${options.scope}` : "按用途选择权限，账号能力和 AI 点数余额使用默认包含的 account:read，点数用量和交易明细需要 points:read";
+  const hint = `首次使用智能体 API，请在 ${url} 创建个人访问令牌（AgentToken / PAT）。${permission}。`
+    + "在本机终端运行 wjx agent login，按提示粘贴令牌，再用 wjx agent capabilities 验证。请勿将令牌发到聊天中。"
+    + "自动化环境可设置 WJX_TOKEN。子账号只使用自己的 AgentToken。";
+  return { url, hint };
+}
 
 export const PAT_PREFIX = "wjx_pat_";
 export const PAT_RANDOM_LENGTH = 43;

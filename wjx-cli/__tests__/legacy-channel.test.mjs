@@ -12,7 +12,7 @@ const cases = [
   [["survey", "list"], "survey_list"],
   [["survey", "get", "--vid", "42"], "survey_get"],
   [["survey", "create", "--jsonl", jsonl], "survey_create"],
-  [["survey", "update", "--vid", "42", "--dsl", '{"logic":"logic { };"}'], "survey_logic_get"],
+  [["survey", "update", "--vid", "42", "--dsl", JSON.stringify({ logic: 'logic { show "2"; };' })], "survey_logic_get"],
   [["survey", "delete", "--vid", "42"], "survey_delete"],
   [["survey", "status", "--vid", "42", "--state", "2"], "survey_pause"],
   [["survey", "settings", "--vid", "42"], "survey_settings_get"],
@@ -51,15 +51,92 @@ test("each migrated command selects the channel before its first real request", 
         assert.match(error.message, /个人访问令牌/);
       } else {
         assert.equal(requests.length, 1, reason);
-        assert.equal(requests[0].headers.authorization, `Bearer ${key || pat}`, reason);
-        assert.equal(requests[0].path.startsWith("/agent/v1/"), !key, reason);
-        if (!key) {
+        assert.equal(requests[0].headers.authorization, `Bearer ${pat || key}`, reason);
+        assert.equal(requests[0].path.startsWith("/agent/v1/"), Boolean(pat), reason);
+        if (pat) {
           assert.equal(error.code, "INPUT_ERROR", reason);
           assert.equal(error.request_id, "fixture-id", reason);
         }
       }
     }
   }
+});
+
+const dual = { WJX_TOKEN: token, WJX_API_KEY: apiKey };
+const capabilities = (is_sub_account, scopes = ["account:read"]) => ({
+  ok: true, code: "OK", data: { account: { plan: "Professional", is_sub_account }, token: { scopes } },
+});
+
+test("a main account uses its key only for an unsupported request or a missing Agent scope", async (t) => {
+  let account = false, deny = false;
+  const fixture = await startFixture({ env: dual, response: ({ request }) => {
+    if (request.path === "/agent/v1/capabilities") return capabilities(account);
+    if (request.path.startsWith("/agent/")) return { ok: false, code: "INSUFFICIENT_SCOPE" };
+    return deny ? { result: false, errormsg: "OpenAPI denied" } : { result: true, data: { total_count: 2 } };
+  } });
+  t.after(() => fixture.close());
+  const list = ["survey", "list"];
+  const preview = await fixture.run(["--dry-run", ...list]);
+  assert.equal(JSON.parse(preview.stdout).data.channel, "agent_api");
+  assert.equal(fixture.requests().length, 0);
+  const res = await fixture.run(list);
+  assert.equal(res.exitCode, 0, res.stderr);
+  assert.equal(JSON.parse(res.stdout).channel, "openapi");
+  assert.deepEqual(fixture.requests().map(r => [r.path.split("?")[0], r.headers.authorization]), [
+    ["/agent/v1/surveys", "Bearer " + token], ["/agent/v1/capabilities", "Bearer " + token],
+    ["/openapi/default.aspx", "Bearer " + apiKey],
+  ]);
+  const only = await fixture.run(["account", "list", "--subuser", "qw$21"]);
+  assert.equal(only.exitCode, 0, only.stderr);
+  assert.equal(JSON.parse(fixture.requests().at(-1).body).subuser, "qw$21");
+  deny = true;
+  const denied = await fixture.run([...list, "--status", "4"]);
+  assert.equal(denied.exitCode, 1);
+  assert.match(denied.stderr, /OpenAPI denied/);
+  assert.deepEqual(fixture.requests().slice(3).map(r => r.path.split("?")[0]), [
+    "/agent/v1/capabilities", "/openapi/subuser.aspx", "/agent/v1/capabilities", "/openapi/default.aspx",
+  ]);
+  for (account of [true, undefined]) {
+    const start = fixture.requests().length;
+    const rejected = await fixture.run(list);
+    assert.equal(JSON.parse(rejected.stderr).error.agent_code, "INSUFFICIENT_SCOPE");
+    for (const args of [["--api-key", apiKey, ...list, "--status", "4"], ["account", "list"],
+      ["api", "--service", "default", "--action", "1000002"], ["response", "submit-template", "--vid", "42"],
+      ["sso", "partner-url", "--username", "test"]]) {
+      const r = await fixture.run(args);
+      assert.equal(JSON.parse(r.stderr).error.code, "AUTH_ERROR", r.stderr);
+    }
+    assert.ok(fixture.requests().slice(start).every(r => r.headers.authorization === "Bearer " + token));
+  }
+});
+
+test("switching channels never publishes a draft or replays a partial or ambiguous write", async (t) => {
+  let reply;
+  const fixture = await startFixture({ env: dual, response: ({ request }) => {
+    if (request.path === "/agent/v1/capabilities") return capabilities(false, ["account:read", "survey:write", "survey:publish"]);
+    if (request.path.endsWith("/publish")) return { ok: false, code: "INSUFFICIENT_SCOPE", write_state: "not_written" };
+    if (request.path.startsWith("/agent/")) return reply;
+    return { result: true, data: { vid: 42 } };
+  } });
+  t.after(() => fixture.close());
+  const args = ["--yes", "survey", "create-ai-page", "--title", "主页", "--html_content", html];
+  reply = { ok: false, code: "INSUFFICIENT_SCOPE", write_state: "not_written" };
+  const fallback = await fixture.run(args);
+  assert.equal(fallback.exitCode, 0, fallback.stderr);
+  assert.equal(fixture.requests().at(-1).headers.authorization, "Bearer " + apiKey);
+  assert.equal(JSON.parse(fixture.requests().at(-1).body).publish, false);
+  const start = fixture.requests().length;
+  for (reply of [
+    { ok: false, code: "INSUFFICIENT_SCOPE", write_state: "unknown" },
+    { ok: false, code: "PERMISSION_DENIED", write_state: "not_written" },
+    { ok: false, code: "CONFIRMATION_REQUIRED", write_state: "not_written" },
+    { ok: true, code: "OK", data: { survey_id: "42" } },
+  ]) {
+    const result = await fixture.run(reply.ok ? [...args, "--publish"] : args);
+    assert.notEqual(result.exitCode, 0);
+    if (reply.ok) assert.equal(JSON.parse(result.stderr).error.survey_id, "42");
+  }
+  assert.ok(fixture.requests().slice(start).every(r => r.headers.authorization === "Bearer " + token));
 });
 
 test("a PAT cannot replace a tenant credential or authorize OpenAPI-only commands", async (t) => {

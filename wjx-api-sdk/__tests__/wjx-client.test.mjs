@@ -3,6 +3,9 @@ import { describe, it } from "node:test";
 import { createRequire } from "node:module";
 import {
   createSurveyByJson,
+  updateSurveyByJson,
+  prepareSurveyDslJson,
+  surveyLogicMatches,
   getSurvey,
   listSurveys,
   submitResponse,
@@ -29,6 +32,30 @@ function mockFetch(responseBody, status = 200) {
   fetch.captured = () => captured;
   return fetch;
 }
+
+describe("DSL updates", () => {
+  it("rejects title-only DSL updates and unsupported deletions before writing", async () => {
+    const input = { vid: 42, dsl: { logic: 'logic { show "2"; };' } };
+    let calls = 0;
+    const send = async () => { calls++; return { result: true }; };
+    await assert.rejects(updateSurveyByJson({ ...input, title: "新标题" }, credentials, send), /JSONL/);
+    await assert.rejects(updateSurveyByJson({ ...input, dsl: { logic: "logic { };" } }, credentials, send), /空模块/);
+    assert.throws(() => prepareSurveyDslJson({ logic: 'logic { delete jump from "1" to "3"; };' }), /delete/);
+    assert.equal(calls, 0);
+  });
+
+  it("distinguishes each matrix child kind from an ordinary option with the same ordinal", () => {
+    for (const [alias, field] of [["column", "item_columns"], ["rightrow", "item_right_rows"], ["row", "item_rows"]]) {
+      const logic = 'logic { if "1::1" then show "2::' + alias + ':1"; };';
+      const options = [{ item_index: 1 }];
+      const questions = [{ q_index: 1, q_type: 3, items: options }, { q_index: 2, q_type: 7, items: options }];
+      assert.equal(surveyLogicMatches(logic, logic, questions), false);
+      questions[1][field] = options;
+      assert.equal(surveyLogicMatches(logic.replace("2::", "2:"), logic, questions), true);
+    }
+  });
+
+});
 
 describe("createSurveyByJson", () => {
   it("posts JSONL to action 1000106 without changing question fields", async () => {

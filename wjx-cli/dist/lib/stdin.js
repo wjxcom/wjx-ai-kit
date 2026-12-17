@@ -85,7 +85,7 @@ function normalizeOptionValues(values, command) {
         }
         // JSON options intentionally accept parsed arrays/objects from stdin;
         // all other value-bearing Commander options are scalar strings.
-        if (descriptor === "json")
+        if (descriptor === "json" || (descriptor === "bool" && typeof value === "boolean"))
             continue;
         if (descriptor && typeof value !== "string") {
             throw new CliError("INPUT_ERROR", `Invalid value for --${key}: expected a string`);

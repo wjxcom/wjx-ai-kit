@@ -1,8 +1,18 @@
 # 认证与安全
 
-## CLI/SDK/MCP stdio
+## CLI 和账号权限
 
-使用 `WJX_API_KEY`，或在 SDK 调用中显式传入凭据。Key 是高敏感凭据：不要提交到 Git、写入示例日志或直接发送给不受信任的 AI 服务。
+所有账号都优先使用自己的 AgentToken。只有确认当前操作者是主账号，且智能体 API 不支持该操作或明确返回权限不足时，支持切换的命令才会自动使用该主账号已配置的 ApiKey。子账号只能使用自己的 AgentToken，不能生成、借用或切换到 ApiKey。OpenAPI 专属操作请由主账号本人执行。
+
+用 `wjx agent login` 配置个人访问令牌（AgentToken），自动化环境可使用 `WJX_TOKEN`。`wjx agent capabilities` 查询当前账号和令牌的能力。AgentToken 和 ApiKey 的权限相互独立，调整一方的授权不会改变另一方的权限，也不能从一方的授权推断另一方能否执行操作。例如，令牌没有管理问卷的权限，并不能说明主账号的 ApiKey 是否获准修改问卷。
+
+`wjx survey list`、`wjx survey get`、`wjx response count` 等兼容命令会自动选用凭据。JSON 结果中的 `channel` 为 `agent_api` 时使用了 AgentToken，为 `openapi` 时已切换到 ApiKey。`wjx agent` 指定智能体 API，`wjx api` 指定 OpenAPI。仅配置 ApiKey 的主账号仍可调用 OpenAPI。
+
+主账号用 `wjx account` 管理子账号时，`--subuser` 指定管理对象。账号身份尚未确认时，不能根据本地是否已有 ApiKey 推断操作者是主账号。写入超时、断线或结果不确定时，先查询实际状态，不要换凭据重复提交。
+
+## SDK 和本地 MCP
+
+个人令牌可配合 `wjx agent mcp` 使用。使用 OpenAPI 的 SDK 或 `wjx-mcp-server` 时，主账号在本机配置 `WJX_API_KEY`，SDK 也接受显式传入的凭据。请勿把凭据提交到 Git、写入示例日志或发送到聊天中。
 
 ## MCP HTTP
 

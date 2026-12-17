@@ -4,7 +4,7 @@ type Fields = Record<string, unknown>;
 export const LEGACY_SETTINGS_SECTIONS = "time,after_submit,data_push,url_params,partner_limits";
 
 function invalid(field: string): never {
-  throw new CliError("INPUT_ERROR", `旧字段 ${field} 没有可安全换算的智能体 API 值，请使用 wjx agent survey settings update 或配置 ApiKey。`, { field });
+  throw new CliError("INPUT_ERROR", `旧字段 ${field} 没有可安全换算的智能体 API 值，请使用 wjx agent survey settings update，或由主账号使用 ApiKey。`, { field });
 }
 
 function integer(value: unknown, field: string): number {

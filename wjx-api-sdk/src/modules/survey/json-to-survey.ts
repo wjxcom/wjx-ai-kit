@@ -101,8 +101,6 @@ export interface JsonSurveyQuestion {
   /** 自增表格的最小/最大可添加行数；不要用 minvalue/maxvalue 表示行数 */
   min_rows?: number;
   max_rows?: number;
-  /** 答卷摄像 */
-  cameratype?: string;
   /** PSM 模型 */
   steps?: string;
   /** 矩阵滑动条 — 用 minvalue/maxvalue + rowtitle */
@@ -644,6 +642,8 @@ export const JSONL_READ_ONLY_OR_WEB_EDITOR_QTYPES: ReadonlySet<string> = new Set
   "多项文件题",
   "多项简答题",
   "当前语音",
+  "答卷摄像",
+  "循环评价",
 ]);
 
 const TASK_PARAMETER_QTYPES = new Set(["BWS", "MaxDiff", "Maxdiff", "图片PK"]);
@@ -698,7 +698,6 @@ export const FRAMEWORK_ONLY_JSONL_QTYPES: ReadonlySet<string> = new Set([
   "AI访谈",
   "图片OCR",
   "分页计时器",
-  "循环评价",
   "考试代码",
 ]);
 
@@ -927,9 +926,14 @@ export function preflightJsonl(jsonlText: string): void {
     }
 
     if (JSONL_READ_ONLY_OR_WEB_EDITOR_QTYPES.has(normalized)) {
+      const guidance = normalized === "答卷摄像"
+        ? "请到问卷发送页 → 作答模式 → 音视频设置配置录像。"
+        : normalized === "循环评价"
+          ? "请在 Web 编辑器中添加循环评价及其子题目。"
+          : "请改用 Web 编辑器创建，或读取已有问卷；不要重复重试该请求。";
       throw new Error(
         `JSONL 第 ${i + 1} 行题型 "${obj.qtype}" 当前不支持通过问卷星 JSONL 创建接口创建。` +
-        `请改用 Web 编辑器创建，或读取已有问卷；不要重复重试该请求。`,
+        guidance,
       );
     }
 

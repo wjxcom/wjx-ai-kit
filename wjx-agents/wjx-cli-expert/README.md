@@ -46,13 +46,13 @@ wjx doctor
 
 2. Node.js >= 20 且 npm 可用后，先检查 `wjx --version`。若 wjx 已存在且版本 >= 0.4.1，跳过重复安装；若 wjx 缺失、版本过低或执行失败，才执行 `npm install -g wjx-cli@latest`。npm 包名是 `wjx-cli`，安装后的命令名是 `wjx`；npm 退出码为 0 不等于安装完成，必须刷新 PATH（如有需要）并再次运行 `wjx --version`。每个命令都要读取自身的真实退出码，不要用 `head`/`tail` 管道的退出码代替。禁止运行 `wjx-cli --version`。确认 CLI 可执行后，再执行 `wjx skill install --force`，并确认技能文件已落盘。
 
-3. 检查 wjx init --help 是否列出 --token。支持时，问卷与 AI 主页用个人访问令牌（PAT）。引导我到 https://www.wjx.cn/NewWjx/manage/AgentTokens.aspx 按用途授权，在本机终端的 wjx init 向导中输入令牌，或在宿主密钥设置中配置 WJX_TOKEN。只有独立的 agent 命令组支持 PAT 时，用 wjx agent login --token 配置。
+3. 检查 wjx init --help 是否列出 --token。支持时，问卷与 AI 主页用个人访问令牌（PAT）。引导我到 https://www.wjx.cn/NewWjx/manage/AgentTokens.aspx 按用途授权，私有化部署用户请使用自己的站点域名。在本机终端的 wjx init 向导中输入令牌，或在宿主密钥设置中配置 WJX_TOKEN。只有独立的 agent 命令组支持 PAT 时，用 wjx agent login --token 配置。
 
-4. 只有旧客户端、企业集成或需要 OpenAPI 的任务才需要企业 ApiKey。公网账号从 https://www.wjx.cn/weixinlogin.aspx?redirecturl=%2Fnewwjx%2Fmanage%2Fuserinfo.aspx%3FshowApiKey%3D1 获取，私有化部署用户换成自己的域名。我会在本机终端或宿主中配置凭据。不要在回复、日志或文件中回显完整 API Key 或令牌。
+4. 所有账号都优先使用自己的 AgentToken。只有确认当前操作者是主账号，且智能体 API 不支持该操作或明确返回权限不足时，支持切换的命令才会自动使用该主账号已配置的 ApiKey。子账号只能使用自己的 AgentToken，不能生成、借用或切换到 ApiKey。OpenAPI 专属操作请由主账号本人执行。AgentToken 和 ApiKey 的权限相互独立，调整一方的授权不会改变另一方的权限，也不能从一方的授权推断另一方能否执行操作。不要在回复、日志或文件中回显完整 API Key 或令牌。
 
 5. 用 `wjx doctor` 检查所选通道及连接。仅独立 agent 命令组支持 PAT 的版本，用 wjx agent capabilities 验证令牌。若验证失败，报告失败阶段和下一步。
 
-6. 人工验收时，智能体 API 用 wjx agent survey list，OpenAPI 用 `wjx survey list --format table`。统计总数和分页时读取 JSON。
+6. 人工验收用 wjx agent survey list，旧命令可用 `wjx survey list --format table`。统计总数和分页时读取 JSON。写入超时、断线或结果不确定时，先查询实际状态，不要换凭据重复提交。
 ```
 
 从源码开发时才执行下面的构建命令：

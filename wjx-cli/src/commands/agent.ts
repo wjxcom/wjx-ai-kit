@@ -31,7 +31,7 @@ const AGENT_HELP = `
 
 凭据与地址：
   只读取环境变量 ${AGENT_TOKEN_ENV} 或 wjx agent login 保存的个人访问令牌；
-  不使用 WJX_API_KEY、--api-key 或 --profile。
+  本命令组使用智能体 API。需要自动切换凭据时，请使用对应的 wjx survey 或 wjx response 命令。
   ${AGENT_BASE_URL_ENV} 指定智能体 API 地址，默认 ${DEFAULT_AGENT_BASE_URL}。
 
 预演与校验：
@@ -715,7 +715,7 @@ export function registerAgentCommands(program: Command): void {
 
   agent
     .command("login")
-    .description("保存个人访问令牌（wjx_pat_ 开头），供 wjx agent 命令与本地 MCP 使用")
+    .description("在本机输入并保存个人访问令牌（输入隐藏），供 wjx agent 命令与本地 MCP 使用")
     .option("--token <token>", "个人访问令牌；保存前检查格式、长度与校验码")
     .action(async (_opts, cmd: Command) => {
       await runAgentLogin(program, cmd);

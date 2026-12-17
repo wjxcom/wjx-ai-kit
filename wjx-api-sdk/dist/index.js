@@ -11,7 +11,7 @@ export { getJsonlQuestionTypeCode, extractJsonlQuestionTypeExpectations, compare
 export { createAiPage, updateAiPage } from "./modules/ai-page/client.js";
 export { AI_PAGE_MAX_HTML_LENGTH, AI_PAGE_MAX_TITLE_LENGTH, AI_PAGE_PAGE_TYPES, } from "./modules/ai-page/constants.js";
 // Response module
-export { queryResponses, queryResponsesRealtime, downloadResponses, getReport, submitResponse, getFileLinks, getWinners, modifyResponse, get360Report, clearResponses, } from "./modules/response/client.js";
+export { queryResponses, queryResponsesRealtime, downloadResponses, getReport, submitResponse, getFileLinks, getWinners, modifyResponse, parseScorePatch, get360Report, clearResponses, } from "./modules/response/client.js";
 export { normalizeSubmitdata } from "./modules/response/submitdata.js";
 export { buildSubmitTemplate } from "./modules/response/submit-template.js";
 // Contacts module

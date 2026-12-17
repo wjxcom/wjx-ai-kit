@@ -50,7 +50,7 @@ JSONL 使用中文 qtype、title、select、rowtitle、columntitle 等字段；�
 
 ## wjx survey create
 智能体 API 优先用 wjx agent survey create --file survey.json。请求结构见 wjx schema agent.survey.create。
-旧命令接受 JSONL。配置 ApiKey 时调用 OpenAPI action 1000106，部分用法未配置 ApiKey 时可用个人访问令牌。
+旧命令接受 JSONL，优先使用 AgentToken。主账号在功能不支持或令牌缺少权限时可切换至 ApiKey，子账号仅使用 AgentToken。
   --jsonl <s>      JSONL 字符串内容
   --file <path>    从文件读取 JSONL
   --title <s>      覆盖 JSONL 中的问卷标题

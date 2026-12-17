@@ -1,6 +1,7 @@
 import { executeRuntimeAction } from "../lib/runtime/executor.js";
 import { querySubAccounts, addSubAccount, modifySubAccount, deleteSubAccount, restoreSubAccount, } from "wjx-api-sdk";
 import { strictInt, requireField, requireEnum, requirePositiveInt } from "../lib/command-helpers.js";
+import { CliError } from "../lib/errors.js";
 export function registerAccountCommands(program) {
     const account = program.command("account").description("子账号管理");
     // --- list ---
@@ -9,6 +10,7 @@ export function registerAccountCommands(program) {
         .description("查询子账号")
         .option("--subuser <s>", "子账号用户名")
         .option("--name_like <s>", "名称模糊搜索")
+        .option("--status <bool>", "true 查正常账号，false 查已删除账号；仅按角色或分组查询时默认 true")
         .option("--role <n>", "角色", strictInt)
         .option("--group <n>", "分组", strictInt)
         .option("--page_index <n>", "页码", strictInt)
@@ -16,6 +18,9 @@ export function registerAccountCommands(program) {
         .option("--mobile <s>", "手机号")
         .action(async (_opts, cmd) => {
         await executeRuntimeAction(program, cmd, querySubAccounts, (m) => {
+            if (m.status !== undefined && !["true", "false"].includes(String(m.status))) {
+                throw new CliError("INPUT_ERROR", "--status 必须是 true 或 false");
+            }
             if (m.page_index !== undefined)
                 requirePositiveInt(m, "page_index");
             if (m.page_size !== undefined)
@@ -27,6 +32,7 @@ export function registerAccountCommands(program) {
             return {
                 subuser: m.subuser,
                 name_like: m.name_like,
+                status: m.status === undefined ? undefined : String(m.status) === "true",
                 role: m.role,
                 group: m.group,
                 page_index: m.page_index,

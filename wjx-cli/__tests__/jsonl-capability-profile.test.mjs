@@ -21,14 +21,18 @@ test("generated JSONL profile is source aligned and distinguishes qtype tiers", 
     "多项文件题",
     "多项简答题",
     "当前语音",
+    "循环评价",
     "矩阵数值题",
+    "答卷摄像",
   ]);
   assert.deepEqual(profile.readOnlyOrWebEditorQtypes, [
     "VlookUp问卷关联",
     "多项文件题",
     "多项简答题",
     "当前语音",
+    "循环评价",
     "矩阵数值题",
+    "答卷摄像",
   ]);
   assert.match(profile.sourceRevision, /^[a-f0-9]{64}$/);
 });

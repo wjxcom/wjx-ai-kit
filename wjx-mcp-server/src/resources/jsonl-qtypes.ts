@@ -1,6 +1,6 @@
 export const JSONL_QTYPES_RESOURCE = {
   "schemaVersion": 1,
-  "sourceRevision": "bc2398837d5411c464be1b3f1a50126a80c4680baddfe8ba259071a94af3d343",
+  "sourceRevision": "21b93aaafb3fd2b421e6eea9b7b4269e11b67fb7ee332407e360e90a52b3a074",
   "qtypes": [
     "AI处理",
     "AI访谈",
@@ -151,7 +151,6 @@ export const JSONL_QTYPES_RESOURCE = {
     "层次分析",
     "年龄段",
     "当前语言",
-    "循环评价",
     "心理学实验",
     "性别",
     "情景随机",
@@ -179,7 +178,6 @@ export const JSONL_QTYPES_RESOURCE = {
     "矩阵滑动条",
     "矩阵量表",
     "社会阶层",
-    "答卷摄像",
     "答题录音",
     "签名题",
     "简答题",
@@ -301,7 +299,6 @@ export const JSONL_QTYPES_RESOURCE = {
         "矩阵填空",
         "矩阵滑动条",
         "社会阶层",
-        "答卷摄像",
         "答题录音",
         "签名题",
         "考试判断",
@@ -348,7 +345,6 @@ export const JSONL_QTYPES_RESOURCE = {
         "AI追问",
         "分页计时器",
         "图片OCR",
-        "循环评价",
         "折叠栏目",
         "考试代码",
         "轮播图"
@@ -362,7 +358,9 @@ export const JSONL_QTYPES_RESOURCE = {
         "多项文件题",
         "多项简答题",
         "当前语音",
-        "矩阵数值题"
+        "循环评价",
+        "矩阵数值题",
+        "答卷摄像"
       ],
       "mode": "read-only-or-web-editor",
       "description": "当前创建接口明确拒绝；需要读取既有问卷或 Web 编辑器。"
@@ -374,7 +372,6 @@ export const JSONL_QTYPES_RESOURCE = {
     "AI追问",
     "分页计时器",
     "图片OCR",
-    "循环评价",
     "折叠栏目",
     "考试代码",
     "轮播图"
@@ -384,7 +381,9 @@ export const JSONL_QTYPES_RESOURCE = {
     "多项文件题",
     "多项简答题",
     "当前语音",
-    "矩阵数值题"
+    "循环评价",
+    "矩阵数值题",
+    "答卷摄像"
   ],
   "npsRules": {
     "qtype": "NPS量表",

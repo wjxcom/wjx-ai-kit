@@ -30,5 +30,6 @@ CLI 是默认入口并提供完整工作站能力；MCP 是 secondary / maintena
 ## 相关链接
 
 - [GitHub 仓库](https://github.com/wjxcom/wjx-ai-kit)
-- [问卷星 API Key 获取页](https://www.wjx.cn/weixinlogin.aspx?redirecturl=%2Fnewwjx%2Fmanage%2Fuserinfo.aspx%3FshowApiKey%3D1)
+- [创建自己的 AgentToken](https://www.wjx.cn/NewWjx/manage/AgentTokens.aspx)
+- [主账号获取 OpenAPI 的 ApiKey](https://www.wjx.cn/weixinlogin.aspx?redirecturl=%2Fnewwjx%2Fmanage%2Fuserinfo.aspx%3FshowApiKey%3D1)
 - [变更记录](changelog.md) · [迁移指南](migration.md)

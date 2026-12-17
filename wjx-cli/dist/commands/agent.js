@@ -23,16 +23,16 @@ const AGENT_HELP = `
 
 凭据与地址：
   只读取环境变量 ${AGENT_TOKEN_ENV} 或 wjx agent login 保存的个人访问令牌；
-  不使用 WJX_API_KEY、--api-key 或 --profile。
+  本命令组使用智能体 API。需要自动切换凭据时，请使用对应的 wjx survey 或 wjx response 命令。
   ${AGENT_BASE_URL_ENV} 指定智能体 API 地址，默认 ${DEFAULT_AGENT_BASE_URL}。
 
 预演与校验：
   --dry-run 只打印脱敏后的请求计划，不发送请求；
-  --validate-only（create、copy、content edit、content restore、settings update、delete、company settings update）让服务端完整校验但不写入，
+  --validate-only 让服务端校验但不执行本次修改；response import 校验本地文件时仍需先上传文件，
   不需要确认。建卷、复制一般不需要先校验：直接提交时做同样的完整校验，不通过不会写入，
   并一次列出全部问题。修改设置建议先 --validate-only，把改动告诉用户；删除不带 --confirm-token 时自动预演。
 
-确认：publish、pause、delete、settings update、content edit、content restore、homepage update、homepage publish、company settings update
+确认：publish、pause、delete、settings update、content edit、content restore、logic set、quota set、response import、response annotate、homepage update、homepage publish、company settings update
   会改变答题者能否填写、问卷或企业设置、题目或对外的页面，需要 --yes 或在终端交互确认（--validate-only 除外）。delete 另要用户在问卷星网页确认（见 survey delete --help），
   开启了发布验证的账号 publish、homepage publish 也要用户在网页确认（见 survey publish --help），--yes 不能代替网页确认。
   wjx agent mcp 不做本地确认：由宿主按工具注解（destructiveHint 等）请用户审批，
@@ -79,6 +79,8 @@ const SETTINGS_UPDATE_HELP = `
   会把答卷发到外部、公开结果、动用奖品资金或不可撤销的修改必须带 if_match
   （块名 → 版本，取自 settings get 或 --validate-only 回包的 data.versions）。
   先 --validate-only 查看 data.changes 与 data.effects，再带 --yes 正式修改。
+  若回包要求网页确认，请用户打开 data.confirmation.url。确认后保留原设置块，用预演返回的 data.versions 填 if_match，
+  去掉 --validate-only，带 --confirm-token <data.confirm_token> 和 --yes 正式提交。
 `;
 /** Extra help for `survey content edit`: the operations file and the version rule. */
 const CONTENT_EDIT_HELP = `
@@ -279,6 +281,8 @@ export function registerAgentCommands(program) {
         .description("读取问卷题目；要修改题目时用 --content-format full，回包 data.editing.version 作为修改的 --if-match")
         .argument("<survey_id>", "问卷编号")
         .option("--content-format <format>", "text（默认，适合阅读）、full（修改用，带 index 与 editing）、create（可直接作为 survey create 的 questions）")
+        .option("--include-page-html", "返回 AI 页面题的整页 HTML，需要 --content-format full")
+        .option("--include-js-code", "返回题目 JS 源码，需要 --content-format full")
         .option("--questions <range>", "题目编号范围，如 5、3-8、21-")
         .option("--language <code>", "多语言问卷的语言版本代码")
         .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
@@ -322,6 +326,60 @@ export function registerAgentCommands(program) {
         .action(async (surveyId, _opts, cmd) => {
         await runAgentOperationCommand(program, cmd, contentHistory, { survey_id: surveyId });
     });
+    const logic = survey.command("logic").description("读取或增量替换问卷逻辑");
+    const quota = survey.command("quota").description("读取或设置问卷配额");
+    const report = survey.command("report").description("查询逐题统计或交叉分析");
+    const response = agent.command("response").description("导入答卷与管理答卷备注");
+    const image = agent.command("image").description("生成图片并查询任务");
+    const user = agent.command("user").description("当前账号的资源");
+    // These operations have no client-side flow beyond their binding. Keep their
+    // detailed help in the same manifest used for the request.
+    function bind(command, path, positional) {
+        const binding = bindingFor(path);
+        if (positional)
+            command.argument(positional === "file" ? "[file]" : "<survey_id>", positional === "file" ? "本地答卷表格" : "问卷编号");
+        command.option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
+            .addHelpText("after", () => "\n" + (findAgentOperation(loadBundledAgentManifest(), binding.operation)?.description ?? "") + "\n")
+            .action(async (...args) => {
+            await runAgentOperationCommand(program, args.at(-1), binding, positional ? { [positional]: args[0] } : {});
+        });
+    }
+    bind(logic.command("get").description("读取逻辑 DSL 与当前版本"), "agent.survey.logic.get", "survey_id");
+    bind(logic.command("set").description("增量替换逻辑；未涉及的规则保留，同一显示目标的关联条件整组提交")
+        .option("--file <path>", "包含本次 logic { ... }; 模块的 DSL 文件")
+        .option("--if-match <version>", "logic get 返回的当前 version")
+        .option("--validate-only", "仅预演并列出变化，确认后用相同 DSL 和版本正式提交"), "agent.survey.logic.set", "survey_id");
+    bind(quota.command("get").description("读取问卷配额和版本"), "agent.survey.quota.get", "survey_id");
+    bind(quota.command("set").description("替换整份配额规则，空数组删除全部配额")
+        .option("--file <path>", "含 quotas 数组的 JSON 文件")
+        .option("--if-match <version>", "quota get 返回的当前 version")
+        .option("--validate-only", "校验并预演，不写入"), "agent.survey.quota.set", "survey_id");
+    bind(report.command("get").description("查询逐题统计或交叉分析")
+        .option("--kind <kind>", "statistics 或 cross")
+        .option("--topic <n>", "逐题统计的题号")
+        .option("--x-questions <list>", "自变量题号，逗号分隔")
+        .option("--group-by <dimension>", "交叉分析的系统分组，与 --x-questions 二选一")
+        .option("--y-questions <list>", "因变量题号，逗号分隔")
+        .option("--exclude-empty", "排除未作答项")
+        .option("--include-jump", "纳入跳题项"), "agent.survey.report.get", "survey_id");
+    bind(response.command("import").description("导入 xlsx、xls 或 csv；同一文件重复导入会新增答卷")
+        .option("--url <url>", "公网 HTTPS 下载链接，与本地文件二选一")
+        .option("--survey-id <id>", "追加到已有表单")
+        .option("--title <title>", "用文件新建问卷的标题")
+        .option("--type <type>", "新建问卷类型 survey 或 form")
+        .option("--validate-only", "仅校验，不导入答卷；本地文件会先上传"), "agent.response.import", "file");
+    bind(response.command("notes").description("读取指定答卷的备注，最多 100 份")
+        .option("--indexes <list>", "答卷序号，逗号分隔，可写区间")
+        .option("--ids <list>", "加密答卷编号，逗号分隔"), "agent.response.notes", "survey_id");
+    bind(response.command("annotate").description("写入或清除答卷备注，最多 100 份")
+        .option("--file <path>", "含 items 数组的 JSON 文件")
+        .option("--if-match <version>", "清除备注或发送短信时传预演返回的 if_match")
+        .option("--validate-only", "校验并预演，不写入"), "agent.response.annotate", "survey_id");
+    bind(image.command("generate").description("创建图片任务或按 task_id 查询；每次创建都是新任务")
+        .option("--prompt <text>", "生成提示词")
+        .option("--ratio <ratio>", "图片宽高比")
+        .option("--task-id <id>", "查询已有任务，不重新创建"), "agent.image.generate");
+    bind(user.command("ai-themes").description("列出当前账号可用的 AI 外观主题"), "agent.user.ai-themes");
     const settings = survey.command("settings").description("问卷设置与状态（智能体 API）");
     const settingsGet = bindingFor("agent.survey.settings.get");
     settings
@@ -339,6 +397,7 @@ export function registerAgentCommands(program) {
         .description("修改问卷设置（时间、答题密码、作答次数、提交控制、提交后显示、分享与查询、微信、自定义链接等）；需要 --yes 或交互确认")
         .argument("<survey_id>", "问卷编号")
         .option("--file <path>", "设置 JSON 文件：{\"<块名>\": {...}, \"if_match\": {...}}，内容原样作为请求体（写法见下方）")
+        .option("--confirm-token <token>", "网页确认后传回 data.confirm_token")
         .option("--validate-only", "只校验并返回改动清单、效果与版本，不写入（请求体 dry_run: true），不需要确认")
         .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
         .addHelpText("after", SETTINGS_UPDATE_HELP)
@@ -510,6 +569,7 @@ export function registerAgentCommands(program) {
         .command("upload")
         .description("上传本机文件：图片进图库，视频、音频、文档进多媒体素材库，实验嵌入题的 zip 归属问卷；直传到 OSS 后自动登记，返回 asset_id")
         .argument("<file>", "本地文件路径")
+        .option("--scene <scene>", "media_library（默认）、survey_responses_import（答卷导入文件）或 ai_theme_css（外观主题 CSS，必填 --survey-id）")
         .option("--purpose <purpose>", "image（默认，图片进图库）、video、audio、document（进多媒体素材库）、experiment（实验嵌入题的实验文件）或 online_sign（在线签署题的签署文件）")
         .option("--survey-id <id>", "--purpose experiment、online_sign 时必填：题目所在的问卷编号")
         .option("--experiment-type <type>", "--purpose experiment 时必填：jsPsych 或 PsychoPy")
@@ -594,7 +654,7 @@ export function registerAgentCommands(program) {
     });
     agent
         .command("login")
-        .description("保存个人访问令牌（wjx_pat_ 开头），供 wjx agent 命令与本地 MCP 使用")
+        .description("在本机输入并保存个人访问令牌（输入隐藏），供 wjx agent 命令与本地 MCP 使用")
         .option("--token <token>", "个人访问令牌；保存前检查格式、长度与校验码")
         .action(async (_opts, cmd) => {
         await runAgentLogin(program, cmd);

@@ -50,8 +50,10 @@ test("legacy logic sends just the requested target group, previews it and reuses
     assert.equal(JSON.parse(result.stdout).channel, "agent_api");
   }
   const since = f.requests().length;
-  const empty = await run(["--yes", ...update("")]);
-  assert.equal(empty.exitCode, 2);
+  for (const input of ["", "logic { };", "logic { /* clear */ };"]) {
+    const empty = await run(["--yes", ...update(input)]);
+    assert.equal(empty.exitCode, 2);
+  }
   assert.equal(f.requests().length, since);
 });
 
@@ -200,8 +202,8 @@ test("settings map only supplied fields while retaining unmodified daily windows
     if_match: { time: "vt", data_push: "vd", partner_limits: "vp" },
   });
   const rejected = await run(["--yes", "survey", "update-settings", "--vid", "42", "--msg_setting", '{"post_url_global":"https://example.test"}']);
-  assert.equal(rejected.exitCode, 2);
-  assert.match(JSON.parse(rejected.stderr).error.message, /post_url_global.*ApiKey/);
+  assert.equal(rejected.exitCode, 1);
+  assert.match(JSON.parse(rejected.stderr).error.message, /主账号.*ApiKey/);
   assert.equal(f.requests().length, 2);
 });
 

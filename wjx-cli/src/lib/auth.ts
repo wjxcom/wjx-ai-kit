@@ -100,8 +100,25 @@ export function inspectApiKey(globalOpts: CredentialOptions): {
   }
 }
 
-export function getCredentials(globalOpts: CredentialOptions): WjxCredentials {
-  const { credentials } = inspectApiKey(globalOpts);
-  if (!credentials) throw new CliError("AUTH_ERROR", "此功能需要 ApiKey。WJX_API_KEY 未设置；请使用 --api-key、WJX_API_KEY 或 wjx init --api-key 配置。");
+/** Guard OpenAPI-only commands as well as raw API calls. A supplied key is not proof of the Agent user's role. */
+export async function getCredentials(globalOpts: CredentialOptions, supplied?: WjxCredentials): Promise<WjxCredentials> {
+  const { resolveAgentToken, savedTokenProblem } = await import("./agent/credentials.js");
+  const active = resolveAgentToken();
+  const problem = savedTokenProblem(active);
+  if (problem) throw new CliError("AUTH_ERROR", problem);
+  const credentials = supplied ?? inspectApiKey(globalOpts).credentials;
+  if (!credentials) {
+    if (active.token) throw new CliError("AUTH_ERROR", "此功能仅支持主账号的 ApiKey。子账号只能使用自己的 AgentToken，请由主账号处理此操作。");
+    throw new CliError("AUTH_ERROR", "此功能需要主账号的 ApiKey。WJX_API_KEY 未设置，请使用 --api-key、WJX_API_KEY 或 wjx init --api-key 配置。");
+  }
+  if (active.token) {
+    const { fetchAgentAccount } = await import("./agent/credential-diagnostics.js");
+    const account = await fetchAgentAccount(active.token);
+    if (account.is_sub_account !== false) {
+      throw new CliError("AUTH_ERROR", account.is_sub_account === true
+        ? "子账号只能使用自己的 AgentToken。此功能需要 ApiKey，请由主账号处理。"
+        : "无法确认当前令牌属于主账号，未切换到 ApiKey。");
+    }
+  }
   return credentials;
 }

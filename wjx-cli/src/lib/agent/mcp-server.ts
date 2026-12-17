@@ -12,7 +12,7 @@ import { isAbsolute } from "node:path";
 import { CLI_CLIENT_NAME, CLI_CLIENT_VERSION } from "../client-info.js";
 import { uploadAssetFile } from "./asset-upload.js";
 import { AgentInputError, executeAgentOperation, getAgentBaseUrl, getAgentTimeoutMs } from "./client.js";
-import { AGENT_TOKEN_ENV, resolveAgentToken, savedTokenProblem } from "./credentials.js";
+import { agentTokenSetup, resolveAgentToken, savedTokenProblem } from "./credentials.js";
 import { envelopeText, type AgentEnvelope } from "./envelope.js";
 import { confirmationHint, errorEnvelope, missingTokenEnvelope } from "./failures.js";
 import {
@@ -156,7 +156,7 @@ async function callOperation(
     const baseUrl = getAgentBaseUrl(env);
     const timeoutMs = getAgentTimeoutMs(env);
     const credential = resolveAgentToken(env);
-    if (!credential.token) return missingTokenEnvelope(credential, isWrite);
+    if (!credential.token) return missingTokenEnvelope(credential, isWrite, operation.scope, env);
     // No idempotency key: a host that resends the same tool call is
     // deduplicated by the API content fingerprint. No automatic retries
     // either; the model sees retryable / retry_after_seconds and decides.
@@ -219,7 +219,7 @@ export async function runAgentMcpServer(options: {
   const server = createAgentMcpServer({ manifest, env, fetchImpl: options.fetchImpl });
   const credential = resolveAgentToken(env);
   if (!credential.token) {
-    const hint = savedTokenProblem(credential) ?? `未配置令牌：设置 ${AGENT_TOKEN_ENV} 或运行 wjx agent login。`;
+    const hint = savedTokenProblem(credential) ?? agentTokenSetup({ env }).hint;
     process.stderr.write(`[wjx agent mcp] ${hint}在此之前工具调用会返回 AUTH_REQUIRED。\n`);
   }
   await server.connect(new StdioServerTransport());

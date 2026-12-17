@@ -8,6 +8,7 @@ import {
   submitResponse,
   getWinners,
   modifyResponse,
+  parseScorePatch,
   get360Report,
   clearResponses,
   getSurvey,
@@ -110,7 +111,7 @@ function responseJid(row: ResponseRecord): string | undefined {
 
 const ANSWER_VALUE_KEYS = [
   "answer_score", "answerScore", "answer_value", "answerValue", "item_value", "itemValue",
-  "score", "score_value", "scoreValue", "value", "answer", "answer_text", "answerText", "content",
+  "score", "score_value", "scoreValue",
 ] as const;
 
 function answerValue(value: unknown): AnswerLookup {
@@ -180,33 +181,6 @@ function comparableAnswer(value: unknown): string {
   if (typeof value === "number" && Number.isFinite(value)) return String(value);
   if (typeof value === "boolean" || value === null) return String(value);
   try { return JSON.stringify(value); } catch { return String(value); }
-}
-
-/** Accept the documented JSON patch and the legacy q$answer wire shorthand. */
-function parseModifyAnswers(value: unknown): ResponseRecord {
-  if (typeof value !== "string" || value.trim() === "") {
-    throw new CliError("INPUT_ERROR", "--answers 必须是非空 JSON 对象（格式：{\"10000\":\"85\"}）");
-  }
-  try {
-    const parsed: unknown = JSON.parse(value);
-    const record = responseRecord(parsed);
-    if (record && Object.keys(record).length > 0) return record;
-  } catch {
-    // Keep accepting the pre-0.4 q$answer shorthand for compatibility.
-  }
-  const legacy: ResponseRecord = {};
-  for (const segment of value.split("}")) {
-    if (!segment) continue;
-    const separator = segment.indexOf("$");
-    if (separator <= 0) {
-      throw new CliError("INPUT_ERROR", "--answers 必须是合法 JSON 对象（或 q$answer 格式）");
-    }
-    const key = segment.slice(0, separator).trim();
-    if (!key) throw new CliError("INPUT_ERROR", "--answers 中存在空题号");
-    legacy[key] = segment.slice(separator + 1);
-  }
-  if (Object.keys(legacy).length > 0) return legacy;
-  throw new CliError("INPUT_ERROR", "--answers 必须是非空 JSON 对象（格式：{\"10000\":\"85\"}）");
 }
 
 function findResponseByJid(data: unknown, jid: unknown): ResponseRecord | undefined {
@@ -487,10 +461,10 @@ export function registerResponseCommands(program: Command): void {
   // --- modify ---
   response
     .command("modify")
-    .description("修改答卷")
+    .description("修改考试答卷中人工判分题的分数")
     .option("--vid <n>", "问卷ID", strictInt)
     .option("--jid <n>", "答卷ID", strictInt)
-    .option("--answers <s>", "答案数据")
+    .option("--answers <s>", '分数 JSON，如 {"10000":"8"}，键为题序 × 10000，矩阵题再加行号。兼容旧版 1$8')
     .action(async (_opts, cmd) => {
       await executeRuntimeAction(program, cmd, modifyResponse, (m) => {
         requirePositiveInt(m, "vid");
@@ -498,8 +472,12 @@ export function registerResponseCommands(program: Command): void {
         requireField(m, "answers");
         // Parse before the confirmation/transport boundary so malformed score
         // patches cannot trigger an unsafe write.
-        parseModifyAnswers(m.answers);
-        return { vid: m.vid, jid: m.jid, type: 1 as const, answers: m.answers };
+        try {
+          const scores = parseScorePatch(m.answers as string);
+          return { vid: m.vid, jid: m.jid, type: 1 as const, answers: JSON.stringify(scores) };
+        } catch (error) {
+          throw new CliError("INPUT_ERROR", "--answers " + (error as Error).message);
+        }
       }, {
         // A score update is unsafe and must establish that the target exists
         // before sending the write. The same target is read again afterwards
@@ -520,10 +498,11 @@ export function registerResponseCommands(program: Command): void {
         },
         requiredVerification: ["structure", "status"],
         postVerify: async (_result, input, credentials) => {
-          const requested = parseModifyAnswers(input.answers);
+          const requested = parseScorePatch(input.answers as string);
           let readBack;
           try {
             readBack = await queryResponses({
+              nocache: 1,
               vid: input.vid as number,
               jid: String(input.jid),
               page_index: 1,
@@ -722,7 +701,7 @@ export function registerResponseCommands(program: Command): void {
           return;
         }
 
-        const creds = getCredentials(globalOpts);
+        const creds = await getCredentials(globalOpts);
 
         const survey = await getSurvey(
           { vid: merged.vid as number, get_questions: true, get_items: true },

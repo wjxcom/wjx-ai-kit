@@ -333,14 +333,16 @@ test("local analytics reports no-data, anomaly heuristics, and non-statistical c
 });
 
 test("settings preservation and bulk contacts/admin/department/tag payloads remain inspectable", async () => {
-  const fixture = await startRoutedFixture(() => ({ result: true, data: { saved: true } }));
+  const fixture = await startRoutedFixture(({ action }) => ({ result: true, data: action === "1000003"
+    ? { api_setting: { limit_type: 0 }, sojumpparm_setting: { sojumpparm_activity_setting: { join_limit: 1 } } }
+    : { saved: true } }));
   try {
     const settingsArgs = [
       "--yes", "survey", "update-settings", "--vid", "700001",
       "--api_setting", '{"limit_type":1}',
       "--after_submit_setting", '{"show_thanks":true}',
       "--msg_setting", '{"post_url":"https://example.test/hook","quick_post":true}',
-      "--sojumpparm_setting", '{"params":[{"name":"source","type":0}]}',
+      "--sojumpparm_setting", '{"join_limit":2}',
       "--time_setting", '{"begin_time":"2026-01-01 00:00"}',
     ];
     const settingsResult = await fixture.run(settingsArgs);
@@ -367,6 +369,67 @@ test("settings preservation and bulk contacts/admin/department/tag payloads rema
     assert.deepEqual(bodies.find((body) => body.action === "1005004").users, '[{"userid":"u1","role":2}]');
     assert.deepEqual(bodies.find((body) => body.action === "1005102").depts, '["研发部/后端"]');
     assert.deepEqual(bodies.find((body) => body.action === "1005202").child_names, '["学历/本科"]');
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("settings reject unsupported fields before writing and verify nested link settings without cached reads", async () => {
+  const activity = { join_limit: 1, expiresec: "120", signature_verify: true, allow_queryresult: true, allow_edit_result: false };
+  const company = { join_limit: 5, expiresec: "360", signature_verify: false };
+  const fixture = await startRoutedFixture(({ action, requestNumber }) => {
+    if (action === "1000103") return { result: true, data: { saved: true } };
+    return { result: true, data: {
+      vid: 700001,
+      api_setting: requestNumber === 1 ? { limit_type: 0, passing_score: null } : { limit_type: -9999, passing_score: 60 },
+      after_submit_setting: { show_thanks: true, thank_words: requestNumber === 1 ? "old" : "new" },
+      sojumpparm_setting: {
+        sojumpparm_activity_setting: { ...activity, join_limit: requestNumber === 1 ? 1 : 2 },
+        sojumpparm_global_setting: company,
+      },
+      ...(requestNumber > 1 ? { time_setting: { begin_time: "2026-12-20 00:00:00" } } : {}),
+    } };
+  });
+  try {
+    const args = ["--yes", "survey", "update-settings", "--vid", "700001"];
+    for (const [group, field] of [["msg_setting", "email_subject"], ["api_setting", "api_state"],
+      ["time_setting", "time_open"], ["time_setting", "time_close"], ["sojumpparm_setting", "sjmid"]]) {
+      const error = problem(await fixture.run([...args, "--" + group, JSON.stringify({ [field]: 1 })]), field);
+      assert.equal(error.code, "INPUT_ERROR");
+      assert.ok(error.message.includes(field));
+    }
+    assert.equal(fixture.requests().length, 0);
+    const result = success(await fixture.run([...args, "--sojumpparm_setting", '{"join_limit":2}',
+      "--api_setting", '{"limit_type":-9999}',
+      "--after_submit_setting", '{"thank_words":"new"}', "--time_setting", '{"begin_time":"2026-12-20 00:00"}']), "settings");
+    assert.equal(result.verification.status, true);
+    const [pre, write, post] = fixture.requests().map(bodyOf);
+    assert.equal(String(pre.nocache), "1");
+    assert.equal(String(post.nocache), "1");
+    assert.deepEqual(JSON.parse(write.api_setting), { limit_type: -9999, passing_score: 60 });
+    assert.deepEqual(JSON.parse(write.sojumpparm_setting), { ...activity, join_limit: 2 });
+    const mismatch = problem(await fixture.run([...args, "--sojumpparm_setting", '{"join_limit":5}']), "wrong scope");
+    assert.equal(mismatch.outcome, "unknown");
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("settings refuse ambiguous global scope and missing snapshots before writing", async () => {
+  const fixture = await startRoutedFixture(() => ({ result: true, data: {
+    vid: 700001, sojumpparm_setting: { sojumpparm_activity_setting: { join_limit: 1 } },
+  } }));
+  try {
+    const args = ["--yes", "survey", "update-settings", "--vid", "700001"];
+    const bad = await fixture.run([...args, "--sojumpparm_setting", '{"global_set":"true","join_limit":2}']);
+    assert.equal(bad.exitCode, 2);
+    assert.equal(fixture.requests().length, 0);
+    for (const patch of [["--sojumpparm_setting", '{"global_set":true,"join_limit":2}'], ["--api_setting", '{"limit_type":1}']]) {
+      const result = await fixture.run([...args, ...patch]);
+      assert.equal(result.exitCode, 1);
+      assert.match(result.stderr, /已停止写入/);
+    }
+    assert.deepEqual(fixture.requests().map(actionOf), ["1000003", "1000003"]);
   } finally {
     await fixture.close();
   }

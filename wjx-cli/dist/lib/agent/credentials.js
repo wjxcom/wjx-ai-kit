@@ -1,10 +1,24 @@
 import { chmodSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { resolveProfile } from "../profiles.js";
 /** Environment variable holding an Agent API token (PAT or site access token). */
 export const AGENT_TOKEN_ENV = "WJX_TOKEN";
 /** Optional override for the file written by `wjx agent login`. */
 export const AGENT_TOKEN_PATH_ENV = "WJX_AGENT_TOKEN_PATH";
+/** Use the configured website for the user-facing link only. The API endpoint is independent. */
+export function agentTokenSetup(options = {}) {
+    const site = options.baseUrl ?? resolveProfile({ env: options.env, profile: options.profile }).baseUrl;
+    const parsed = site && URL.canParse(site) ? new URL(site) : undefined;
+    const origin = parsed && ["https:", "http:"].includes(parsed.protocol) ? parsed.origin : "https://www.wjx.cn";
+    const url = origin + "/NewWjx/manage/AgentTokens.aspx";
+    const permission = options.scope === "account:read" ? "查询账号能力和 AI 点数余额只需默认包含的 account:read"
+        : options.scope ? `请勾选 ${options.scope}` : "按用途选择权限，账号能力和 AI 点数余额使用默认包含的 account:read，点数用量和交易明细需要 points:read";
+    const hint = `首次使用智能体 API，请在 ${url} 创建个人访问令牌（AgentToken / PAT）。${permission}。`
+        + "在本机终端运行 wjx agent login，按提示粘贴令牌，再用 wjx agent capabilities 验证。请勿将令牌发到聊天中。"
+        + "自动化环境可设置 WJX_TOKEN。子账号只使用自己的 AgentToken。";
+    return { url, hint };
+}
 export const PAT_PREFIX = "wjx_pat_";
 export const PAT_RANDOM_LENGTH = 43;
 export const PAT_CHECKSUM_LENGTH = 6;
@@ -53,6 +67,14 @@ export function getAgentTokenPath(env = process.env) {
     const configured = env[AGENT_TOKEN_PATH_ENV]?.trim();
     return configured || join(homedir(), ".wjx-agent-token");
 }
+/** A configured token file needs attention; absence alone permits offline previews. */
+export function savedTokenProblem(credential) {
+    if (credential.source === "unreadable-file")
+        return "无法读取个人访问令牌文件；请检查 WJX_AGENT_TOKEN_PATH 和文件读取权限，或设置 WJX_TOKEN。";
+    if (credential.source === "invalid-file")
+        return "个人访问令牌文件格式无效。请运行 wjx init --token <pat> 重新保存，或设置 WJX_TOKEN。";
+    return undefined;
+}
 /** `WJX_TOKEN` wins over the saved PAT. The OpenAPI ApiKey is never consulted. */
 export function resolveAgentToken(env = process.env) {
     const fromEnv = env[AGENT_TOKEN_ENV]?.trim();
@@ -66,7 +88,7 @@ export function resolveAgentToken(env = process.env) {
     catch (error) {
         if (error.code === "ENOENT")
             return { source: "missing", path };
-        throw error;
+        return { source: "unreadable-file", path };
     }
     try {
         const parsed = JSON.parse(raw);

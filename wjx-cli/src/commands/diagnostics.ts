@@ -3,8 +3,8 @@ import { createRequire } from "node:module";
 import { listSurveys } from "wjx-api-sdk";
 import { inspectApiKey } from "../lib/auth.js";
 import { CliError, ensureApiSuccess } from "../lib/errors.js";
-import { AGENT_TOKEN_SETUP, personalAccessTokenProblem, resolveAgentToken, savedTokenProblem } from "../lib/agent/credentials.js";
-import { checkPersonalToken } from "../lib/agent/credential-diagnostics.js";
+import { agentTokenSetup, PAT_PREFIX, personalAccessTokenProblem, resolveAgentToken, savedTokenProblem } from "../lib/agent/credentials.js";
+import { checkAgentToken, checkPersonalToken } from "../lib/agent/credential-diagnostics.js";
 import { loadConfig, getConfigPath } from "../lib/config.js";
 import { resolveProfile } from "../lib/profiles.js";
 import { executeRuntimeLocal } from "../lib/runtime/executor.js";
@@ -25,29 +25,13 @@ async function checkCredentials(options: { apiKey?: string; profile?: string }) 
   let total: unknown = null;
   let error: unknown;
   const apiCheck: Check = { check: "API 连接", status: "skip", detail: "ApiKey 未设置，跳过" };
-  const patCheck: Check = { check: "个人访问令牌", status: "info", detail: "未配置。" + AGENT_TOKEN_SETUP };
+  const patCheck: Check = { check: "个人访问令牌", status: "info", detail: "未配置。" + agentTokenSetup({ baseUrl: key.profile.baseUrl, profile: options.profile }).hint };
   let identity: Awaited<ReturnType<typeof checkPersonalToken>> | undefined;
-  const format = pat.token ? (personalAccessTokenProblem(pat.token) ? "invalid" : "pat") : undefined;
-  checks.push({ check: "WJX_API_KEY", status: key.credentials ? "ok" : pat.token ? "info" : "fail",
-    detail: key.source ?? "未配置；企业集成及部分旧命令需要 ApiKey，可用 wjx init --api-key <key> 配置。" });
-  if (key.credentials) {
-    try {
-      const result = await listSurveys({ page_index: 1, page_size: 1 }, key.credentials);
-      ensureApiSuccess(result);
-      const raw = result as unknown as Record<string, unknown>;
-      const payload = result.data as Record<string, unknown> | undefined;
-      total = raw.total ?? raw.Total ?? payload?.total_count ?? null;
-      apiCheck.status = "ok";
-      apiCheck.detail = "正常";
-    } catch (err) {
-      error = err;
-      apiCheck.status = "fail";
-      apiCheck.detail = err instanceof Error ? err.message : "API 请求失败";
-    }
-  }
+  const format = pat.token ? (pat.source === "env" && !pat.token.startsWith(PAT_PREFIX) ? "agent_token"
+    : personalAccessTokenProblem(pat.token) ? "invalid" : "pat") : undefined;
   if (pat.token) {
     try {
-      identity = await checkPersonalToken(pat.token);
+      identity = pat.source === "env" ? await checkAgentToken(pat.token) : await checkPersonalToken(pat.token);
       patCheck.status = "ok";
       patCheck.detail = "已验证";
     } catch (err) {
@@ -63,12 +47,34 @@ async function checkCredentials(options: { apiKey?: string; profile?: string }) 
     }
     if (patCheck.status === "fail" || !key.credentials) error ??= new CliError("AUTH_ERROR", patCheck.detail);
   }
+  checks.push(patCheck);
+  const allowKey = pat.source === "missing" || identity?.account.is_sub_account === false;
+  if (allowKey) {
+    checks.push({ check: "WJX_API_KEY", status: key.credentials ? "ok" : pat.token ? "info" : "fail",
+      detail: key.source ?? "未配置。企业集成及部分旧命令需要 ApiKey，可用 wjx init --api-key <key> 配置。" });
+    if (key.credentials) {
+      try {
+        const result = await listSurveys({ page_index: 1, page_size: 1 }, key.credentials);
+        ensureApiSuccess(result);
+        const raw = result as unknown as Record<string, unknown>;
+        const payload = result.data as Record<string, unknown> | undefined;
+        total = raw.total ?? raw.Total ?? payload?.total_count ?? null;
+        apiCheck.status = "ok";
+        apiCheck.detail = "正常";
+      } catch (err) {
+        if (!identity) error = err;
+        apiCheck.status = "fail";
+        apiCheck.detail = err instanceof Error ? err.message : "API 请求失败";
+      }
+    }
+    checks.push(apiCheck);
+  }
   return {
-    checks: [...checks, apiCheck, patCheck], error, total,
-    api_key: { source: key.source ?? null, status: apiCheck.status },
+    checks, error, total,
+    api_key: { source: allowKey ? key.source ?? null : null, status: apiCheck.status },
     agent_token: { source: pat.source, format: format ?? (pat.source === "invalid-file" ? "invalid" : null),
       status: patCheck.status, ...identity },
-    legacy_command_channel: key.credentials ? "openapi" : pat.token ? "agent_api" : null,
+    legacy_command_channel: identity ? "agent_api" : allowKey && key.credentials ? "openapi" : null,
   };
 }
 

@@ -12,6 +12,7 @@ import type { RuntimeStreams } from "../runtime/streams.js";
 import type { RequestPlan } from "../runtime/types.js";
 import { assetUploadArgs, assetUploadPreview, finishAssetUpload, inspectAssetFile } from "./asset-upload.js";
 import { runBrowserConfirmedWrite } from "./browser-confirmation.js";
+import { agentTokenSetup } from "./credentials.js";
 import { AgentInputError, acceptsIdempotencyKey, buildAgentRequest, executeAgentOperation, getAgentBaseUrl, getAgentTimeoutMs, MAX_AGENT_RETRIES, toDryRunPlan } from "./client.js";
 import { AGENT_EXIT_CODES, agentExitCode, type AgentEnvelope } from "./envelope.js";
 import { findAgentOperation, loadBundledAgentManifest } from "./manifest.js";
@@ -77,6 +78,15 @@ export function legacyReplacement(command: string, input: Fields): string | unde
   if (command === "survey.update" && (!input.dsl || input.jsonl !== undefined || input.title !== undefined ||
     input.atype !== undefined || input.optionalTitles !== undefined || input.allowBreakingChanges === true || input.publish === false)) return undefined;
   if (command === "survey.delete" && input.completely_delete === true) return undefined;
+  if (command === "survey.update-settings") {
+    const hasField = (group: string, names: string[]) => {
+      const value = input[group];
+      const patch = object(typeof value === "string" ? JSON.parse(value) : value);
+      return names.some(name => Object.hasOwn(patch, name));
+    };
+    if (hasField("msg_setting", ["quick_post", "post_url_global"])
+      || hasField("after_submit_setting", ["show_scores", "invalid_answer_words"])) return undefined;
+  }
   if (command === "survey.create-ai-page" && input.creater !== undefined) return undefined;
   return command === "survey.status" ? `wjx agent survey ${STATES[Number(input.state)]}` : replacement;
 }
@@ -84,7 +94,7 @@ export function legacyReplacement(command: string, input: Fields): string | unde
 function choice(value: unknown, names: Readonly<Record<number, string>>, field: string): string | undefined {
   if (value === undefined) return undefined;
   const name = names[Number(value)];
-  if (!name) throw new CliError("INPUT_ERROR", `${field}=${value} 没有对应的智能体 API 取值，请配置 ApiKey 或使用 wjx agent。`);
+  if (!name) throw new CliError("INPUT_ERROR", `${field}=${value} 没有对应的智能体 API 取值，请改用 wjx agent，或由主账号使用 ApiKey。`);
   return name;
 }
 
@@ -116,7 +126,7 @@ function createArgs(i: Fields): Fields {
   const inferred = questions.some((q) => EXAM_QTYPES.has(q.qtype)) ? 6 : hasVoteJsonlQtype(jsonl) ? 3 : inferAtypeFromTitle(String(title)) ?? 1;
   for (const row of rows.filter((q) => q.qtype === "问卷基础信息")) {
     for (const key of Object.keys(row)) if (!["qtype", "title", "atype", "introduction", "language"].includes(key)) {
-      throw new CliError("INPUT_ERROR", `问卷基础信息字段 ${key} 没有对应的智能体 API 字段，请配置 ApiKey 或改用 wjx agent survey create。`);
+      throw new CliError("INPUT_ERROR", `问卷基础信息字段 ${key} 没有对应的智能体 API 字段，请改用 wjx agent survey create，或由主账号使用 ApiKey。`);
     }
   }
   const optional = new Set((Array.isArray(i.optionalTitles) ? i.optionalTitles as string[] : [])
@@ -182,7 +192,7 @@ function legacyError(e: AgentEnvelope): CliError {
     next_actions: e.next_actions, request_id: e.request_id, error_id: e.error_id, errors: e.errors, data: e.data,
     ...(upgrade ? { upgrade_required: true, min_client_version: upgrade.minClientVersion, upgrade_command: upgrade.command, hint: formatUpgradeHint(upgrade) } : {}),
     ...(scopes?.length ? { missing_scopes: [...new Set(scopes)] } : {}),
-    ...(code === "AUTH_ERROR" ? { token_url: "https://www.wjx.cn/NewWjx/manage/AgentTokens.aspx" } : {}) });
+    ...(code === "AUTH_ERROR" ? { token_url: agentTokenSetup().url } : {}) });
 }
 
 interface Execution {
@@ -191,10 +201,13 @@ interface Execution {
   token?: string;
   options: OutputOpts & { dryRun?: boolean; nonInteractive?: boolean; yes?: boolean };
   streams: RuntimeStreams;
+  canSwitch: () => Promise<boolean>;
   confirm: (request?: { outward?: boolean; afterPreview?: boolean; requireFresh?: boolean }) => Promise<unknown>;
 }
 
-export async function executeLegacyAgent({ command, input, options, token, streams, confirm }: Execution): Promise<void> {
+export async function executeLegacyAgent({ command, input, options, token, streams, confirm, canSwitch }: Execution): Promise<void | "openapi"> {
+  let wrote = false;
+  let readOrPreview = false;
   const dry = options.dryRun === true;
   let last: AgentEnvelope | undefined, createdId: string | undefined, step: string | undefined;
   const plans: RequestPlan[] = [];
@@ -217,13 +230,16 @@ export async function executeLegacyAgent({ command, input, options, token, strea
         plans.push(toDryRunPlan(op, buildAgentRequest(op, preview, opts)));
         return {};
       }
+      readOrPreview = op.method === "GET" || args.dry_run === true;
       if (name === "survey_delete") {
         const result = await runBrowserConfirmedWrite({ operation: op, execute: opts, args, commandWords: "agent survey delete",
           confirm: () => confirm({ outward: true }), cancelled: () => new CliError("CONFIRMATION_REQUIRED", "已取消删除"),
           interactive, input: streams.stdin, output: interactive ? streams.stderr : new Writable({ write(_chunk, _encoding, done) { done(); } }) });
         return dataOf(result.envelope);
       }
-      return dataOf((await executeAgentOperation(op, args, opts)).envelope);
+      const data = dataOf((await executeAgentOperation(op, args, opts)).envelope);
+      if (!readOrPreview) wrote = true;
+      return data;
     };
     const version = (value: unknown, label: string): string => {
       if (dry) return `<${label}>`;
@@ -384,6 +400,12 @@ export async function executeLegacyAgent({ command, input, options, token, strea
     if (dry) formatOutput({ ...renderDryRun(plans), channel: "agent_api" }, options);
     else formatOutput({ ok: true, channel: "agent_api", data, request_id: last?.request_id }, options);
   } catch (e) {
+    // Only a specific channel limitation permits switching. Account policy,
+    // confirmation, version conflicts and uncertain writes retain their original error.
+    if (!dry && !wrote && !createdId && last && !last.ok &&
+        ["INSUFFICIENT_SCOPE", "UNSUPPORTED_OPERATION", "OPERATION_NOT_SUPPORTED"].includes(last.code) &&
+        (last.write_state === "not_written" || (readOrPreview && last.write_state === undefined)) &&
+        await canSwitch()) return "openapi";
     const error = e instanceof AgentInputError ? new CliError("INPUT_ERROR", e.message) : e;
     if (createdId && error instanceof Error) {
       const details = error instanceof CliError ? error.details : undefined;

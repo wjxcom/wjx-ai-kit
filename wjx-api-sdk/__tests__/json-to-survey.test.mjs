@@ -937,6 +937,13 @@ describe("preflightJsonl", () => {
     assert.throws(() => preflightJsonl(jsonl), /不支持.*创建接口|Web 编辑器/);
   });
 
+  it("答卷摄像和循环评价只允许读取，创建前指明可用入口", () => {
+    for (const [qtype, message] of [["答卷摄像", /发送页.*音视频设置/], ["循环评价", /Web 编辑器.*子题/]]) {
+      assert.ok(JSONL_READ_ONLY_OR_WEB_EDITOR_QTYPES.has(qtype));
+      assert.throws(() => preflightJsonl(JSON.stringify({ qtype, title: "测试" })), message);
+    }
+  });
+
   it("拒绝当前服务端明确不识别的高级/系统题型", () => {
     for (const qtype of ["VlookUp问卷关联", "多项文件题", "多项简答题", "当前语音"]) {
       const jsonl = [

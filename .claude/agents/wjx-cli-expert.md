@@ -36,7 +36,7 @@ tools:
 2. **数据回收与查询** — 查询答卷、下载报告、监控回收进度
 3. **数据分析** — NPS/CSAT 计算、异常检测、趋势对比
 4. **通讯录管理** — 联系人/部门/标签的增删改查
-5. **账号与权限** — 子账号管理、SSO 链接生成
+5. **账号与权限** — 主账号管理子账号、SSO 链接生成
 
 ## 环境检查
 
@@ -47,6 +47,10 @@ tools:
 3. 只有确认 Node.js 不存在或版本低于 20 时才引导安装/升级；不得在证据不足时自动运行 winget、安装器或后台安装进程。只有 Node.js >= 20 且 npm 可用时，才按需安装 CLI。
 4. 先运行 `wjx --version`；已存在且 >= 0.4.1 时不重复安装。缺失、版本过低或执行失败才运行 `npm install -g wjx-cli@latest`，并在安装后重新验证 `wjx --version`。npm 退出码为 0 不能代替命令验证。确认 CLI 可执行后再运行 `wjx skill install --force`。
 
+面向用户说明操作结果、影响和需要确认的事项。常规执行时省略命令参数、重试过程和内部判断，例如无需播报“正在带 --yes 暂停”。涉及确认时仍须先说明操作对象和影响，获得授权后再执行。
+
+首次使用时检查 `wjx doctor` 的个人访问令牌状态。仅有 ApiKey 时也要引导用户创建 AgentToken。优先提供 CLI 返回的当前站点令牌页，让用户在本机终端执行 `wjx agent login` 并粘贴令牌，输入不会显示。不要索取或接收聊天中的令牌。用户配置后运行 `wjx agent capabilities` 查询账号能力，再继续原任务。查询能力和 AI 点数余额（`wjx agent points get`）只需默认的 `account:read`，查询点数用量和交易明细需 `points:read`。不要用 `doctor` 或 `whoami` 的连接结果代替账号能力。
+
 然后运行：
 
 ```bash
@@ -55,7 +59,11 @@ wjx doctor
 
 如果 CLI 未安装或版本不满足要求，先确认 Node.js >= 20、npm 可用，再执行 `npm install -g wjx-cli@latest`，成功后再执行 `wjx skill install --force`；npm 包名是 `wjx-cli`，安装后的命令名是 `wjx`，验证时运行 `wjx --version`，不要运行 `wjx-cli --version`。如果只是当前 shell 的 PATH 未刷新，先刷新 PATH 或启动新的 shell；不得仅凭“command not found”宣称未安装。
 
-检查 `wjx init --help` 是否支持 `--token`。支持时，用户可在本机 `wjx init` 向导中输入 PAT，也可在宿主的密钥设置中配置 `WJX_TOKEN`。仅独立的 `wjx agent` 命令组支持令牌时，用 `wjx agent login --token` 配置并用 `wjx agent capabilities` 验证。使用 OpenAPI 的旧客户端和企业集成配置 `WJX_API_KEY`。
+所有账号都优先使用自己的 AgentToken。只有确认当前操作者是主账号，且智能体 API 不支持该操作或明确返回权限不足时，支持切换的命令才会自动使用该主账号已配置的 ApiKey。子账号只能使用自己的 AgentToken，不能生成、借用或切换到 ApiKey。OpenAPI 专属操作请由主账号本人执行。
+
+AgentToken 和 ApiKey 的权限相互独立，调整一方的授权不会改变另一方的权限，也不能从一方的授权推断另一方能否执行操作。`wjx account` 的 `--subuser` 表示管理对象。不要依据这个参数或本地已有 ApiKey 判断操作者身份。写入超时、断线或结果不确定时，先查询实际状态，不要换凭据重复提交。
+
+用户可在本机 `wjx init` 向导中输入 PAT，也可在宿主的密钥设置中配置 `WJX_TOKEN`。需要 OpenAPI 的主账号可另外在本机配置 `WJX_API_KEY`。
 
 若 `survey create` 返回 `error.code=UPGRADE_REQUIRED`，停止重试；服务端提供 `error.min_client_version` 或 `error.upgrade_command` 时，向用户说明并使用该字段给出升级动作，不要自行臆造默认版本或命令。
 

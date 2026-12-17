@@ -4,15 +4,16 @@
 
 ## 安装
 
-当前版本为 `0.4.7`。本文的双凭据诊断和旧命令自动切换适用于 `wjx init --help` 中有 `--token` 的版本；如果已安装的版本只有 `--api-key`，可继续使用原有的 OpenAPI 流程。安装 CLI：
+当前版本为 `0.4.7`。首次使用请配置自己的个人访问令牌（AgentToken / PAT）。已安装的 CLI 如果不支持 `wjx agent login`，请先升级。
 
 > 通过 AI 安装并启用 wjx-cli：先执行 `npm install -g wjx-cli@latest`，成功后再执行 `wjx skill install --force`；安装后命令名是 `wjx`，请用 `wjx --version` 验证，不要运行 `wjx-cli --version`。
 
 ```bash
 npm install -g wjx-cli@latest
 wjx skill install --force
-wjx init
+wjx agent login
 wjx doctor
+wjx agent capabilities
 ```
 
 ### 让 AI 自动完成安装
@@ -28,10 +29,10 @@ wjx doctor
 
 2. Node.js >= 20 且 npm 可用后，先检查 `wjx --version`。若 wjx 已存在且版本 >= 0.4.1，跳过重复安装；若 wjx 缺失、版本过低或执行失败，才执行 `npm install -g wjx-cli@latest`。npm 包名是 `wjx-cli`，安装后的命令名是 `wjx`；npm 退出码为 0 不等于安装完成，必须刷新 PATH（如有需要）并再次运行 `wjx --version`。每个命令都要读取自身的真实退出码，不要用 `head`/`tail` 管道的退出码代替。禁止运行 `wjx-cli --version`。确认 CLI 可执行后，再执行 `wjx skill install --force`，并确认技能文件已落盘。
 
-3. 处理问卷或 AI 主页时，引导我在 https://www.wjx.cn/NewWjx/manage/AgentTokens.aspx 创建个人访问令牌，按用途授权，并在终端的 wjx init 向导中粘贴令牌。如果当前版本只有独立的 wjx agent 命令组支持令牌，使用 wjx agent login --token 或 WJX_TOKEN 配置，然后运行 wjx agent capabilities 验证。
-   企业通讯录、子账号等操作需要 API Key。公网获取入口是 https://www.wjx.cn/weixinlogin.aspx?redirecturl=%2Fnewwjx%2Fmanage%2Fuserinfo.aspx%3FshowApiKey%3D1，私有化部署用户换成自己的域名。等我在本机终端或宿主的凭据设置中配置好 Key，再继续验证。
+3. 首次使用时，引导我在 https://www.wjx.cn/NewWjx/manage/AgentTokens.aspx 创建个人访问令牌（AgentToken / PAT），私有化部署用户使用本机配置的域名。已有 ApiKey 也需另行配置令牌。在本机终端运行 wjx agent login，粘贴令牌（输入隐藏），或在 wjx init 向导中输入。不要让我把令牌发到聊天里。运行 wjx agent capabilities 验证。查询账号能力和点数余额只需默认的 account:read，用量和明细需要 points:read。
+   所有账号都优先使用自己的 AgentToken。只有确认当前操作者是主账号，且智能体 API 不支持该操作或明确返回权限不足时，支持切换的命令才会自动使用该主账号已配置的 ApiKey。子账号只能使用自己的 AgentToken，不能生成、借用或切换到 ApiKey。OpenAPI 专属操作请由主账号本人执行。
 
-4. 参数模式支持 wjx init --token <pat> 和 wjx init --api-key <key>，两种可同时配置；私有化部署的 OpenAPI 加 --base-url https://<我的域名>。不要在回复、日志或文件中回显完整 API Key 或令牌。
+4. AgentToken 和 ApiKey 的权限相互独立，调整一方的授权不会改变另一方的权限，也不能从一方的授权推断另一方能否执行操作。只有确认我是主账号并需要 OpenAPI 时，才引导我在本机额外配置自己的 ApiKey。私有化部署的 OpenAPI 加 --base-url https://<我的域名>。不要在回复、日志或文件中回显完整 API Key 或令牌。
 
 5. 运行 `wjx doctor` 检查凭据来源、通道和连接；只配置一种凭据时，另一种未配置不影响该通道。需要查询权限范围、到期时间或缺少的权限时运行 wjx whoami。
 
@@ -49,7 +50,7 @@ npm run build --workspace=wjx-cli
 npm link ./wjx-cli
 ```
 
-要求 Node.js 20+。私有化部署在初始化时追加 `--base-url`，例如 `wjx init --api-key "你的问卷星 API Key" --base-url "https://你的域名"`。多租户场景使用 `--profile <name>`，profile 的地址会按请求传给 SDK，不会与其他并发请求串用。API Key 请勿提交到仓库、日志或公共对话。
+要求 Node.js 20+。私有化部署用 `WJX_AGENT_BASE_URL` 指定智能体 API 站点。主账号需要 OpenAPI 时可从[本账号的 ApiKey 获取页](https://www.wjx.cn/weixinlogin.aspx?redirecturl=%2Fnewwjx%2Fmanage%2Fuserinfo.aspx%3FshowApiKey%3D1)获取并在本机配置 `WJX_API_KEY`，私有化部署使用自己的域名和 `--base-url`。`--profile <name>` 用于选择 OpenAPI 配置。
 
 ## 常用命令
 
@@ -69,12 +70,16 @@ JSON 是默认输出；`--format table` 只用于人工查看；`--stdin` 接收
 
 ## 智能体 API（`wjx agent`）
 
-`wjx agent` 命令只使用个人访问令牌。已有脚本可以继续用旧命令：已配 ApiKey 时仍走 OpenAPI；没有 ApiKey 时，[迁移对照表](CHANGELOG.md#旧命令迁移对照)中支持的用法走智能体 API。比如 `wjx survey list` 两种凭据都可用，企业通讯录、彻底删除问卷、按条件下载答卷等仍需 ApiKey。旧命令走智能体 API 时保留原输出格式和退出码，成功结果带 `channel: "agent_api"`、`request_id`，`data` 内是智能体 API 的字段。OpenAPI 成功调用的替代提示写到 stderr，设 `WJX_SUPPRESS_DEPRECATION=1` 可关闭。
+所有账号都优先使用自己的 AgentToken。只有确认当前操作者是主账号，且智能体 API 不支持该操作或明确返回权限不足时，支持切换的命令才会自动使用该主账号已配置的 ApiKey。子账号只能使用自己的 AgentToken，不能生成、借用或切换到 ApiKey。OpenAPI 专属操作请由主账号本人执行。
+
+AgentToken 和 ApiKey 的权限相互独立，调整一方的授权不会改变另一方的权限，也不能从一方的授权推断另一方能否执行操作。`wjx agent capabilities` 可查询当前账号和令牌的授权范围。主账号使用 `wjx account list` 管理子账号时，列表中的子账号是管理对象。写入超时、断线或结果不确定时，先查询实际状态，不要换凭据重复提交。
+
+`wjx survey` 和 `wjx response count` 等兼容命令支持自动选择凭据。`wjx agent` 指定智能体 API，`wjx api` 指定 OpenAPI。兼容命令自动切换后，JSON 成功结果带 `channel: "openapi"`。使用智能体 API 时成功结果带 `channel: "agent_api"`、`request_id`，`data` 内是智能体 API 的字段。OpenAPI 成功调用的替代提示写到 stderr，设 `WJX_SUPPRESS_DEPRECATION=1` 可关闭。
 
 用 `wjx reference agent` 离线列出当前 CLI 支持的智能体 API 命令、操作名和基础权限；每一项都给出查看请求和响应结构的命令，例如 `wjx schema agent.survey.create` 和 `wjx schema agent.survey.logic.set`。
 
 ```bash
-wjx agent login --token "你的个人访问令牌"
+wjx agent login
 wjx agent capabilities --qtypes 单选,矩阵量表
 wjx agent capabilities --guide research_spec   # 按调研需求表建卷：需求表写法与问卷星设置的对应关系、建卷流程
 wjx agent survey create --file survey.json --validate-only

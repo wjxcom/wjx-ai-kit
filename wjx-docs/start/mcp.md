@@ -5,7 +5,8 @@ MCP 适用于原生支持 Model Context Protocol 的客户端。若客户端只�
 ## 前置条件
 
 - Node.js 20 或更高版本（仅本地 stdio 模式）
-- 问卷星 OpenAPI API Key（仅本地 stdio 模式）
+- 使用个人令牌的本地 MCP 请先运行 `wjx agent login`，再以 `wjx agent mcp` 启动。子账号只能使用自己的 AgentToken。
+- 下文的 `wjx-mcp-server` 使用 OpenAPI，由主账号配置自己的 ApiKey。
 - Claude Desktop、Claude Code、Cursor 等 MCP 客户端
 - 已部署 HTTP 服务分配的访问令牌（HTTP 模式）
 

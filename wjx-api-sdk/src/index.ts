@@ -134,6 +134,7 @@ export {
   getFileLinks,
   getWinners,
   modifyResponse,
+  parseScorePatch,
   get360Report,
   clearResponses,
 } from "./modules/response/client.js";

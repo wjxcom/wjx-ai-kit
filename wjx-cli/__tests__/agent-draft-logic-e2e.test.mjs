@@ -59,6 +59,11 @@ async function runScenario(t, base, token, dir, { logic, settings }) {
     const result = await new Promise(resolve => execFile(process.execPath,
       [cli, "--non-interactive", "--format", "json", ...args], { env, timeout: 90_000 },
       (error, stdout, stderr) => resolve({ exit: error ? error.code : 0, stdout, stderr })));
+    if (expectedError === "INPUT_ERROR") {
+      assert.equal(result.exit, 2, label);
+      assert.equal(JSON.parse(result.stderr).error.code, expectedError);
+      return;
+    }
     let response;
     try { response = JSON.parse(result.stdout); } catch {
       assert.fail(label + " returned no JSON on stdout (exit " + result.exit + stderrDiagnostic(result.stderr) + ")");
@@ -112,8 +117,8 @@ async function checkLogic(call, id, dir) {
   await update("replace one target", moduleOf(changedRule));
   const after = await read(changedRule, retainedRule);
   assert.notEqual(after, before);
-  const noop = await update("apply empty module", moduleOf());
-  assert.equal(noop.changed, false);
+  await call("reject empty module", ["survey", "update", "--vid", id, "--yes", "--dsl",
+    JSON.stringify({ logic: moduleOf() })], "INPUT_ERROR");
   assert.equal(await read(changedRule, retainedRule), after);
   await writeFile(staleFile, moduleOf(firstRule));
   await call("reject stale preview", ["agent", "survey", "logic", "set", id, "--file", staleFile,
@@ -209,7 +214,7 @@ test("draft logic and settings acceptance exercises incremental changes and stal
   t.diagnostic("local draft acceptance mode: " + JSON.stringify(mode));
   await runScenario(t, fixture.baseUrl, token, fixture.tempDir, mode);
   assert.equal(routes.filter(route => route.startsWith("POST ")).length, 1);
-  const modules = [moduleOf(firstRule, retainedRule), moduleOf(changedRule), moduleOf()];
+  const modules = [moduleOf(firstRule, retainedRule), moduleOf(changedRule)];
   if (mode.logic) {
     assert.deepEqual(writes, [...modules.flatMap((logic, n) => [
       { logic, if_match: versions[n], dry_run: true }, { logic, if_match: versions[n] },

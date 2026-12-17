@@ -101,8 +101,9 @@ export function enrichSurveyListOutput(data) {
         },
     };
 }
-export function formatOutput(data, opts) {
-    const envelope = toResultEnvelope(data);
+export function formatOutput(data, opts, channel) {
+    const result = toResultEnvelope(data);
+    const envelope = channel ? { ...result, channel } : result;
     const format = opts.format ?? "json";
     validateOutputFormat(opts);
     if (format === "json")

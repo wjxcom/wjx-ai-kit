@@ -1,7 +1,7 @@
 import { CliError, detectUpgradeRequirement, formatUpgradeHint } from "../errors.js";
 import { AGENT_COMMAND_BINDINGS } from "./bindings.js";
 import { executeAgentOperation, getAgentBaseUrl, getAgentTimeoutMs } from "./client.js";
-import { AGENT_TOKEN_SETUP, personalAccessTokenProblem } from "./credentials.js";
+import { agentTokenSetup, personalAccessTokenProblem } from "./credentials.js";
 import { agentExitCode, AGENT_EXIT_CODES } from "./envelope.js";
 import { findAgentOperation, loadBundledAgentManifest } from "./manifest.js";
 
@@ -9,6 +9,10 @@ import { findAgentOperation, loadBundledAgentManifest } from "./manifest.js";
 export async function checkPersonalToken(token: string) {
   const problem = personalAccessTokenProblem(token);
   if (problem) throw new CliError("INPUT_ERROR", problem);
+  return checkAgentToken(token);
+}
+
+export async function readCapabilities(token: string) {
   const manifest = loadBundledAgentManifest();
   const capabilities = findAgentOperation(manifest, "capabilities_get");
   if (!capabilities) throw new CliError("API_ERROR", "内置清单缺少 capabilities_get");
@@ -23,10 +27,20 @@ export async function checkPersonalToken(token: string) {
     }
     const auth = agentExitCode(envelope) === AGENT_EXIT_CODES.reauthorize;
     throw new CliError(auth ? "AUTH_ERROR" : "API_ERROR",
-      `个人访问令牌检查失败：${envelope.code}${auth ? "。" + AGENT_TOKEN_SETUP : ""}`,
+      `个人访问令牌检查失败：${envelope.code}${auth ? "。" + agentTokenSetup().hint : ""}`,
       { agent_code: envelope.code, request_id: envelope.request_id });
   }
-  const data = envelope.data as { account?: { plan?: string }; token?: { scopes?: unknown; expires_at?: string } } | null;
+  return envelope.data as { account?: { plan?: string; is_sub_account?: boolean }; token?: { scopes?: unknown; expires_at?: string } } | null;
+}
+
+/** Routing uses the server's identity, including for site tokens supplied via WJX_TOKEN. */
+export async function fetchAgentAccount(token: string) {
+  return (await readCapabilities(token))?.account ?? {};
+}
+
+export async function checkAgentToken(token: string) {
+  const manifest = loadBundledAgentManifest();
+  const data = await readCapabilities(token);
   const scopes = data?.token?.scopes;
   if (typeof data?.account?.plan !== "string" || !Array.isArray(scopes) || !scopes.every((s): s is string => typeof s === "string")) {
     throw new CliError("API_ERROR", "capabilities_get 回包缺少账号或令牌权限，无法确认身份");

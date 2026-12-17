@@ -1861,6 +1861,22 @@ describe("wjx agent CLI", () => {
     }
   });
 
+  test("first use directs users to the configured site and explains the operation's required scope", async () => {
+    await withAgentFixture(envelope(), async ({ fixture, runAgent }) => {
+      for (const [args, scope] of [[["capabilities"], "account:read"], [["points", "get"], "account:read"], [["points", "usage"], "points:read"]]) {
+        const result = await runAgent(["agent", ...args], { env: { WJX_TOKEN: "", WJX_BASE_URL: "https://example.sojump.cn/" } });
+        const body = parseStdout(result);
+        assert.equal(body.code, "AUTH_REQUIRED");
+        const action = body.next_actions[0];
+        assert.equal(action.url, "https://example.sojump.cn/NewWjx/manage/AgentTokens.aspx");
+        assert.deepEqual(action.scopes, [scope]);
+        assert.ok(action.hint.includes(scope));
+        assert.match(action.hint, /本机.*wjx agent login.*请勿.*聊天/);
+      }
+      assert.equal(fixture.requests().length, 0);
+    });
+  });
+
   test("agent credentials never fall back to the OpenAPI ApiKey", async () => {
     await withAgentFixture(envelope(), async ({ fixture, runAgent }) => {
       const result = await runAgent(["--api-key", "sk-wjx-explicit", "agent", "survey", "get", "1"], { env: { WJX_TOKEN: "" } });

@@ -167,19 +167,19 @@ function retriesInProgress(operation) {
 /** Settings blocks a survey_settings_update request touches (to read them back after an unknown outcome). */
 function requestedSettingsSections(operation, args) {
     return operation.params.body
-        .filter((name) => name !== "if_match" && name !== "dry_run" && args[name] !== undefined)
+        .filter((name) => name !== "if_match" && name !== "dry_run" && name !== "confirm_token" && args[name] !== undefined)
         .join(",");
 }
 /** A write request that may change data: dry_run (--validate-only) is checked by the API without writing. */
 function writesData(operation, args) {
-    return operation.method !== "GET" && args.dry_run !== true;
+    return operation.method !== "GET" && args.dry_run !== true && !(operation.name === "image_generate" && args.action === "get");
 }
 /** Only retry a write after a transport failure when an idempotency key makes the replay safe. */
 function retriesTransport(operation, request, args) {
     return !writesData(operation, args) || Boolean(request.headers["Idempotency-Key"]);
 }
 function transportEnvelope(operation, request, args, failure, maybeReachedEarlier) {
-    const isWrite = operation.method !== "GET";
+    const isWrite = operation.method !== "GET" && !(operation.name === "image_generate" && args.action === "get");
     const unknown = writesData(operation, args) && (failure.maybeReached || maybeReachedEarlier);
     const code = failure.kind === "network" ? "NETWORK_ERROR" : "INVALID_RESPONSE";
     const reason = failure.kind === "network"
@@ -198,6 +198,14 @@ function transportEnvelope(operation, request, args, failure, maybeReachedEarlie
                     type: "retry",
                     hint: `用同一个幂等键重新执行（--idempotency-key ${key}）可以安全取回首次结果；不要换新的幂等键。`,
                 }];
+        }
+        else if (operation.name === "image_generate") {
+            nextActions = [{ type: "user_action", hint: "不要重新创建；若有 task_id，请用 wjx agent image generate --task-id 查询结果。" }];
+        }
+        else if (operation.name === "survey_responses_import") {
+            nextActions = surveyId
+                ? [{ type: "call", operation: "survey_get", args: { survey_id: surveyId }, hint: "先核对答卷数，不要再次导入同一文件。" }]
+                : [{ type: "call", operation: "survey_list", hint: "先查询是否已新建问卷，不要重复导入。" }];
         }
         else if (operation.name === "survey_settings_update" && surveyId) {
             // survey_get does not show settings blocks: read back the requested ones, like the API's own unknown outcome.
@@ -313,6 +321,7 @@ export async function executeAgentOperation(operation, args, options) {
                 const envelope = parsed;
                 const retry = !envelope.ok
                     && envelope.retryable === true
+                    && !(writesData(operation, args) && (operation.name === "survey_responses_import" || operation.name === "image_generate"))
                     && envelope.code !== "WRITE_OUTCOME_UNKNOWN"
                     && (envelope.code !== "OPERATION_IN_PROGRESS" || retriesInProgress(operation))
                     && attempt <= maxRetries;

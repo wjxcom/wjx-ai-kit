@@ -6,7 +6,7 @@ export async function queryResponses(input, credentials = getWjxCredentials(), f
         vid: input.vid,
     };
     assignDefined(params, input, [
-        "valid", "page_index", "page_size", "sort", "min_index", "jid",
+        "nocache", "valid", "page_index", "page_size", "sort", "min_index", "jid",
         "sojumpparm", "qid", "begin_time", "end_time", "file_view_expires",
         "query_note", "distinct_user", "distinct_sojumpparm", "conds",
     ]);
@@ -115,6 +115,51 @@ export async function getWinners(input, credentials = getWjxCredentials(), fetch
         httpRetryable: true,
     });
 }
+/** Action 1001007 only accepts a JSON object keyed by internal question index. */
+export function parseScorePatch(answers) {
+    const invalid = '分数必须为非空 JSON 对象（如 {"10000":"8"}）或旧版题号$分数';
+    if (typeof answers !== "string" || !answers.trim())
+        throw new Error(invalid);
+    const patch = {};
+    const add = (key, score, legacy = false) => {
+        if (!/^[1-9]\d*$/.test(key) || Number(key) > 2147483647)
+            throw new Error("题号必须是正整数");
+        if (legacy && Number(key) < 10000)
+            key = String(Number(key) * 10000);
+        if (Number(key) < 10000)
+            throw new Error("JSON 键应使用内部题号（题序 × 10000，矩阵题再加行号）");
+        if (Object.hasOwn(patch, key))
+            throw new Error("题号重复：" + key);
+        if ((typeof score !== "string" && typeof score !== "number") || !/^\d+(?:\.\d+)?$/.test(String(score).trim())) {
+            throw new Error("题号 " + key + " 的分数必须为非负数字");
+        }
+        patch[key] = String(score).trim().replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+    };
+    if (answers.trimStart().startsWith("{")) {
+        let parsed;
+        try {
+            parsed = JSON.parse(answers);
+        }
+        catch {
+            throw new Error(invalid);
+        }
+        for (const [key, score] of Object.entries(parsed))
+            add(key, score);
+    }
+    else {
+        for (const segment of answers.split("}")) {
+            const parts = segment.split("$");
+            if (parts.length !== 2)
+                throw new Error(invalid);
+            add(parts[0].trim(), parts[1], true);
+        }
+    }
+    if (!Object.keys(patch).length)
+        throw new Error(invalid);
+    if (Object.keys(patch).length > 100)
+        throw new Error("一次最多修改 100 道题");
+    return patch;
+}
 export async function modifyResponse(input, credentials = getWjxCredentials(), fetchImpl = fetch) {
     return callWjxApi({
         action: Action.MODIFY_RESPONSE,
@@ -123,7 +168,7 @@ export async function modifyResponse(input, credentials = getWjxCredentials(), f
         // API accepts the identifier as a decimal string and preserves it.
         jid: String(input.jid),
         type: input.type,
-        answers: input.answers,
+        answers: JSON.stringify(parseScorePatch(input.answers)),
     }, { credentials, fetchImpl, maxRetries: 0, idempotency: "unsafe", httpRetryable: false });
 }
 export async function get360Report(input, credentials = getWjxCredentials(), fetchImpl = fetch) {

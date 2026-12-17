@@ -487,6 +487,8 @@ export const JSONL_READ_ONLY_OR_WEB_EDITOR_QTYPES = new Set([
     "多项文件题",
     "多项简答题",
     "当前语音",
+    "答卷摄像",
+    "循环评价",
 ]);
 const TASK_PARAMETER_QTYPES = new Set(["BWS", "MaxDiff", "Maxdiff", "图片PK"]);
 function isPositiveInteger(value) {
@@ -542,7 +544,6 @@ export const FRAMEWORK_ONLY_JSONL_QTYPES = new Set([
     "AI访谈",
     "图片OCR",
     "分页计时器",
-    "循环评价",
     "考试代码",
 ]);
 /** Return whether a JSONL document contains a known shell-only qtype. */
@@ -753,8 +754,13 @@ export function preflightJsonl(jsonlText) {
                 `完整列表见 references/question-types.md，或运行 \`wjx survey jsonl-template\` 获取骨架。`);
         }
         if (JSONL_READ_ONLY_OR_WEB_EDITOR_QTYPES.has(normalized)) {
+            const guidance = normalized === "答卷摄像"
+                ? "请到问卷发送页 → 作答模式 → 音视频设置配置录像。"
+                : normalized === "循环评价"
+                    ? "请在 Web 编辑器中添加循环评价及其子题目。"
+                    : "请改用 Web 编辑器创建，或读取已有问卷；不要重复重试该请求。";
             throw new Error(`JSONL 第 ${i + 1} 行题型 "${obj.qtype}" 当前不支持通过问卷星 JSONL 创建接口创建。` +
-                `请改用 Web 编辑器创建，或读取已有问卷；不要重复重试该请求。`);
+                guidance);
         }
         // These three families share q_type=5 in get_survey. Numeric read-back
         // alone therefore cannot tell an exam blank from an exam short answer.

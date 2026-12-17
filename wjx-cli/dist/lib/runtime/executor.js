@@ -10,6 +10,7 @@ import { ensureConfirmation } from "./confirmation.js";
 import { createRuntimeContext } from "./context.js";
 import { resolveProfile } from "../profiles.js";
 import { redactSensitive } from "../mask.js";
+import { routeLegacyCommand } from "../agent/legacy-channel.js";
 function isRecord(value) {
     return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
@@ -70,10 +71,13 @@ export async function executeRuntimeCommand(program, actionCommand, spec) {
             profile: { ...resolveProfile({ profile: program.opts().profile }) },
         });
         const routedInput = applyProfileDefaults(input, context.profile);
+        const route = await routeLegacyCommand(metadata, routedInput, program.opts(), context);
+        if (route.handled)
+            return;
         const plans = spec.buildPlans(routedInput, { apiUrl: getProfileApiUrl(context.profile) });
         if (program.opts().dryRun) {
             const dryRun = renderDryRun(plans);
-            formatOutput({ ...dryRun, input: redactSensitive(routedInput) }, program.opts());
+            formatOutput({ ...dryRun, ...(route.channel && { channel: route.channel }), input: redactSensitive(routedInput) }, program.opts());
             return;
         }
         const credentials = spec.noAuth
@@ -81,7 +85,7 @@ export async function executeRuntimeCommand(program, actionCommand, spec) {
                 const baseUrl = getProfileBaseUrl(context.profile);
                 return { apiKey: "", ...(baseUrl ? { baseUrl } : {}) };
             })()
-            : applyProfileCredentials(context.credentials ?? getCredentials(program.opts()), context.profile);
+            : applyProfileCredentials(route.credentials ?? await getCredentials(program.opts(), context.credentials), context.profile);
         await ensureConfirmation({
             command,
             metadata,
@@ -129,7 +133,9 @@ export async function executeRuntimeCommand(program, actionCommand, spec) {
                 // A successful read-back is sufficient to report the operation as
                 // verified even though the original write response was ambiguous.
                 if (!isUnverifiedPostWrite(verification, spec.requiredVerification)) {
-                    formatOutput(appendVerification({ result: true, data: {} }, verification), program.opts());
+                    formatOutput(appendVerification({ result: true, data: {} }, verification), program.opts(), route.switched ? route.channel : undefined);
+                    if (route.warning)
+                        context.streams.stderr.write(`${route.warning}\n`);
                     return;
                 }
                 throw new CliError("API_ERROR", `${error.message}; outcome remains unknown after read-after-write verification`, {
@@ -154,7 +160,9 @@ export async function executeRuntimeCommand(program, actionCommand, spec) {
         if (spec.postVerify && isUnverifiedPostWrite(verified, spec.requiredVerification)) {
             throw new CliError("API_ERROR", "API 请求成功但读回验证未能证明写入结果，结果未知", verificationErrorDetails(verified));
         }
-        formatOutput(verified === undefined ? output : appendVerification(output, verified), program.opts());
+        formatOutput(verified === undefined ? output : appendVerification(output, verified), program.opts(), route.switched ? route.channel : undefined);
+        if (route.warning)
+            context.streams.stderr.write(`${route.warning}\n`);
     }
     catch (error) {
         handleError(error);
@@ -192,9 +200,15 @@ export async function executeRuntimeAction(program, actionCommand, sdkFn, buildI
         });
         const routedInput = applyProfileDefaults(input, context.profile);
         const command = getCommandPath(actionCommand);
+        const metadata = getCommandMetadata(command);
+        const route = await routeLegacyCommand(metadata, routedInput, globalOpts, context);
+        if (route.handled)
+            return;
+        const creds = globalOpts.dryRun ? undefined : applyProfileCredentials(route.credentials ?? await getCredentials(globalOpts, context.credentials), context.profile);
+        const warning = route.warning ?? options.deprecationWarning;
         await ensureConfirmation({
             command,
-            metadata: getCommandMetadata(command),
+            metadata,
             input: routedInput,
             options: {
                 yes: globalOpts.yes === true,
@@ -205,7 +219,7 @@ export async function executeRuntimeAction(program, actionCommand, sdkFn, buildI
             inputStream: context.streams.stdin,
             outputStream: context.streams.stderr,
         });
-        if (globalOpts.dryRun) {
+        if (!creds) {
             if (options.dryRunNoRequest) {
                 formatOutput({ kind: "dry-run", plans: [] }, globalOpts);
                 return;
@@ -217,12 +231,12 @@ export async function executeRuntimeAction(program, actionCommand, sdkFn, buildI
             const preview = options.dryRunPreview?.(input);
             formatOutput({
                 ...(preview ?? {}),
+                ...(route.channel && { channel: route.channel }),
                 kind: "dry-run",
                 plans: request ? [redactCapturedRequest(request)] : [],
             }, globalOpts);
             return;
         }
-        const creds = applyProfileCredentials(context.credentials ?? getCredentials(globalOpts), context.profile);
         const preReadResult = options.preRead
             ? await options.preRead(routedInput, creds, context.requestOptions)
             : undefined;
@@ -260,9 +274,9 @@ export async function executeRuntimeAction(program, actionCommand, sdkFn, buildI
                 // A read-back that proves every required field lets the CLI report a
                 // durable success even when the original write response was lost.
                 if (!isUnverifiedPostWrite(verification, options.requiredVerification)) {
-                    if (options.deprecationWarning)
-                        context.streams.stderr.write(`${options.deprecationWarning}\n`);
-                    formatOutput(appendVerification({ result: true, data: {} }, verification), globalOpts);
+                    if (warning)
+                        context.streams.stderr.write(`${warning}\n`);
+                    formatOutput(appendVerification({ result: true, data: {} }, verification), globalOpts, route.switched ? route.channel : undefined);
                     return;
                 }
                 const details = {
@@ -285,9 +299,9 @@ export async function executeRuntimeAction(program, actionCommand, sdkFn, buildI
         if (options.postVerify && isUnverifiedPostWrite(verified, options.requiredVerification)) {
             throw new CliError("API_ERROR", "API 请求成功但读回验证未能证明写入结果，结果未知", verificationErrorDetails(verified));
         }
-        if (options.deprecationWarning)
-            context.streams.stderr.write(`${options.deprecationWarning}\n`);
-        formatOutput(verified === undefined ? output : appendVerification(output, verified), globalOpts);
+        if (warning)
+            context.streams.stderr.write(`${warning}\n`);
+        formatOutput(verified === undefined ? output : appendVerification(output, verified), globalOpts, route.switched ? route.channel : undefined);
     }
     catch (error) {
         handleError(error);

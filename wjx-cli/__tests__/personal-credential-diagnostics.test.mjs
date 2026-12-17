@@ -9,10 +9,13 @@ const body = "wjx_pat_" + "A".repeat(43);
 const pat = body + patChecksum(body);
 const identity = {
   ok: true, code: "OK",
-  data: { account: { plan: "Professional", is_sub_account: true }, token: { scopes: ["account:read", "survey:write"], expires_at: "2027-04-01" } },
+  data: { account: { plan: "Professional", is_sub_account: false }, token: { scopes: ["account:read", "survey:write"], expires_at: "2027-04-01" } },
 };
+const subIdentity = { ...identity, data: { ...identity.data, account: { ...identity.data.account, is_sub_account: true } } };
 
-async function session(t, response = ({ request }) => request.path === "/agent/v1/capabilities" ? identity : { result: true, data: { total_count: 2 } }) {
+async function session(t, response = ({ request }) => request.path === "/agent/v1/capabilities" ? identity
+  : request.path.startsWith("/agent/v1/surveys") ? { ok: true, code: "OK", data: { surveys: [] } }
+    : { result: true, data: { total_count: 2 } }) {
   const fixture = await startFixture({ response });
   t.after(() => fixture.close());
   const env = { WJX_API_KEY: "", WJX_TOKEN: "", WJX_AGENT_TOKEN_PATH: join(fixture.tempDir, "pat.json"),
@@ -43,9 +46,86 @@ test("init checks both credential types, saves them separately and never prints 
   assert.equal(config.apiKey, key);
   assert.equal(config.token, undefined);
   const diagnostics = JSON.parse((await run(["whoami"])).stdout).data;
-  assert.equal(diagnostics.legacy_command_channel, "openapi");
+  assert.equal(diagnostics.legacy_command_channel, "agent_api");
   assert.equal(diagnostics.agent_token.source, "file");
   assert.ok(diagnostics.api_key.source);
+});
+
+test("subaccounts never configure or probe ApiKey, including environment and saved tokens", async (t) => {
+  const { fixture, env, run } = await session(t, subIdentity);
+  const key = "subaccount-test-key";
+  const add = ["--api-key", key, "init", "--no-install-skill"];
+  const both = await run([...add, "--token", pat]);
+  assert.equal(both.exitCode, 1, both.stderr);
+  assert.equal(JSON.parse(both.stderr).error.agent_token_saved, true);
+  assert.deepEqual(JSON.parse(await readFile(env.WJX_AGENT_TOKEN_PATH, "utf8")), { token: pat });
+  for (const extra of [{}, { WJX_TOKEN: pat }]) {
+    const result = await run(add, extra);
+    assert.equal(result.exitCode, 1);
+    assert.match(JSON.parse(result.stderr).error.message, /主账号/);
+    assert.ok(!result.stderr.includes(key));
+  }
+  await assert.rejects(readFile(fixture.env.WJX_CONFIG_PATH), { code: "ENOENT" });
+  await writeFile(fixture.env.WJX_CONFIG_PATH, JSON.stringify({ apiKey: key }));
+  const init = await run(["--non-interactive", "init"]);
+  assert.equal(init.exitCode, 0, init.stderr);
+  assert.doesNotMatch(init.stderr, /ApiKey|WJX_API_KEY/);
+  for (const name of ["whoami", "doctor"]) {
+    const result = await run([name], { WJX_API_KEY: key });
+    assert.equal(result.exitCode, 0, result.stderr);
+    const data = JSON.parse(result.stdout).data;
+    assert.equal(data.agent_token.account.is_sub_account, true);
+    assert.equal(data.legacy_command_channel, "agent_api");
+    assert.deepEqual(data.api_key, { source: null, status: "skip" });
+    assert.doesNotMatch(result.stdout, /--api-key|WJX_API_KEY/);
+  }
+  assert.ok(fixture.requests().every(r => r.path === "/agent/v1/capabilities" && r.headers.authorization === "Bearer " + pat));
+});
+
+test("an active environment subaccount overrides a different main-account PAT saved by init", async (t) => {
+  const active = "fixture-site-token";
+  const { fixture, run } = await session(t, ({ request }) => request.headers.authorization === "Bearer " + active ? subIdentity : identity);
+  const env = { WJX_TOKEN: active, WJX_API_KEY: "inactive-key" };
+  const init = await run(["init", "--token", pat, "--api-key", "new-key", "--no-install-skill"], env);
+  assert.equal(init.exitCode, 1);
+  assert.match(JSON.parse(init.stderr).error.message, /主账号/);
+  const current = await run(["--non-interactive", "init"], env);
+  assert.equal(current.exitCode, 0, current.stderr);
+  assert.doesNotMatch(current.stderr, /ApiKey|WJX_API_KEY/);
+  const who = await run(["whoami"], env);
+  assert.equal(who.exitCode, 0, who.stderr);
+  assert.equal(JSON.parse(who.stdout).data.agent_token.account.is_sub_account, true);
+  assert.ok(fixture.requests().every(r => r.path === "/agent/v1/capabilities"));
+  await assert.rejects(readFile(fixture.env.WJX_CONFIG_PATH), { code: "ENOENT" });
+});
+
+test("unknown account role is insufficient to configure a second credential", async (t) => {
+  const unknown = { ...identity, data: { ...identity.data, account: { plan: "Professional" } } };
+  const { fixture, run } = await session(t, unknown);
+  const result = await run(["init", "--api-key", "key", "--no-install-skill"], { WJX_TOKEN: pat });
+  assert.equal(result.exitCode, 1, result.stderr);
+  assert.deepEqual(fixture.requests().map(r => r.path), ["/agent/v1/capabilities"]);
+  await assert.rejects(readFile(fixture.env.WJX_CONFIG_PATH), { code: "ENOENT" });
+});
+
+test("a restricted main-account ApiKey does not invalidate the independently verified PAT", async (t) => {
+  const { fixture, env, run } = await session(t, ({ request }) =>
+    request.path === "/agent/v1/capabilities" ? identity : { result: false, errorcode: 403, errormsg: "操作权限不足" });
+  const key = "restricted-key";
+  const init = await run(["init", "--api-key", key, "--token", pat, "--no-install-skill"]);
+  assert.equal(init.exitCode, 1);
+  assert.equal(JSON.parse(init.stderr).error.agent_token_saved, true);
+  assert.deepEqual(JSON.parse(await readFile(env.WJX_AGENT_TOKEN_PATH, "utf8")), { token: pat });
+  await assert.rejects(readFile(fixture.env.WJX_CONFIG_PATH), { code: "ENOENT" });
+  for (const name of ["whoami", "doctor"]) {
+    const result = await run([name], { WJX_API_KEY: key });
+    assert.equal(result.exitCode, name === "doctor" ? 1 : 0, result.stderr);
+    const data = JSON.parse(result.stdout).data;
+    assert.equal(data.api_key.status, "fail");
+    assert.equal(data.agent_token.status, "ok");
+    assert.equal(data.legacy_command_channel, "agent_api");
+    assert.ok(data.checks.some(check => check.status === "fail" && check.detail.includes("操作权限不足")));
+  }
 });
 
 test("a malformed or expired PAT cannot replace an already saved PAT", async (t) => {
@@ -131,7 +211,7 @@ test("diagnostics do not probe a PAT when the selected tenant's credentialRef is
   assert.equal(fixture.requests().length, 0);
 });
 
-test("a blank WJX_API_KEY preserves the default profile key for diagnostics and legacy commands", async (t) => {
+test("a blank WJX_API_KEY preserves the saved key for diagnostics while migrated commands prefer AgentToken", async (t) => {
   const { fixture, run } = await session(t);
   const key = "saved-default-key";
   await writeFile(fixture.env.WJX_CONFIG_PATH, JSON.stringify({ apiKey: key }));
@@ -141,30 +221,29 @@ test("a blank WJX_API_KEY preserves the default profile key for diagnostics and 
     assert.equal(result.exitCode, 0, result.stderr);
     const data = JSON.parse(result.stdout).data;
     assert.equal(data.api_key.source, fixture.env.WJX_CONFIG_PATH);
-    assert.equal(data.legacy_command_channel, "openapi");
+    assert.equal(data.legacy_command_channel, "agent_api");
   }
   const result = await run(["survey", "list"], env);
   assert.equal(result.exitCode, 0, result.stderr);
   const last = fixture.requests().at(-1);
-  assert.equal(new URL(last.path, fixture.baseUrl).pathname, "/openapi/default.aspx");
-  assert.equal(last.headers.authorization, "Bearer " + key);
+  assert.equal(new URL(last.path, fixture.baseUrl).pathname, "/agent/v1/surveys");
+  assert.equal(last.headers.authorization, "Bearer " + pat);
 });
 
-test("an unreadable PAT file does not hide the independent ApiKey check", async (t) => {
+test("an unreadable PAT file prevents an unverified switch to ApiKey", async (t) => {
   const { fixture, run } = await session(t);
   const env = { WJX_API_KEY: "diagnostic-key", WJX_AGENT_TOKEN_PATH: fixture.tempDir };
   for (const name of ["whoami", "doctor"]) {
     const result = await run([name], env);
     assert.equal(result.exitCode, 1);
     const info = name === "doctor" ? JSON.parse(result.stdout).data : JSON.parse(result.stderr).error;
-    assert.equal(info.legacy_command_channel, "openapi");
-    assert.deepEqual(info.api_key, { source: "WJX_API_KEY", status: "ok" });
+    assert.equal(info.legacy_command_channel, null);
+    assert.deepEqual(info.api_key, { source: null, status: "skip" });
     assert.equal(info.agent_token.source, "unreadable-file");
     assert.equal(info.agent_token.status, "fail");
     assert.ok(info.checks.some(x => x.status === "fail" && x.detail.includes("WJX_AGENT_TOKEN_PATH")));
   }
-  assert.deepEqual(fixture.requests().map(r => new URL(r.path, fixture.baseUrl).pathname),
-    ["/openapi/default.aspx", "/openapi/default.aspx"]);
+  assert.equal(fixture.requests().length, 0);
 });
 
 test("a damaged token file is not a missing credential or an OpenAPI dry-run route", async (t) => {
@@ -199,9 +278,9 @@ test("a damaged token file is not a missing credential or an OpenAPI dry-run rou
   }
   assert.equal(fixture.requests().length, 0);
   const key = await run(legacy, { WJX_API_KEY: "configured-key" });
-  assert.equal(key.exitCode, 0, key.stderr);
+  assert.equal(key.exitCode, 1, key.stderr);
   const token = await run(["agent", "capabilities"], { WJX_TOKEN: pat });
   assert.equal(token.exitCode, 0, token.stdout);
   assert.deepEqual(fixture.requests().map(r => new URL(r.path, fixture.baseUrl).pathname),
-    ["/openapi/default.aspx", "/agent/v1/capabilities"]);
+    ["/agent/v1/capabilities"]);
 });

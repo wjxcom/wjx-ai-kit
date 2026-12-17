@@ -165,6 +165,24 @@ describe("wjx CLI", () => {
     assert.match(error.message, /--sid|--vid/);
   });
 
+  it("passes the exact system username and a false status to account list", () => {
+    const data = parseResultData(run(["--dry-run", "account", "list", "--subuser", "qw$21", "--role", "4", "--status", "false"]));
+    const body = JSON.parse(data.plans[0].body);
+    assert.equal(body.subuser, "qw$21");
+    assert.equal(body.status, false);
+    assert.equal(body.role, 4);
+  });
+
+  it("marks only the numeric preview fallback as unverified", () => {
+    const fallback = parseResultData(run(["survey", "preview-url", "--vid", "226801"]));
+    assert.equal(fallback.verified, false);
+    assert.equal(fallback.fallback, "vid");
+    assert.match(fallback.warning, /未验证.*404.*sid/);
+    const short = parseResultData(run(["survey", "preview-url", "--sid", "mILFI", "--vid", "226801"]));
+    assert.match(short.url, /\/vm\/mILFI\.aspx$/);
+    assert.equal(short.fallback, undefined);
+  });
+
   it("survey shortlink dry-run encodes the full survey URL", async () => {
     const longUrl = "https://www.wjx.cn/vm/abc.aspx?source=agent&name=中文值";
     const result = await runFull(["survey", "shortlink", "--url", longUrl, "--dry-run"]);

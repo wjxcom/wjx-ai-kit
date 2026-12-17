@@ -2,12 +2,31 @@ import { JSONL_SUPPORTED_QTYPES } from "wjx-api-sdk";
 import { CliError } from "../lib/errors.js";
 import { executeRuntimeLocal } from "../lib/runtime/executor.js";
 const qtypeList = [...JSONL_SUPPORTED_QTYPES].sort().join("、");
+async function agentReference() {
+    const { AGENT_COMMAND_BINDINGS } = await import("../lib/agent/bindings.js");
+    const { loadBundledAgentManifest } = await import("../lib/agent/manifest.js");
+    const paths = new Map(AGENT_COMMAND_BINDINGS.map(binding => [binding.operation, binding.command]));
+    return loadBundledAgentManifest().operations.map(operation => {
+        const path = paths.get(operation.name);
+        if (!path)
+            throw new CliError("API_ERROR", `内置操作 ${operation.name} 无对应的 CLI 命令`);
+        return {
+            command: "wjx " + path.replaceAll(".", " "),
+            operation: operation.name,
+            title: operation.title,
+            scope: operation.scope,
+            schema: "wjx schema " + path,
+        };
+    }).sort((left, right) => left.command < right.command ? -1 : left.command > right.command ? 1 : 0);
+}
 const TOPICS = {
+    agent: { title: "智能体 API 命令、操作名和基础权限", content: agentReference },
     "question-types": {
         title: "JSONL 题型参考",
         content: `# create 题型参考
 
 action 1000106 接受 JSONL：首行必须是 qtype="问卷基础信息"，后续每行一个题目。
+使用智能体 API 时，题型和字段见 wjx agent survey create --help。可用 wjx agent capabilities --qtypes 查询指定题型的约束与示例。
 题型名称由服务端 JSONL 解析器决定，CLI 会在发送前校验以下完整文档清单：
 
 ${qtypeList}
@@ -27,13 +46,14 @@ JSONL 使用中文 qtype、title、select、rowtitle、columntitle 等字段；�
 获取问卷详情（含题目和选项）。
 
 ## wjx survey create
-唯一的问卷创建入口：使用 action 1000106 的 JSONL 文本。
+智能体 API 优先用 wjx agent survey create --file survey.json。请求结构见 wjx schema agent.survey.create。
+旧命令接受 JSONL，优先使用 AgentToken。主账号在功能不支持或令牌缺少权限时可切换至 ApiKey，子账号仅使用 AgentToken。
   --jsonl <s>      JSONL 字符串内容
   --file <path>    从文件读取 JSONL
   --title <s>      覆盖 JSONL 中的问卷标题
-  --type <n>       问卷类型：1=调查, 2=测评, 3=投票, 4=360度评估, 5=360评估无测评关系, 6=考试, 7=表单, 9=教学评估, 10=量表, 11=民主评议
+  --type <n>       问卷类型：1=调查, 2=测评, 3=投票, 6=考试, 7=表单, 10=量表（需 ApiKey）, 11=民主评议
   --optional_titles <json> 允许设为选填的题目标题 JSON 数组
-  --publish        显式要求创建后立即发布（纯框架题型默认不发布）
+  --publish        显式要求创建后发布。走智能体 API 时默认建草稿；走 OpenAPI 时普通题型默认发布
   --creater <s>    创建者子账号
 
 ## 其他 survey 命令
@@ -51,31 +71,23 @@ count、query、realtime、download、submit、modify、clear、report、winners
 
 analytics 命令为本地计算，不需要 API Key。支持 decode、nps、csat、anomalies、compare 和 decode-push。`,
     },
-    topics: {
-        title: "可用参考主题列表",
-        content: `# wjx reference 可用主题
-
-question-types   JSONL 题型清单
-survey           survey 模块命令参数
-response         response 模块参数
-analytics        analytics 本地分析命令`,
-    },
 };
 export function registerReferenceCommands(program) {
     program
         .command("reference")
         .description("输出命令参考文档（JSONL 题型、命令参数等）")
-        .argument("[topic]", "主题：question-types, survey, response, analytics（默认列出所有主题）")
+        .argument("[topic]", `主题：${Object.keys(TOPICS).join(", ")}（默认列出所有主题）`)
         .action(async (_topic, _opts, cmd) => {
         await executeRuntimeLocal(program, cmd, (_input, command) => {
             const topic = command.args[0];
-            if (!topic)
-                return TOPICS.topics.content;
-            const entry = TOPICS[topic];
-            if (!entry) {
-                throw new CliError("INPUT_ERROR", `未知主题: ${topic}\n可用主题: ${Object.keys(TOPICS).filter((key) => key !== "topics").join(", ")}`);
+            if (!topic || topic === "topics") {
+                return ["# wjx reference 可用主题", "", ...Object.entries(TOPICS).map(([name, entry]) => name.padEnd(17) + entry.title)].join("\n");
             }
-            return entry.content;
+            const entry = Object.hasOwn(TOPICS, topic) && TOPICS[topic];
+            if (!entry) {
+                throw new CliError("INPUT_ERROR", `未知主题: ${topic}\n可用主题: ${Object.keys(TOPICS).join(", ")}`);
+            }
+            return typeof entry.content === "function" ? entry.content() : entry.content;
         });
     });
 }

@@ -66,7 +66,7 @@ const EXPECTED_ACTIONS = {
 };
 
 const TOOL_ARGS = {
-  update_survey_by_json: { vid: 42, dsl: { logic: "logic {};" } },
+  update_survey_by_json: { vid: 42, dsl: { logic: 'logic { hide "1"; };' } },
   add_admin: { users: JSON.stringify([{ userid: "u-1", role: 2 }]), corpid: "corp-1" },
   add_contacts: { users: JSON.stringify([{ userid: "u-1", name: "Alice" }]), corpid: "corp-1" },
   add_department: { depts: JSON.stringify(["研发部/后端"]), corpid: "corp-1" },
@@ -163,6 +163,7 @@ test("every registered MCP tool has an executable success-path contract", async 
   let responseCount = 2;
   let submittedJid = 7001;
   let modifiedScore = "5";
+  let logic = "logic {};";
   const settings = {
     api_setting: { limit_type: 0 },
     after_submit_setting: { show_thanks: false },
@@ -184,7 +185,7 @@ test("every registered MCP tool has an executable success-path contract", async 
     if (body.action === Action.GET_SURVEY) {
       data = {
         vid: 42,
-        dsl: { logic: "logic {};" },
+        dsl: { logic },
         sid: "blackboxSid",
         title: "黑盒问卷",
         status: surveyStatus,
@@ -194,6 +195,9 @@ test("every registered MCP tool has an executable success-path contract", async 
         activity_domain: "https://www.wjx.cn",
         pc_path: "/vm/blackboxSid.aspx",
       };
+    } else if (body.action === Action.UPDATE_SURVEY_BY_JSON) {
+      logic = body.dsl.logic;
+      data = { vid: 42 };
     } else if (body.action === Action.CREATE_SURVEY_BY_JSON) {
       data = { vid: 42 };
     } else if (body.action === Action.UPDATE_STATUS) {

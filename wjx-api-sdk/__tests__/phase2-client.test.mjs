@@ -227,6 +227,22 @@ describe("getWinners", () => {
 // ─── modifyResponse ─────────────────────────────────────────────────
 
 describe("modifyResponse", () => {
+  it("keeps matrix row keys and normalizes legacy scores before sending JSON", async () => {
+    const fetch = mockFetch({ result: true, data: {} });
+    await modifyResponse({ vid: 100, jid: 1000874750984, type: 1, answers: "10001$8}2$0.50" }, credentials, fetch);
+    const body = JSON.parse(fetch.captured().init.body);
+    assert.equal(body.jid, "1000874750984");
+    assert.deepEqual(JSON.parse(body.answers), { 10001: "8", 20000: "0.5" });
+  });
+
+  it("stops malformed score patches before any write", async () => {
+    let calls = 0;
+    for (const answers of ['{}', '{"1":8}', '{"10000":-0.5}', '1$8}10000$5', 'x$3', '1$']) {
+      await assert.rejects(() => modifyResponse({ vid: 100, jid: 42, type: 1, answers }, credentials, async () => { calls++; }));
+    }
+    assert.equal(calls, 0);
+  });
+
   it("serializes large response IDs as strings for the upstream API", async () => {
     const fetch = mockFetch({ result: true, data: { modified: true } });
     await modifyResponse({ vid: 100, jid: 127714654143, type: 1, answers: JSON.stringify({ "10000": "4" }) }, credentials, fetch);
@@ -245,7 +261,7 @@ describe("modifyResponse", () => {
     assert.equal(body.vid, 100);
     assert.equal(body.jid, "200");
     assert.equal(body.type, 1);
-    assert.equal(body.answers, "1$1");
+    assert.deepEqual(JSON.parse(body.answers), { 10000: "1" });
     assertBearerAuth(init, body);
   });
 
@@ -257,7 +273,7 @@ describe("modifyResponse", () => {
     };
 
     await assert.rejects(
-      () => modifyResponse({ vid: 1, jid: 2, type: 1, answers: "a" }, credentials, fetch),
+      () => modifyResponse({ vid: 1, jid: 2, type: 1, answers: "10001$8" }, credentials, fetch),
       /WJX API request failed with 500/,
     );
     assert.equal(callCount, 1);
@@ -266,7 +282,7 @@ describe("modifyResponse", () => {
   it("should return parsed API response", async () => {
     const mockResponse = { result: true, data: { modified: true } };
     const result = await modifyResponse(
-      { vid: 1, jid: 2, type: 1, answers: "a" },
+      { vid: 1, jid: 2, type: 1, answers: "10001$8" },
       credentials,
       mockFetch(mockResponse),
     );

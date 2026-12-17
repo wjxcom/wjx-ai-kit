@@ -1,20 +1,22 @@
 import { CliError } from "../errors.js";
 import { AgentInputError } from "./client.js";
-import { AGENT_TOKEN_SETUP, savedTokenProblem, type AgentTokenResolution } from "./credentials.js";
+import { agentTokenSetup, savedTokenProblem, type AgentTokenResolution } from "./credentials.js";
 import { localEnvelope, type AgentEnvelope } from "./envelope.js";
 
 const NOT_SENT = "本次请求未发送";
 
 /** No usable Agent API token; the OpenAPI ApiKey is deliberately not a fallback. */
-export function missingTokenEnvelope(credential: AgentTokenResolution, isWrite: boolean): AgentEnvelope {
+export function missingTokenEnvelope(credential: AgentTokenResolution, isWrite: boolean, scope?: string, env?: NodeJS.ProcessEnv, profile?: string): AgentEnvelope {
   const problem = savedTokenProblem(credential);
+  const setup = agentTokenSetup({ scope, env, profile });
   return localEnvelope({
     code: "AUTH_REQUIRED",
     message: `${problem ?? "未配置问卷星智能体 API 令牌。"}${NOT_SENT}。`,
     writeState: isWrite ? "not_written" : undefined,
     nextActions: [{
       type: "reauthorize",
-      hint: problem ?? AGENT_TOKEN_SETUP,
+      hint: problem ?? setup.hint,
+      ...(!problem && { url: setup.url, ...(scope && { scopes: [scope] }) }),
     }],
   });
 }

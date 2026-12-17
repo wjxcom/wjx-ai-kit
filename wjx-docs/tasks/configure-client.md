@@ -9,15 +9,20 @@ CLI 当前源码版本为 `0.4.7`，发布到 npm 后可直接安装并配置：
 ```bash
 npm install -g wjx-cli@latest
 wjx skill install --force
-wjx init --api-key "你的 API Key"
+wjx agent login
+wjx agent capabilities
 wjx doctor
 ```
 
 npm 包名是 `wjx-cli`，安装后的命令名是 `wjx`；请用 `wjx --version` 验证，不要运行 `wjx-cli --version`。
 
+所有账号都优先使用自己的 AgentToken。只有确认当前操作者是主账号，且智能体 API 不支持该操作或明确返回权限不足时，支持切换的命令才会自动使用该主账号已配置的 ApiKey。子账号只能使用自己的 AgentToken，不能生成、借用或切换到 ApiKey。OpenAPI 专属操作请由主账号本人执行。详见[认证与安全](../concepts/authentication.md)。
+
 ## MCP 配置形状
 
-MCP 客户端配置通常包含以下结构。当前源码版本为 `wjx-mcp-server@0.4.7`；发布后可直接安装包，发布前使用源码构建后的入口。
+本机已登录 AgentToken 后，支持 stdio 的 MCP 客户端可将 `command` 设为 `wjx`、`args` 设为 `["agent", "mcp"]`。子账号请使用自己的令牌。
+
+以下配置仅适用于主账号通过 `wjx-mcp-server` 使用 OpenAPI。
 
 ```json
 {
@@ -31,7 +36,7 @@ MCP 客户端配置通常包含以下结构。当前源码版本为 `wjx-mcp-ser
 }
 ```
 
-保存后完全重启客户端，然后让 AI 调用 `list_surveys`。客户端特定路径见 [Claude Code](../integrations/claude-code.md)、[Claude Desktop](../integrations/claude-desktop.md) 和 [IDE](../integrations/ide.md)。
+保存后完全重启客户端。智能体 API 用 `survey_list` 验证，OpenAPI 用 `list_surveys` 验证。客户端特定路径见 [Claude Code](../integrations/claude-code.md)、[Claude Desktop](../integrations/claude-desktop.md) 和 [IDE](../integrations/ide.md)。
 
 ## 凭据提醒
 

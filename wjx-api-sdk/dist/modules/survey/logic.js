@@ -177,6 +177,8 @@ function rules(value) {
         }
         if (!statement.length)
             invalid("包含空规则");
+        if (statement[0] === "delete")
+            invalid("暂不支持 delete，请在网页编辑器中删除逻辑规则");
         const then = statement.indexOf("then");
         if (statement[0] === "if") {
             if (then < 2 || then === statement.length - 1)
@@ -391,14 +393,17 @@ function groupEffects(parsed, input) {
     return grouped;
 }
 /** Validate the shared, native-backed logic grammar before any transport. */
-export function prepareSurveyDslJson(value) {
+export function prepareSurveyDslJson(value, mode = "patch") {
     if (value === undefined)
         return undefined;
     if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== 1
         || !("logic" in value) || typeof value.logic !== "string")
         throw new TypeError("dsl 必须是仅包含字符串 logic 的 JSON 对象");
     const logic = normalizeModule(value.logic);
-    groupEffects(rules(logic), true);
+    const parsed = rules(logic);
+    if (mode === "update" && !parsed.length)
+        invalid("空模块不会清除逻辑，请提供具体规则或到网页编辑器中删除");
+    groupEffects(parsed, true);
     return { logic };
 }
 /** Request native page nodes only when the logic addresses page identifiers. */

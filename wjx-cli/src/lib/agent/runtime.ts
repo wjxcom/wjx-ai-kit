@@ -22,6 +22,7 @@ import {
 } from "./client.js";
 import {
   AGENT_TOKEN_ENV,
+  agentTokenSetup,
   deleteAgentToken,
   getAgentTokenPath,
   personalAccessTokenProblem,
@@ -103,7 +104,7 @@ export async function runAgentOperationCommand(
     }
 
     if (!credential.token) {
-      writeAgentEnvelope(missingTokenEnvelope(credential, isWrite));
+      writeAgentEnvelope(missingTokenEnvelope(credential, isWrite, operation.scope, env, globalOpts.profile));
       return;
     }
     const command = getCommandPath(actionCommand);
@@ -180,8 +181,18 @@ export async function runAgentLogin(program: Command, actionCommand: Command, en
     const globalOpts = program.opts();
     assertJsonFormat(globalOpts.format);
     const values = getMerged(actionCommand);
-    const token = typeof values.token === "string" ? values.token.trim() : "";
-    if (!token) throw new AgentInputError("必须用 --token 提供个人访问令牌（wjx_pat_ 开头）");
+    let token = typeof values.token === "string" ? values.token.trim() : "";
+    if (values.token === undefined && !globalOpts.dryRun && !globalOpts.nonInteractive && process.stdin.isTTY) {
+      const { createInterface } = await import("node:readline/promises");
+      const { Writable } = await import("node:stream");
+      const output = new Writable({ write(_chunk, _encoding, done) { done(); } });
+      const rl = createInterface({ input: process.stdin, output, terminal: true, historySize: 0 });
+      const setup = agentTokenSetup({ env, profile: globalOpts.profile });
+      process.stderr.write(`请在 ${setup.url} 创建个人访问令牌。\n粘贴个人访问令牌（输入隐藏）: `);
+      try { token = (await rl.question("")).trim(); }
+      finally { rl.close(); process.stderr.write("\n"); }
+    }
+    if (!token) throw new AgentInputError("缺少 --token 参数。" + agentTokenSetup({ env, profile: globalOpts.profile }).hint);
     const problem = personalAccessTokenProblem(token);
     if (problem) throw new AgentInputError(`${problem}，令牌未保存`);
     const path = getAgentTokenPath(env);
@@ -192,7 +203,7 @@ export async function runAgentLogin(program: Command, actionCommand: Command, en
     saveAgentToken(token, env);
     const envActive = Boolean(env[AGENT_TOKEN_ENV]?.trim());
     writeAgentEnvelope(localSuccess(
-      "已保存个人访问令牌，wjx agent 命令将使用它。",
+      "已保存个人访问令牌。可运行 wjx agent capabilities 核对账号和权限。",
       { token: maskApiKey(token), path, active_source: envActive ? "env" : "file" },
       envActive
         ? [{ code: "ENV_TOKEN_OVERRIDES", message: `环境变量 ${AGENT_TOKEN_ENV} 已设置并优先生效；取消该变量后才会使用刚保存的令牌。` }]

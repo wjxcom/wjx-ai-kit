@@ -6,14 +6,15 @@ import { getProfileBaseUrl } from "../lib/auth.js";
 import { resolveProfile } from "../lib/profiles.js";
 import { strictInt, requireField, requirePositiveInt, requireEnum, getMerged, ensureJsonObject, ensureStringArray } from "../lib/command-helpers.js";
 import { executeRuntimeAction, executeRuntimeCommand } from "../lib/runtime/executor.js";
+import { addReplacementHelp } from "../lib/command-metadata.js";
 import { verifySurveyPostWrite } from "../lib/runtime/post-verify.js";
 import { surveyIdentityMatches } from "../lib/runtime/identity.js";
 import { buildRequestPlan } from "../lib/runtime/request-plan.js";
 import { CLI_CLIENT_NAME, CLI_CLIENT_VERSION } from "../lib/client-info.js";
-function resolveSurveyDsl(value) {
+function resolveSurveyDsl(value, mode = "jsonl") {
     const json = ensureJsonObject(value, "dsl");
     try {
-        return prepareSurveyDslJson(json === undefined ? undefined : JSON.parse(json));
+        return prepareSurveyDslJson(json === undefined ? undefined : JSON.parse(json), mode);
     }
     catch (error) {
         throw new CliError("INPUT_ERROR", error instanceof Error ? error.message : String(error));
@@ -58,6 +59,17 @@ const SETTING_KEYS = [
     "sojumpparm_setting",
     "time_setting",
 ];
+const SETTING_FIELDS = {
+    api_setting: ["limit_type", "passing_score"],
+    msg_setting: ["post_url", "post_url_global", "quick_post", "retry"],
+    time_setting: ["begin_time", "end_time", "begin_words", "end_words", "daily_outoftime_words",
+        "daily_start_time1", "daily_end_time1", "daily_start_time2", "daily_end_time2",
+        "max_answer_seconds", "max_no_operat_seconds", "max_tab_screen_count"],
+    after_submit_setting: ["show_thanks", "thank_words", "go_redirect", "redirect_url", "redirect_words",
+        "redirect_with_answer", "redirect_with_activitycontent", "redirect_with_ajaxanswer", "show_scores", "invalid_answer_words"],
+    sojumpparm_setting: ["join_limit", "only_limit_join", "expiresec", "signature_verify", "allow_queryresult",
+        "allow_edit_result", "global_set", "over_redirect_url", "over_tips"],
+};
 /**
  * The delete API still requires the creator username for its ownership check,
  * but get_survey already returns that value for the requested survey. Keep the
@@ -181,15 +193,37 @@ function deepEqual(left, right) {
 function requestedSettingKeys(input) {
     return SETTING_KEYS.filter((key) => input[key] !== undefined);
 }
+// 1000003 separates survey and company values. 1000103 takes flat fields and
+// an explicit global_set switch, which is never part of the stored settings.
+function settingValues(key, value, global) {
+    const group = parseSettingObject(value);
+    if (!group || key !== "sojumpparm_setting")
+        return group;
+    if (!("sojumpparm_activity_setting" in group || "sojumpparm_global_setting" in group))
+        return global ? undefined : group;
+    const activity = parseSettingObject(group.sojumpparm_activity_setting);
+    if (!global)
+        return activity;
+    const company = parseSettingObject(group.sojumpparm_global_setting);
+    if (!company || !Object.keys(company).length)
+        return undefined;
+    for (const field of ["over_redirect_url", "over_tips"]) {
+        if (activity?.[field] !== undefined)
+            company[field] = activity[field];
+    }
+    return company;
+}
 async function readSettingsSnapshot(input, credentials) {
-    const result = await getSurveySettings({ vid: input.vid }, credentials);
+    const result = await getSurveySettings({ vid: input.vid, nocache: 1 }, credentials);
     ensureApiSuccess(result);
     const data = settingsPayload(result.data);
     if (!data)
         throw new CliError("API_ERROR", "读取问卷设置失败：API 响应缺少设置对象");
     return {
         data,
-        missingFields: SETTING_KEYS.filter((key) => parseSettingObject(data[key]) === undefined),
+        // 1000003 omits time_setting when no time limits have been set.
+        missingFields: SETTING_KEYS.filter((key) => !(key === "time_setting" && data[key] == null && data.vid != null)
+            && !settingValues(key, data[key], parseSettingObject(input[key])?.global_set === true)),
     };
 }
 async function readSurveyState(input, credentials, requestOptions) {
@@ -353,7 +387,7 @@ export function registerSurveyCommands(program) {
         .option("--get_questions", "返回题目信息")
         .option("--get_items", "返回选项信息")
         .option("--get_exts", "返回扩展信息")
-        .option("--get_setting", "返回设置信息")
+        .option("--get_setting", "返回题目属性，整卷设置请用 survey settings")
         .option("--get_page_cut", "返回分页信息")
         .option("--get_tags", "返回标签信息")
         .option("--showtitle", "显示标题")
@@ -380,9 +414,9 @@ export function registerSurveyCommands(program) {
         .option("--jsonl <s>", "JSONL 格式问卷文本")
         .option("--file <path>", "从文件读取 JSONL 文本")
         .option("--title <s>", "覆盖 JSONL 中的问卷标题")
-        .option("--type <n>", "问卷类型：1=调查, 2=测评, 3=投票, 4=360度评估, 5=360评估无测评关系, 6=考试, 7=表单, 9=教学评估, 10=量表, 11=民主评议", strictInt)
+        .option("--type <n>", "问卷类型：1=调查, 2=测评, 3=投票, 6=考试, 7=表单, 10=量表（需 ApiKey）, 11=民主评议", strictInt)
         .option("--optional_titles <json>", "允许设为选填的题目标题 JSON 数组")
-        .option("--publish", "显式要求创建后发布；普通题型默认发布，纯框架题型默认保持草稿")
+        .option("--publish", "创建后发布；智能体 API 默认建草稿，OpenAPI 普通题型默认发布")
         .option("--creater <s>", "创建者子账号")
         .action(async (_opts, cmd) => {
         await executeRuntimeAction(program, cmd, createSurveyByJson, (merged) => {
@@ -491,7 +525,7 @@ export function registerSurveyCommands(program) {
         .option("--jsonl <s>", "完整问卷 JSONL")
         .option("--file <path>", "从文件读取完整 JSONL")
         .option("--dsl <json>", '题目逻辑模块 JSON：{"logic":"logic { ... };"}')
-        .option("--title <s>", "覆盖问卷标题")
+        .option("--title <s>", "覆盖问卷标题，需同时提供 --jsonl 或 --file")
         .option("--type <n>", "现有问卷类型", strictInt)
         .option("--optional_titles <json>", "允许选填的题目标题 JSON 数组")
         .option("--publish", "保存后发布")
@@ -509,6 +543,8 @@ export function registerSurveyCommands(program) {
                     throw new CliError("INPUT_ERROR", "无法读取问卷 JSONL 文件");
                 }
             }
+            if (jsonl === undefined && values.title !== undefined)
+                throw new CliError("INPUT_ERROR", "修改标题需要同时提供 --jsonl 或 --file，无法仅用 --dsl 修改标题");
             if (jsonl === undefined && values.dsl === undefined)
                 throw new CliError("INPUT_ERROR", "jsonl 或 dsl.logic 至少提供一项");
             if (jsonl !== undefined) {
@@ -524,7 +560,8 @@ export function registerSurveyCommands(program) {
             }
             return { vid: values.vid, jsonl, title: values.title, atype: values.type,
                 optionalTitles: ensureStringArray(values.optional_titles, "optional_titles"),
-                dsl: resolveSurveyDsl(values.dsl),
+                dsl: resolveSurveyDsl(values.dsl, jsonl !== undefined ? "jsonl"
+                    : values.publish !== undefined ? "patch" : "update"),
                 publish: values.publish,
                 allowBreakingChanges: values.allowBreakingChanges ?? values.allow_breaking_changes };
         }, {
@@ -576,7 +613,7 @@ export function registerSurveyCommands(program) {
     // --- update-ai-page ---
     survey
         .command("update-ai-page")
-        .description("更新 AI 主页（已发布主页需先显式暂停）")
+        .description("更新 AI 主页（已发布主页：OpenAPI 需先暂停，智能体 API 发布新版本）")
         .option("--vid <n>", "传统 AI 主页 vid", strictInt)
         .option("--html_content <s>", "AI 主页 HTML 内容")
         .option("--file <path>", "从文件读取 AI 主页 HTML 内容")
@@ -824,11 +861,11 @@ export function registerSurveyCommands(program) {
         .command("update-settings")
         .description("更新问卷设置")
         .option("--vid <n>", "问卷ID", strictInt)
-        .option("--api_setting <json>", "API设置JSON")
+        .option("--api_setting <json>", "API 参与限制 JSON（limit_type、passing_score）")
         .option("--after_submit_setting <json>", "提交后设置JSON")
-        .option("--msg_setting <json>", "消息设置JSON")
-        .option("--sojumpparm_setting <json>", "参数设置JSON")
-        .option("--time_setting <json>", "时间设置JSON")
+        .option("--msg_setting <json>", "数据推送 JSON（post_url、retry、quick_post、post_url_global）")
+        .option("--sojumpparm_setting <json>", "自定义链接参数 JSON（直接传 join_limit 等字段）")
+        .option("--time_setting <json>", "时间设置 JSON（开放和截止时间为 begin_time、end_time）")
         .action(async (_opts, cmd) => {
         await executeRuntimeAction(program, cmd, updateSurveySettings, (m) => {
             requirePositiveInt(m, "vid");
@@ -843,6 +880,17 @@ export function registerSurveyCommands(program) {
             if (requestedSettingKeys(input).length === 0) {
                 throw new CliError("INPUT_ERROR", "至少提供一个设置字段（--api_setting、--after_submit_setting、--msg_setting、--sojumpparm_setting 或 --time_setting）");
             }
+            for (const key of requestedSettingKeys(input)) {
+                const fields = parseSettingObject(input[key]) ?? {};
+                if (key === "sojumpparm_setting" && "global_set" in fields && typeof fields.global_set !== "boolean") {
+                    throw new CliError("INPUT_ERROR", "sojumpparm_setting.global_set 必须是布尔值 true 或 false");
+                }
+                for (const field of Object.keys(fields)) {
+                    if (!SETTING_FIELDS[key].includes(field)) {
+                        throw new CliError("INPUT_ERROR", `不支持 ${key}.${field}，可用字段为 ${SETTING_FIELDS[key].join("、")}`, { field: `${key}.${field}` });
+                    }
+                }
+            }
             return input;
         }, {
             preRead: async (input, credentials) => readSettingsSnapshot(input, credentials),
@@ -855,8 +903,29 @@ export function registerSurveyCommands(program) {
                     const patch = parseSettingObject(input[key]);
                     if (!patch)
                         throw new CliError("INPUT_ERROR", `${key} 必须是 JSON 对象`);
-                    const existing = parseSettingObject(snapshot.data[key]);
+                    const existing = settingValues(key, snapshot.data[key], patch.global_set === true);
+                    if ((key === "api_setting" && existing?.limit_type == null)
+                        || (key === "sojumpparm_setting" && (!existing || !Object.keys(existing).length))) {
+                        throw new CliError("API_ERROR", '未读到目标范围的 ' + key + ' 设置，无法保留现有配置，已停止写入');
+                    }
                     const merged = existing ? deepMergeSetting(existing, patch) : patch;
+                    if (key === "sojumpparm_setting" && merged.signature_verify === false) {
+                        if (patch.allow_queryresult || patch.allow_edit_result) {
+                            throw new CliError("INPUT_ERROR", "允许查询或修改答卷需要启用 signature_verify");
+                        }
+                        merged.allow_queryresult = false;
+                        merged.allow_edit_result = false;
+                    }
+                    if (key === "api_setting") {
+                        if (numericCode(merged.limit_type) === -9999) {
+                            merged.passing_score ??= 60;
+                        }
+                        else {
+                            if (patch.passing_score != null)
+                                throw new CliError("INPUT_ERROR", "passing_score 需要 limit_type 为 -9999");
+                            delete merged.passing_score;
+                        }
+                    }
                     finalInput[key] = JSON.stringify(merged);
                 }
                 return finalInput;
@@ -882,7 +951,7 @@ export function registerSurveyCommands(program) {
                 }
                 let result;
                 try {
-                    result = await getSurveySettings({ vid: input.vid }, credentials);
+                    result = await getSurveySettings({ vid: input.vid, nocache: 1 }, credentials);
                 }
                 catch (error) {
                     return {
@@ -914,10 +983,22 @@ export function registerSurveyCommands(program) {
                 const mismatchedFields = [];
                 for (const key of requested) {
                     const expected = parseSettingObject(input[key]);
-                    const actual = parseSettingObject(after[key]);
-                    // The runtime passes the transformed input here, so it already
-                    // contains the complete merged JSON sent to the API.
-                    if (expected && actual && deepEqual(actual, expected))
+                    const actual = settingValues(key, after[key], expected?.global_set === true);
+                    if (expected && key === "sojumpparm_setting") {
+                        delete expected.global_set;
+                        if (expected.expiresec != null)
+                            expected.expiresec = String(expected.expiresec || 0);
+                    }
+                    if (expected && key === "time_setting") {
+                        for (const field of ["begin_time", "end_time"]) {
+                            const time = expected[field];
+                            if (typeof time === "string" && /^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(time))
+                                expected[field] = time + ":00";
+                        }
+                    }
+                    // Check both patched and preserved fields. The server may populate
+                    // additional defaults, e.g. retry on the first push configuration.
+                    if (expected && actual && Object.keys(expected).every((field) => deepEqual(actual[field], expected[field])))
                         verifiedFields.push(key);
                     else {
                         mismatchedFields.push(key);
@@ -1121,6 +1202,7 @@ export function registerSurveyCommands(program) {
     // --- jsonl-template ---
     survey
         .command("jsonl-template")
+        .addHelpText("after", "\n使用智能体 API 建卷见 wjx agent survey create --help。\n")
         .description("输出 create 可直接使用的 JSONL 骨架（按 --type 切换调查/投票/考试/表单等）")
         .option("--type <n>", "问卷类型：1=调查（默认）, 2=测评, 3=投票, 4=360度评估, 5=360评估无测评关系, 6=考试, 7=表单, 9=教学评估, 10=量表, 11=民主评议", strictInt)
         .option("--raw", "直接输出 JSONL 文本（不包裹 JSON），便于重定向到文件")
@@ -1180,7 +1262,7 @@ export function registerSurveyCommands(program) {
         .command("preview-url")
         .description("生成问卷预览/填写链接")
         .option("--sid <s>", "问卷短链 ID（优先使用创建接口返回的 sid）")
-        .option("--vid <n>", "问卷ID（没有 sid 时使用）", strictInt)
+        .option("--vid <n>", "仅生成未验证的兼容预览地址，可能返回 404，请勿直接分发", strictInt)
         .option("--source <s>", "来源标识")
         .action(async (_opts, cmd) => {
         await executeRuntimeAction(program, cmd, ((input) => {
@@ -1188,7 +1270,10 @@ export function registerSurveyCommands(program) {
             const url = input.sid
                 ? buildPreviewUrl({ sid: input.sid, vid: input.vid, source: input.source }, baseUrl)
                 : buildPreviewUrl({ vid: input.vid, source: input.source }, baseUrl);
-            return { url };
+            return input.sid ? { url } : {
+                url, verified: false, fallback: "vid",
+                warning: "这是未验证的兼容预览地址，可能返回 404。请用问卷的 sid 重新生成并确认可填写后再分发。",
+            };
         }), (m) => {
             const sid = typeof m.sid === "string" ? m.sid.trim() : "";
             if (sid)
@@ -1206,7 +1291,6 @@ export function registerSurveyCommands(program) {
         .option("--url <s>", "问卷星问卷填写长链接")
         .action(async (_opts, cmd) => {
         await executeRuntimeCommand(program, cmd, {
-            noAuth: true,
             normalize: ({ values }) => {
                 requireField(values, "url");
                 const url = String(values.url).trim();
@@ -1250,6 +1334,7 @@ export function registerSurveyCommands(program) {
             },
         });
     });
+    addReplacementHelp(survey);
 }
 const TEMPLATE_QUESTIONS_BY_ATYPE = {
     1: [

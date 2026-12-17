@@ -1041,7 +1041,7 @@ export function registerSurveyTools(server) {
                 "硬性规则：投票（含投票单选/投票多选） → 必传 atype=3；表单 → 必传 atype=7；考试 → 必传 atype=6；测评 → 必传 atype=2。" +
                 "兜底（仅用于调用方遗漏时挽救，不应作为正常路径）：含考试题型→6；含投票题型或标题含「投票/评选」→3；含「表单/报名表/登记表/申请表」→7；含「测评」→2；其余 1。" +
                 "显式传值始终优先于兜底推断。"),
-            publish: z.boolean().optional().describe("是否立即发布；未指定时普通题型默认发布，包含纯框架题型（含循环评价、考试代码，需二次编辑完善）时默认保持草稿"),
+            publish: z.boolean().optional().describe("是否立即发布；未指定时普通题型默认发布，包含纯框架题型（含考试代码，需二次编辑完善）时默认保持草稿"),
             creater: z.string().optional().describe("创建者子账号用户名"),
         },
         annotations: {

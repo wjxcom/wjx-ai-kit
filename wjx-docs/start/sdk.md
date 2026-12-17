@@ -19,7 +19,7 @@ npm install
 npm run build --workspace=wjx-api-sdk
 ```
 
-要求 Node.js 20 或更高版本。凭据可以通过环境变量提供：
+要求 Node.js 20 或更高版本。下面的 OpenAPI 示例由主账号使用自己的 ApiKey。子账号请按 [CLI 快速开始](cli.md) 配置自己的 AgentToken。
 
 ```bash
 # macOS/Linux

@@ -5,13 +5,14 @@ import { type CommandMetadata } from "../command-metadata.js";
 import { CliError } from "../errors.js";
 import { ensureConfirmation } from "../runtime/confirmation.js";
 import type { RuntimeContext } from "../runtime/context.js";
-import { AGENT_TOKEN_SETUP, resolveAgentToken, savedTokenProblem } from "./credentials.js";
+import { agentTokenSetup, resolveAgentToken, savedTokenProblem } from "./credentials.js";
 
 interface LegacyRoute {
   handled?: boolean;
   credentials?: WjxCredentials;
   warning?: string;
   channel?: "openapi";
+  switched?: boolean;
 }
 
 export async function routeLegacyCommand(
@@ -20,23 +21,58 @@ export async function routeLegacyCommand(
   if (!metadata.replacedBy) return {};
   const { legacyReplacement, executeLegacyAgent } = await import("./legacy-routing.js");
   const replacement = legacyReplacement(metadata.path, input);
-  const credentials = context.credentials ?? inspectApiKey(options).credentials;
-  if (credentials) {
-    const warning = replacement && process.env.WJX_SUPPRESS_DEPRECATION !== "1"
-      ? `[提示] 可改用 ${replacement}（智能体 API，需要个人访问令牌，见 wjx agent --help）` : undefined;
-    return { channel: "openapi", credentials, warning };
-  }
-  if (!replacement) {
-    if (options.dryRun) return { channel: "openapi" };
-    throw new CliError("AUTH_ERROR", "此用法需要 ApiKey。请使用 --api-key、WJX_API_KEY 或 wjx init --api-key 配置。");
-  }
   const credential = resolveAgentToken();
-  if (!credential.token) {
-    if (options.dryRun && credential.source === "missing") return { channel: "openapi" };
-    throw new CliError("AUTH_ERROR", savedTokenProblem(credential) ?? AGENT_TOKEN_SETUP);
+  const problem = savedTokenProblem(credential);
+  if (problem) throw new CliError("AUTH_ERROR", problem);
+  // Resolve configured tenant references before issuing any request. Never send
+  // the OpenAPI key to the Agent endpoint or use its permissions as Agent scopes.
+  const credentials = context.credentials ?? inspectApiKey(options).credentials;
+  const token = credential.token;
+  if (!token) {
+    if (credentials || options.dryRun) {
+      const warning = replacement && process.env.WJX_SUPPRESS_DEPRECATION !== "1"
+        ? `[提示] 可改用 ${replacement}（智能体 API，需要个人访问令牌，见 wjx agent --help）` : undefined;
+      return { channel: "openapi", credentials, warning };
+    }
+    throw new CliError("AUTH_ERROR", replacement ? agentTokenSetup({ profile: options.profile }).hint
+      : "此用法需要主账号的 ApiKey。子账号只能使用自己的 AgentToken。");
   }
-  await executeLegacyAgent({
-    command: metadata.path, input, options, streams: context.streams, token: credential.token,
+
+  // Avoid a capabilities round trip for simple Agent requests that succeed.
+  const { readCapabilities } = await import("./credential-diagnostics.js");
+  let identity: ReturnType<typeof readCapabilities> | undefined;
+  const capabilities = () => identity ??= readCapabilities(token);
+  const canSwitch = async () => !!credentials && (await capabilities())?.account?.is_sub_account === false;
+  const openApi = (): LegacyRoute => {
+    // A fallback must not turn a draft into an implicit publication.
+    if ((metadata.path === "survey.create" || metadata.path === "survey.create-ai-page") && input.publish === undefined) {
+      input.publish = false;
+    }
+    return { channel: "openapi", credentials, switched: true };
+  };
+
+  if (!replacement) {
+    if (options.dryRun) return openApi();
+    if (!credentials) throw new CliError("AUTH_ERROR", "此用法需要主账号的 ApiKey。子账号只能使用自己的 AgentToken。");
+    if (await canSwitch()) return openApi();
+    throw new CliError("AUTH_ERROR", (await capabilities())?.account?.is_sub_account === true
+      ? "子账号只能使用自己的 AgentToken。此用法需要 ApiKey，请由主账号处理。"
+      : "无法确认当前令牌属于主账号，未切换到 ApiKey。");
+  }
+
+  // For a compound command, choose the channel before creating a draft or
+  // changing its logic. A failure at the publish step cannot undo that write.
+  if (!options.dryRun && credentials && input.publish === true &&
+      ["survey.create", "survey.create-ai-page", "survey.update"].includes(metadata.path)) {
+    const data = await capabilities();
+    const scopes = data?.token?.scopes;
+    if (data?.account?.is_sub_account === false && Array.isArray(scopes) &&
+        (!scopes.includes("survey:publish") || !scopes.includes("survey:write"))) return openApi();
+  }
+
+  const fallback = await executeLegacyAgent({
+    command: metadata.path, input, options, streams: context.streams, token,
+    canSwitch,
     confirm: async ({ outward, afterPreview, requireFresh } = {}) => {
       await ensureConfirmation({
         command: metadata.path,
@@ -46,5 +82,5 @@ export async function routeLegacyCommand(
       });
     },
   });
-  return { handled: true };
+  return fallback === "openapi" ? openApi() : { handled: true };
 }

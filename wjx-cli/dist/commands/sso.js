@@ -2,8 +2,7 @@ import { executeRuntimeAction } from "../lib/runtime/executor.js";
 import { buildSsoSubaccountUrl, buildSsoUserSystemUrl, buildSsoPartnerUrl, } from "wjx-api-sdk";
 import { strictInt, requireField, requireEnum, requirePositiveInt } from "../lib/command-helpers.js";
 import { CliError } from "../lib/errors.js";
-import { getProfileBaseUrl } from "../lib/auth.js";
-import { resolveProfile } from "../lib/profiles.js";
+import { getCredentials } from "../lib/auth.js";
 export function registerSsoCommands(program) {
     const sso = program.command("sso").description("SSO 单点登录");
     // --- subaccount-url ---
@@ -17,7 +16,7 @@ export function registerSsoCommands(program) {
         .option("--url <s>", "登录后跳转URL")
         .option("--admin <n>", "主账号登录(1)", strictInt)
         .action(async (_opts, cmd) => {
-        await executeRuntimeAction(program, cmd, ((input) => buildSsoSubaccountUrl(input, getProfileBaseUrl(resolveProfile({ profile: program.opts().profile })))), (m) => {
+        await executeRuntimeAction(program, cmd, (async (input) => buildSsoSubaccountUrl(input, (await getCredentials(program.opts())).baseUrl)), (m) => {
             requireField(m, "subuser");
             if (m.role_id !== undefined)
                 requireEnum(m, "role_id", [1, 2, 3, 4]);
@@ -48,7 +47,7 @@ export function registerSsoCommands(program) {
         .option("--activity <n>", "跳转问卷vid", strictInt)
         .option("--return_url <s>", "返回URL")
         .action(async (_opts, cmd) => {
-        await executeRuntimeAction(program, cmd, ((input) => buildSsoUserSystemUrl(input, getProfileBaseUrl(resolveProfile({ profile: program.opts().profile })))), (m) => {
+        await executeRuntimeAction(program, cmd, (async (input) => buildSsoUserSystemUrl(input, (await getCredentials(program.opts())).baseUrl)), (m) => {
             requireField(m, "u");
             requirePositiveInt(m, "system_id");
             requireField(m, "uid");
@@ -79,7 +78,7 @@ export function registerSsoCommands(program) {
         .option("--mobile <s>", "手机号")
         .option("--subuser <s>", "子账号用户名")
         .action(async (_opts, cmd) => {
-        await executeRuntimeAction(program, cmd, ((input) => buildSsoPartnerUrl(input, getProfileBaseUrl(resolveProfile({ profile: program.opts().profile })))), (m) => {
+        await executeRuntimeAction(program, cmd, (async (input) => buildSsoPartnerUrl(input, (await getCredentials(program.opts())).baseUrl)), (m) => {
             requireField(m, "username");
             return {
                 username: m.username,

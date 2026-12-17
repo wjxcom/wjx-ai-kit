@@ -14,8 +14,10 @@ export interface CommandMetadata {
     postVerify?: boolean;
     ambiguousTimeout?: "stop-and-report" | "read-after-write";
     maxBatch?: number | null;
+    replacedBy?: string;
 }
 export declare const COMMAND_METADATA: Readonly<Record<string, CommandMetadata>>;
+export declare function addReplacementHelp(group: Command): void;
 export interface AgentExecutionFacts {
     httpRetryable: boolean;
     idempotent: boolean;

@@ -1,6 +1,6 @@
 # IDE 客户端
 
-Cursor、Windsurf、Cline 等客户端的配置文件路径和字段名会随版本变化。核心配置保持一致：`command` 指向本地构建的 Node 入口，`env.WJX_API_KEY` 提供凭据。
+Cursor、Windsurf、Cline 等客户端的配置文件路径和字段名会随版本变化。使用个人令牌请先运行 `wjx agent login`，将客户端的 `command` 设为 `wjx`、`args` 设为 `["agent", "mcp"]`。以下使用 OpenAPI 的配置仅供主账号使用。
 
 ```json
 {

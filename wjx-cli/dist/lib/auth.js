@@ -1,7 +1,8 @@
 import { getWjxApiUrl, getWjxContactsApiUrl, getWjxSubuserApiUrl, getWjxUserSystemApiUrl, } from "wjx-api-sdk";
 import { CliError } from "./errors.js";
 import { resolveProfile } from "./profiles.js";
-import { getCredentialProvider } from "./credential-provider.js";
+import { getCredentialProvider, EnvCredentialProvider, MissingDefaultApiKey } from "./credential-provider.js";
+import { getConfigPath } from "./config.js";
 function profileString(profile, key) {
     const value = profile[key];
     if (typeof value !== "string" || !value.trim())
@@ -50,22 +51,54 @@ export function applyProfileCredentials(credentials, profile) {
         ...(corpId ? { corpId } : {}),
     };
 }
-export function getCredentials(globalOpts) {
+export function inspectApiKey(globalOpts) {
     try {
         const profile = resolveProfile({ profile: globalOpts.profile });
         const explicitApiKey = typeof globalOpts.apiKey === "string" ? globalOpts.apiKey.trim() : "";
         if (globalOpts.apiKey !== undefined && !explicitApiKey) {
             throw new CliError("AUTH_ERROR", "WJX_API_KEY 不能为空。请通过 --api-key、环境变量或 wjx init 提供有效 Key。");
         }
-        const credentials = explicitApiKey
-            ? { apiKey: explicitApiKey }
-            : getCredentialProvider().get(profile, "user");
-        return applyProfileCredentials(credentials, profile);
+        const provider = getCredentialProvider();
+        try {
+            const credentials = explicitApiKey ? { apiKey: explicitApiKey } : provider.get(profile, "user");
+            const source = explicitApiKey ? "--api-key" : !(provider instanceof EnvCredentialProvider) ? "provider"
+                : profile.credentialRef ? `WJX_CREDENTIAL_${profile.credentialRef}` : process.env.WJX_API_KEY?.trim() ? "WJX_API_KEY" : getConfigPath();
+            return { profile, credentials: applyProfileCredentials(credentials, profile), source };
+        }
+        catch (error) {
+            if (error instanceof MissingDefaultApiKey)
+                return { profile };
+            throw error;
+        }
     }
     catch (error) {
         if (error instanceof CliError)
             throw error;
         throw new CliError("AUTH_ERROR", error instanceof Error ? error.message : "WJX_API_KEY 未设置。请通过 --api-key 参数、WJX_API_KEY 环境变量、或运行 wjx init 配置。");
     }
+}
+/** Guard OpenAPI-only commands as well as raw API calls. A supplied key is not proof of the Agent user's role. */
+export async function getCredentials(globalOpts, supplied) {
+    const { resolveAgentToken, savedTokenProblem } = await import("./agent/credentials.js");
+    const active = resolveAgentToken();
+    const problem = savedTokenProblem(active);
+    if (problem)
+        throw new CliError("AUTH_ERROR", problem);
+    const credentials = supplied ?? inspectApiKey(globalOpts).credentials;
+    if (!credentials) {
+        if (active.token)
+            throw new CliError("AUTH_ERROR", "此功能仅支持主账号的 ApiKey。子账号只能使用自己的 AgentToken，请由主账号处理此操作。");
+        throw new CliError("AUTH_ERROR", "此功能需要主账号的 ApiKey。WJX_API_KEY 未设置，请使用 --api-key、WJX_API_KEY 或 wjx init --api-key 配置。");
+    }
+    if (active.token) {
+        const { fetchAgentAccount } = await import("./agent/credential-diagnostics.js");
+        const account = await fetchAgentAccount(active.token);
+        if (account.is_sub_account !== false) {
+            throw new CliError("AUTH_ERROR", account.is_sub_account === true
+                ? "子账号只能使用自己的 AgentToken。此功能需要 ApiKey，请由主账号处理。"
+                : "无法确认当前令牌属于主账号，未切换到 ApiKey。");
+        }
+    }
+    return credentials;
 }
 //# sourceMappingURL=auth.js.map

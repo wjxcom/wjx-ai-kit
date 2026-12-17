@@ -98,8 +98,6 @@ export interface JsonSurveyQuestion {
     /** 自增表格的最小/最大可添加行数；不要用 minvalue/maxvalue 表示行数 */
     min_rows?: number;
     max_rows?: number;
-    /** 答卷摄像 */
-    cameratype?: string;
     /** PSM 模型 */
     steps?: string;
     /** 矩阵滑动条 — 用 minvalue/maxvalue + rowtitle */

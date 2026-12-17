@@ -1,4 +1,6 @@
 export interface QueryResponsesInput {
+    /** 修改分数后直接读回最新答卷。 */
+    nocache?: 1;
     vid: number;
     valid?: boolean;
     page_index?: number;

@@ -185,7 +185,7 @@ export const COMMAND_METADATA: Readonly<Record<string, CommandMetadata>> = Objec
 export function addReplacementHelp(group: Command): void {
   for (const command of group.commands) {
     const { replacedBy } = getCommandMetadata(getCommandPath(command));
-    if (replacedBy) command.addHelpText("after", `\n对应智能体 API 命令：${replacedBy}。有 ApiKey 时走 OpenAPI；没有 ApiKey 时，可转换的用法使用个人访问令牌。\n`);
+    if (replacedBy) command.addHelpText("after", `\n对应智能体 API 命令：${replacedBy}。优先使用 AgentToken。主账号在功能不支持或令牌权限不足时可自动切换到单独授权的 ApiKey。子账号仅使用 AgentToken。\n`);
   }
 }
 

@@ -1,6 +1,6 @@
 import type { SurveyDslJson } from "./types.js";
 /** Validate the shared, native-backed logic grammar before any transport. */
-export declare function prepareSurveyDslJson(value: unknown): SurveyDslJson | undefined;
+export declare function prepareSurveyDslJson(value: unknown, mode?: "update" | "jsonl" | "patch"): SurveyDslJson | undefined;
 /** Request native page nodes only when the logic addresses page identifiers. */
 export declare function surveyLogicReadOptions(logic?: string): {
     get_page_cut?: true;

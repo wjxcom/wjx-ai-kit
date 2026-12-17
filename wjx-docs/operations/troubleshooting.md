@@ -2,7 +2,7 @@
 
 ## `wjx doctor` 失败
 
-确认 Node.js 版本、`WJX_API_KEY` 是否过期、`WJX_BASE_URL` 是否包含协议，并重新运行 `wjx init`。私有化部署先用浏览器确认域名可达。
+先运行 `wjx doctor` 检查配置，再用 `wjx agent capabilities` 查看当前账号的能力。令牌过期时在本机运行 `wjx agent login`。主账号需要 OpenAPI 时，单独检查自己的 `WJX_API_KEY` 和 `WJX_BASE_URL`。子账号只使用自己的 AgentToken。私有化部署请核对 `WJX_AGENT_BASE_URL`。写入超时、断线或结果不确定时，先查询实际状态，不要换凭据重复提交。
 
 ## MCP 没有工具
 

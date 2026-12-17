@@ -88,6 +88,7 @@ export async function getSurveySettings(input, credentials = getWjxCredentials()
     return callWjxApi({
         action: Action.GET_SETTINGS,
         vid: input.vid,
+        ...(input.nocache === 1 ? { nocache: 1 } : {}),
         additional_setting: input.additional_setting ?? "[1000,1001,1002,1003,1004,1005,1006,1007]",
     }, { credentials, fetchImpl, idempotency: "safe", httpRetryable: true });
 }
@@ -220,7 +221,7 @@ function prepareSurveyJson(input) {
 }
 export async function createSurveyByJson(input, credentials, fetchImpl = fetch, requestOptions) {
     const body = prepareSurveyJson(input);
-    const dsl = prepareSurveyDslJson(input.dsl);
+    const dsl = prepareSurveyDslJson(input.dsl, "jsonl");
     return callWjxApi({ action: Action.CREATE_SURVEY_BY_JSON, ...body,
         publish: resolveJsonlPublish(String(body.surveydatajson), input.publish),
         ...(dsl ? { dsl } : {}),
@@ -235,8 +236,12 @@ export async function updateSurveyByJson(input, credentials, fetchImpl = fetch, 
         throw new TypeError("allowBreakingChanges must be a boolean");
     if (input.publish !== undefined && typeof input.publish !== "boolean")
         throw new TypeError("publish must be a boolean");
-    const dsl = prepareSurveyDslJson(input.dsl);
+    const dsl = prepareSurveyDslJson(input.dsl, input.jsonl !== undefined ? "jsonl"
+        : input.publish !== undefined ? "patch" : "update");
     const body = input.jsonl === undefined ? {} : prepareSurveyJson({ ...input, jsonl: input.jsonl });
+    if (input.jsonl === undefined && input.title !== undefined) {
+        throw new TypeError("修改标题需要完整 JSONL，不能只提交 dsl 和 title");
+    }
     // 未指定类型时沿用既有问卷类型，避免标题推断改变原问卷类型。
     if (input.atype === undefined)
         delete body.atype;

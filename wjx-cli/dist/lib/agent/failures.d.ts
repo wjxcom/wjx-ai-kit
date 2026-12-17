@@ -1,7 +1,7 @@
 import { type AgentTokenResolution } from "./credentials.js";
 import { type AgentEnvelope } from "./envelope.js";
 /** No usable Agent API token; the OpenAPI ApiKey is deliberately not a fallback. */
-export declare function missingTokenEnvelope(credential: AgentTokenResolution, isWrite: boolean): AgentEnvelope;
+export declare function missingTokenEnvelope(credential: AgentTokenResolution, isWrite: boolean, scope?: string, env?: NodeJS.ProcessEnv, profile?: string): AgentEnvelope;
 export interface ErrorEnvelopeOptions {
     /** The command would have written through the API; adds write_state: not_written. */
     isWrite?: boolean;
@@ -17,4 +17,4 @@ export declare function errorEnvelope(error: unknown, options?: ErrorEnvelopeOpt
  * CONFIRMATION_INVALID (expired, used or stale token). `cli` is the stderr line of `wjx agent`;
  * `mcp` is appended to the tool result text of `wjx agent mcp`.
  */
-export declare function confirmationHint(envelope: AgentEnvelope, surface: "cli" | "mcp"): string | undefined;
+export declare function confirmationHint(envelope: AgentEnvelope, surface: "cli" | "mcp", operationName?: string): string | undefined;

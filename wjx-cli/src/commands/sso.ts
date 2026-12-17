@@ -23,9 +23,9 @@ export function registerSsoCommands(program: Command): void {
     .option("--url <s>", "登录后跳转URL")
     .option("--admin <n>", "主账号登录(1)", strictInt)
     .action(async (_opts, cmd) => {
-      await executeRuntimeAction(program, cmd, ((input: Parameters<typeof buildSsoSubaccountUrl>[0]) => buildSsoSubaccountUrl(
+      await executeRuntimeAction(program, cmd, (async (input: Parameters<typeof buildSsoSubaccountUrl>[0]) => buildSsoSubaccountUrl(
         input,
-        getCredentials(program.opts()).baseUrl,
+        (await getCredentials(program.opts())).baseUrl,
       )) as never, (m) => {
         requireField(m, "subuser");
         if (m.role_id !== undefined) requireEnum(m, "role_id", [1, 2, 3, 4]);
@@ -56,9 +56,9 @@ export function registerSsoCommands(program: Command): void {
     .option("--activity <n>", "跳转问卷vid", strictInt)
     .option("--return_url <s>", "返回URL")
     .action(async (_opts, cmd) => {
-      await executeRuntimeAction(program, cmd, ((input: Parameters<typeof buildSsoUserSystemUrl>[0]) => buildSsoUserSystemUrl(
+      await executeRuntimeAction(program, cmd, (async (input: Parameters<typeof buildSsoUserSystemUrl>[0]) => buildSsoUserSystemUrl(
         input,
-        getCredentials(program.opts()).baseUrl,
+        (await getCredentials(program.opts())).baseUrl,
       )) as never, (m) => {
         requireField(m, "u");
         requirePositiveInt(m, "system_id");
@@ -90,9 +90,9 @@ export function registerSsoCommands(program: Command): void {
     .option("--mobile <s>", "手机号")
     .option("--subuser <s>", "子账号用户名")
     .action(async (_opts, cmd) => {
-      await executeRuntimeAction(program, cmd, ((input: Parameters<typeof buildSsoPartnerUrl>[0]) => buildSsoPartnerUrl(
+      await executeRuntimeAction(program, cmd, (async (input: Parameters<typeof buildSsoPartnerUrl>[0]) => buildSsoPartnerUrl(
         input,
-        getCredentials(program.opts()).baseUrl,
+        (await getCredentials(program.opts())).baseUrl,
       )) as never, (m) => {
         requireField(m, "username");
         return {

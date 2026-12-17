@@ -23,6 +23,7 @@ export interface AgentCommandBinding {
      * POSTed to OSS, then asset_upload_complete is called). Returns the envelope to print.
      */
     afterResult?: (envelope: AgentEnvelope, values: Record<string, unknown>, manifest: AgentManifest, options: AgentExecuteOptions) => Promise<AgentEnvelope>;
+    prepareRequest?: (args: Record<string, unknown>, values: Record<string, unknown>, manifest: AgentManifest, options: AgentExecuteOptions) => Promise<Record<string, unknown> | AgentEnvelope>;
     /** Arguments shown by --dry-run instead of the real ones (homepage: the page is shown as its length; asset upload: adds the follow-up steps). */
     previewArgs?: (args: Record<string, unknown>) => Record<string, unknown>;
     /**

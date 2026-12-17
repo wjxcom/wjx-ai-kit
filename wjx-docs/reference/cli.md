@@ -2,15 +2,18 @@
 
 运行 `wjx <command> --help` 可查看当前命令和参数；本版本包含 {{CLI_COMMAND_COUNT}} 个叶子命令。
 
+所有账号都优先使用自己的 AgentToken。只有确认当前操作者是主账号，且智能体 API 不支持该操作或明确返回权限不足时，支持切换的命令才会自动使用该主账号已配置的 ApiKey。子账号只能使用自己的 AgentToken，不能生成、借用或切换到 ApiKey。OpenAPI 专属操作请由主账号本人执行。详见[认证与安全](../concepts/authentication.md)。
+
 ## 顶层命令
 
 | 命令 | 用途 |
 | --- | --- |
+| `agent` | 使用当前账号的 AgentToken 查询能力、管理问卷和 AI 主页等 |
 | `survey` | 问卷生命周期、题型、设置和上传 |
 | `response` | 答卷查询、下载、提交、报告 |
 | `analytics` | 本地解码、NPS/CSAT、异常检测、对比 |
 | `contacts` / `department` / `admin` / `tag` | 通讯录域 |
-| `user-system` / `account` | 子账号，以及已有用户体系的兼容维护（用户体系能力已过时） |
+| `user-system` / `account` | 维护已有用户体系，或由主账号管理子账号 |
 | `sso` | 生成 SSO 和问卷 URL |
 | `init` / `doctor` / `whoami` | 配置与诊断 |
 | `completion` / `reference` / `skill` / `update` | 辅助能力 |

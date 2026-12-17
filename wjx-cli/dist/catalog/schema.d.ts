@@ -1,7 +1,8 @@
 export declare function schemaFor(query: string): {
+    replacedBy?: string | undefined;
     id: string;
     command: string | undefined;
-    service: "default" | "user-system" | "subuser" | "contacts";
+    service: "default" | "subuser" | "user-system" | "contacts";
     action: string;
     input: Record<string, unknown>;
     response: Record<string, unknown>;
