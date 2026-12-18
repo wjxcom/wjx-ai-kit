@@ -158,6 +158,17 @@ describe("wjx agent credentials", () => {
 });
 
 describe("wjx agent envelope semantics", () => {
+  test("matrix reference errors keep the Agent diagnostic and explain the declared target", async () => {
+    const errors = [{ code: "DSL_LOGIC_REFERENCE", message: "找不到题目 8 的选项 1" }];
+    const { fetchImpl } = mockFetch(() => ({ body: failure("REQUEST_INVALID", { errors }) }));
+    const result = await executeAgentOperation(operation("survey_logic_set"),
+      { survey_id: "42", if_match: "v1", logic: 'logic { if "1::1" then show "8:rightrow:1"; };' },
+      { baseUrl: "https://agent.example", token: PAT, fetchImpl });
+    assert.deepEqual(result.envelope.errors, errors);
+    assert.equal(result.envelope.code, "REQUEST_INVALID");
+    assert.match(result.envelope.message, /8::rightrow:1.*item_right_rows/);
+  });
+
   test("exit codes follow 5 -> 3 -> 4 -> 2 -> 1 precedence", () => {
     const cases = [
       [envelope(), 0],
@@ -205,6 +216,64 @@ describe("wjx agent asset upload", () => {
     return mockFetch((call, n) => (n === 1 ? { body: envelope({ data: { upload: form } }) } : n === 2 ? { status: 204, body: "" }
       : { body: envelope({ data: { asset } }) }));
   }
+
+  test("a gallery 403 after registration preserves the upload and never replays a write", async () => {
+    const url = "https://pubnew.paperol.cn/gallery/u/cover.png";
+    const asset = { asset_id: "img_2", kind: "image", status: "ready", url };
+    const requests = [];
+    const fetchImpl = async (address, init) => {
+      requests.push({ address, init });
+      if (address === url) return new Response("Forbidden", { status: 403 });
+      return Response.json(envelope({ data: { asset }, write_state: "written", warnings: [{ code: "ORIGINAL" }] }));
+    };
+    const result = await uploadAssetFile(undefined, image, manifest, { ...options(fetchImpl), maxRetries: 2 }, "a".repeat(32));
+    assert.deepEqual(requests.map(r => r.init.method), ["POST", "GET"]);
+    const check = requests[1].init;
+    assert.equal(check.headers, undefined);
+    assert.equal(check.credentials, "omit");
+    assert.equal(check.redirect, "manual");
+    assert.equal(result.ok, true);
+    assert.equal(result.write_state, "written");
+    assert.deepEqual(result.data.asset, { ...asset, url_status: "unavailable", url_http_status: 403 });
+    assert.deepEqual(result.warnings.map(w => w.code), ["ORIGINAL", "GALLERY_URL_UNAVAILABLE"]);
+    assert.match(result.message, /403.*无需重新上传/);
+    const mcp = envelopeToToolResult(result, "asset_upload");
+    assert.equal(mcp.isError, false);
+    assert.match(mcp.content[0].text, /403/);
+    assert.equal(mcp.structuredContent.data.asset.url_status, "unavailable");
+  });
+
+  test("single-image checks accept image bytes, flag HTML and avoid non-gallery URLs", async () => {
+    const cdn = "https://pubnewfr.paperol.cn/gallery/user/photo.png";
+    for (const [url, response, expected, probes] of [
+      [cdn, new Response(png, { headers: { "content-type": "image/png" } }), "verified", 1],
+      [cdn, new Response("<html>error</html>", { headers: { "content-type": "image/png" } }), "unavailable", 1],
+      [cdn, new Error("timeout"), "unverified", 1],
+      ["https://pubnew.paperol.cn.example.org/gallery/user/a.png", null, "unverified", 0],
+      ["https://example.org/gallery/user/a.png", null, "unverified", 0],
+    ]) {
+      let checks = 0;
+      const { envelope: reply } = await executeAgentOperation(operation("asset_get"), { asset_id: "img_3" }, options(async address => {
+        if (address.includes("/agent/v1/")) return Response.json(envelope({ data: { asset: { asset_id: "img_3", url } } }));
+        checks++;
+        if (response instanceof Error) throw response;
+        return response;
+      }));
+      assert.equal(checks, probes);
+      assert.equal(reply.data.asset.url_status, expected);
+      assert.equal(reply.ok, true);
+    }
+  });
+
+  test("gallery listing never promises unchecked links or downloads every image", async () => {
+    const assets = [{ asset_id: "img_1", url: "https://pubnew.paperol.cn/gallery/user/1.png" }];
+    const { fetchImpl, calls } = mockFetch(() => ({ body: envelope({ message: "链接可直接打开", data: { assets } }) }));
+    const result = await executeAgentOperation(operation("gallery_image_list"), {}, options(fetchImpl));
+    assert.equal(calls.length, 1);
+    assert.deepEqual(result.envelope.data.assets, assets);
+    assert.doesNotMatch(result.envelope.message, /可直接打开/);
+    assert.match(result.envelope.message, /asset_get/);
+  });
 
   test("every image applies for a direct upload: no inline Base64, the file part carries the form's Content-Type", async () => {
     await withTempDir(async (dir) => {
@@ -1089,7 +1158,8 @@ describe("wjx agent MCP tools", () => {
           assert.equal(tool.annotations.openWorldHint, true, "the local upload sends a local file to a public link");
           continue;
         }
-        assert.equal(tool.description, source.description);
+        if (source.name === "gallery_image_list") assert.match(tool.description, /asset_get.*verified/);
+        else assert.equal(tool.description, source.description);
         assert.deepEqual(tool.inputSchema, operationInputSchema(source, manifest));
       }
       const publish = tools.find((tool) => tool.name === "survey_publish");
@@ -1520,6 +1590,8 @@ describe("wjx agent CLI", () => {
         [["response", "notes", "42", "--indexes", "2-3", "--ids", "id"], "GET", "/agent/v1/responses/42/notes", { response_indexes: "2-3", response_ids: "id" }],
         [["response", "annotate", "42", "--file", noteFile, "--if-match", "v3", "--validate-only"], "POST", "/agent/v1/responses/42/annotate", { items, if_match: "v3", dry_run: true }],
         [["response", "import", "--url", url, "--title", "数据", "--type", "form", "--validate-only"], "POST", "/agent/v1/responses/import", { survey: { title: "数据", type: "form" }, url, dry_run: true }],
+        [["response", "import", "--url", url, "--title", "QA", "--language", "en", "--introduction", "Test survey", "--validate-only"],
+          "POST", "/agent/v1/responses/import", { survey: { title: "QA", language: "en", introduction: "Test survey" }, url, dry_run: true }],
         [["image", "generate", "--prompt", "鸟", "--ratio", "1:1"], "POST", "/agent/v1/images/generate", { action: "create", prompt: "鸟", ratio: "1:1" }],
         [["image", "generate", "--task-id", lookup], "POST", "/agent/v1/images/generate", { action: "get", task_id: lookup }],
         [["user", "ai-themes"], "GET", "/agent/v1/users/me/ai-themes"],
@@ -1549,6 +1621,10 @@ describe("wjx agent CLI", () => {
         ["response", "notes", "42"],
         ["response", "import", file, "--url", "https://files.example/sheet.csv", "--survey-id", "42"],
         ["response", "import", "--url", "https://files.example/sheet.csv", "--survey-id", "42", "--title", "问卷"],
+        ["response", "import", "--url", "https://files.example/sheet.csv", "--survey-id", "42", "--language", "en"],
+        ["response", "import", "--url", "https://files.example/sheet.csv", "--survey-id", "42", "--introduction", "test"],
+        ["survey", "content", "get", "42", "--content-format", "create", "--questions", "1"],
+        ["survey", "analysis", "get", "42", "--include", "summary", "--download-dir", "downloads"],
         ["response", "import", "--url", "http://files.example/sheet.csv", "--title", "问卷"],
         ["response", "annotate", "42", "--file", file],
         ["image", "generate", "--task-id", "a".repeat(16), "--prompt", "鸟"],
@@ -1641,6 +1717,25 @@ describe("wjx agent CLI", () => {
       assert.equal(result.exitCode, 1);
       assert.deepEqual(parseStdout(result), upgrade);
       assert.match(result.stderr, /请升级 wjx-cli 至 0\.5\.0 或更高版本：npm install -g wjx-cli@latest/);
+    });
+  });
+
+  test("only an explicit unknown guide field permits a capabilities read without that field", async () => {
+    const response = ({ request }) => {
+      const params = new URL(request.path, "https://example.invalid").searchParams;
+      if (!params.has("guide")) return envelope({ data: { qtypes: ["单选"] } });
+      return failure("REQUEST_INVALID", { errors: [{ code: "UNKNOWN_FIELD", path: params.has("qtypes") ? "/guide" : "/other" }] });
+    };
+    await withAgentFixture(response, async ({ fixture, runAgent }) => {
+      const argv = ["agent", "capabilities", "--guide", "research_spec"];
+      const result = await runAgent([...argv, "--qtypes", "单选"]);
+      assert.equal(result.exitCode, 0, result.stdout);
+      assert.equal(parseStdout(result).warnings[0].code, "GUIDE_UNSUPPORTED");
+      assert.deepEqual(parseStdout(result).data.qtypes, ["单选"]);
+      const retry = new URL(fixture.requests()[1].path, fixture.baseUrl);
+      assert.deepEqual(Object.fromEntries(retry.searchParams), { qtypes: "单选" });
+      assert.equal((await runAgent(argv)).exitCode, 2);
+      assert.equal(fixture.requests().length, 3);
     });
   });
 
@@ -1837,6 +1932,7 @@ describe("wjx agent CLI", () => {
         assert.equal(body.data.confirm_token, CONFIRM_TOKEN);
         assert.equal(body.next_actions[0].type, "user_action");
         assert.equal(body.next_actions[0].url, CONFIRM_URL);
+        assert.ok(body.warnings.some(warning => warning.code === "CONFIRMATION_SITE_MISMATCH"));
         assert.ok(result.stderr.includes(CONFIRM_URL), result.stderr);
         assert.ok(result.stderr.includes(`wjx --yes agent survey delete 305186523 --if-match v1 --confirm-token ${CONFIRM_TOKEN}`), result.stderr);
       }

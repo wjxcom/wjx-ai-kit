@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -155,6 +156,96 @@ test("numeric backend codes are not classified from upgrade wording alone", asyn
     const problem = JSON.parse(result.stderr);
     assert.equal(problem.error.code, "API_ERROR");
     assert.equal(problem.error.errorcode, 42601);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("file updates override the JSONL title and verify a multi-blank prompt through the CLI", async t => {
+  let survey = { vid: 42, status: 0, atype: 1, title: "原题", questions: [] };
+  const fixture = await startFixture({
+    env: { WJX_API_KEY: "update-test" },
+    response: ({ request }) => {
+      const body = JSON.parse(request.body);
+      if (body.action === "1000001") return { result: true, data: survey };
+      const [metadata, question] = body.surveydatajson.split("\n").map(line => JSON.parse(line));
+      survey = { ...survey, title: metadata.title, questions: [{
+        q_type: 6, q_subtype: 6, q_title: question.title, gap_count: 2, is_requir: true,
+      }] };
+      return { result: true, data: { hasChanges: true, status: "Success" } };
+    },
+  });
+  t.after(() => fixture.close());
+  const file = resolve(fixture.tempDir, "survey.jsonl");
+  await writeFile(file, [
+    { qtype: "问卷基础信息", title: "文件中的标题" }, { qtype: "多项填空", title: "姓名：___ 电话：___" },
+  ].map(JSON.stringify).join("\n"));
+  const result = await fixture.run(["--yes", "survey", "update", "--vid", "42", "--file", file, "--title", "命令覆盖标题", "--allow-breaking-changes"]);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).data.outcome, "verified");
+  assert.equal(survey.title, "命令覆盖标题");
+  assert.deepEqual(fixture.requests().map(r => JSON.parse(r.body).action), ["1000001", "1000109", "1000001"]);
+});
+
+test("logic-only updates stop before a write if the selected matrix child is missing", async () => {
+  const fixture = await startFixture({
+    response: ({ request }) => JSON.parse(request.body).action === "1000001"
+      ? { result: true, data: { vid: 42, questions: [
+        { q_index: 1, q_type: 3, items: [{ item_index: 1 }] },
+        { q_index: 8, q_type: 7, items: [{ item_index: 1 }], item_rows: [{ item_index: 1 }] },
+      ] } }
+      : { result: false, errorcode: 46007, errormsg: "upstream validation" },
+    env: { WJX_API_KEY: "matrix-target-test" },
+  });
+  try {
+    const args = ["--yes", "survey", "update", "--vid", "42", "--dsl"];
+    const dsl = kind => JSON.stringify({ logic: `logic { if "1::1" then show "8::${kind}:1"; };` });
+    for (const [kind, field] of [["column", "item_columns"], ["rightrow", "item_right_rows"]]) {
+      const result = await fixture.run([...args, dsl(kind)]);
+      assert.equal(result.exitCode, 2, result.stderr);
+      assert.match(JSON.parse(result.stderr).error.message, new RegExp(field));
+    }
+    assert.deepEqual(fixture.requests().map(r => JSON.parse(r.body).action), ["1000001", "1000001"]);
+    const row = await fixture.run([...args, dsl("row")]);
+    assert.equal(JSON.parse(row.stderr).error.errorcode, 46007);
+    const jsonl = '{"qtype":"问卷基础信息","title":"新卷"}\n{"qtype":"单选","title":"选择","select":["是","否"]}';
+    const replace = await fixture.run([...args, dsl("column"), "--jsonl", jsonl]);
+    assert.equal(JSON.parse(replace.stderr).error.errorcode, 46007);
+    assert.deepEqual(fixture.requests().slice(2).map(r => JSON.parse(r.body).action), ["1000001", "1000109", "1000001", "1000109"]);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("response modify stops before writing an existing response to a non-exam survey", async t => {
+  const fixture = await startFixture({
+    response: ({ request }) => JSON.parse(request.body).action === "1001002"
+      ? { result: true, data: { responses: [{ jid: 1000874750984 }] } }
+      : { result: true, data: { vid: 42, atype: 1 } },
+    env: { WJX_API_KEY: "score-test" },
+  });
+  t.after(() => fixture.close());
+  const result = await fixture.run(["--yes", "response", "modify", "--vid", "42", "--jid", "1000874750984", "--answers", '{"10000":"8"}']);
+  assert.equal(result.exitCode, 2);
+  assert.match(JSON.parse(result.stderr).error.message, /已查到答卷.*atype=1.*人工判分/);
+  assert.deepEqual(fixture.requests().map(r => JSON.parse(r.body).action), ["1001002", "1000001"]);
+});
+
+test("response modify distinguishes an existing response from a scoreable question and keeps upstream diagnostics", async () => {
+  const fixture = await startFixture({
+    response: ({ request }) => JSON.parse(request.body).action === "1001002"
+      ? { result: true, data: { responses: [{ jid: 1000874750984 }] } }
+      : { result: false, errorcode: 46002, traceid: "score-trace", errormsg: "答卷无效或不存在" },
+    env: { WJX_API_KEY: "score-test" },
+  });
+  try {
+    const result = await fixture.run(["--yes", "response", "modify", "--vid", "42", "--jid", "1000874750984", "--answers", '{"10000":"8"}']);
+    assert.equal(result.exitCode, 1);
+    const { error } = JSON.parse(result.stderr);
+    assert.equal(error.errorcode, 46002);
+    assert.equal(error.traceid, "score-trace");
+    assert.match(error.message, /写前已查到.*人工判分.*答卷无效或不存在/);
+    assert.deepEqual(fixture.requests().map(r => JSON.parse(r.body).action), ["1001002", "1000001", "1001007"]);
   } finally {
     await fixture.close();
   }

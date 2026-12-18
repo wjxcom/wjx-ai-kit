@@ -5,6 +5,9 @@ import { randomUUID } from "node:crypto";
 import { assetUploadArgs, assetUploadPreview, finishAssetUpload, inspectAssetFile, uploadAssetFile, type AssetUploadRequest } from "./asset-upload.js";
 import { AgentInputError, type AgentExecuteOptions } from "./client.js";
 import type { AgentEnvelope } from "./envelope.js";
+import { transactionDisplay, usageDisplay } from "./points-display.js";
+import { analysisFilesDisplay } from "./analysis-files.js";
+import { appearanceDisplay, homepageDisplay, homepageVersionsDisplay, themesDisplay } from "./survey-display.js";
 import { findAgentOperation, type AgentManifest, type AgentOperationParams } from "./manifest.js";
 
 /**
@@ -139,7 +142,7 @@ export const SETTINGS_BLOCKS: readonly string[] = Object.freeze([
   "time", "password", "anti_cheat", "org_members", "after_submit",
   "answer_limits", "partner_limits", "submit_control", "share_query", "data_push", "exam_push", "wechat",
   "exam_mode", "score_report", "ranking", "certificate", "url_params", "rewards", "checkin", "vote_wall", "answer_mode",
-  "appearance", "share_images", "result_images", "informed_consent", "ai_theme",
+  "appearance", "share_images", "result_images", "informed_consent", "ai_theme", "custom_result",
 ]);
 
 /**
@@ -360,6 +363,9 @@ export const AGENT_COMMAND_BINDINGS: readonly AgentCommandBinding[] = Object.fre
     idempotencyKey: false,
     buildArgs: (values) => {
       const format = optionalString(values.contentFormat, "--content-format");
+      if (format?.trim().toLowerCase() === "create" && values.questions !== undefined) {
+        throw new AgentInputError("--content-format create 只支持整卷，不能与 --questions 同用；按题读取请使用 full 或 text");
+      }
       if ((values.includePageHtml || values.includeJsCode) && format !== "full") {
         throw new AgentInputError("--include-page-html 和 --include-js-code 只能与 --content-format full 一起用");
       }
@@ -410,6 +416,7 @@ export const AGENT_COMMAND_BINDINGS: readonly AgentCommandBinding[] = Object.fre
   {
     command: "agent.survey.settings.get",
     operation: "survey_settings_get",
+    afterResult: appearanceDisplay,
     params: { path: ["survey_id"], query: ["sections"], body: [] },
     sources: { survey_id: "<survey_id>", sections: "--sections" },
     idempotencyKey: false,
@@ -477,6 +484,7 @@ export const AGENT_COMMAND_BINDINGS: readonly AgentCommandBinding[] = Object.fre
   {
     command: "agent.survey.analysis.prepare",
     operation: "survey_analysis_prepare",
+    afterResult: (envelope, _, manifest, options) => analysisFilesDisplay(envelope, {}, manifest, options),
     params: { path: ["survey_id"], query: [], body: ["mode", "refresh", "include"] },
     sources: { survey_id: "<survey_id>", mode: "--mode", refresh: "--refresh", include: "--include" },
     idempotencyKey: false,
@@ -490,16 +498,25 @@ export const AGENT_COMMAND_BINDINGS: readonly AgentCommandBinding[] = Object.fre
   {
     command: "agent.survey.analysis.get",
     operation: "survey_analysis_get",
+    afterResult: analysisFilesDisplay,
     params: { path: ["survey_id"], query: ["task_id", "include", "q_offset", "q_limit"], body: [] },
     sources: { survey_id: "<survey_id>", task_id: "--task-id", include: "--include", q_offset: "--q-offset", q_limit: "--q-limit" },
     idempotencyKey: false,
-    buildArgs: (values) => compact({
-      survey_id: requiredId(values.survey_id),
-      task_id: optionalString(values.taskId, "--task-id"),
-      include: optionalString(values.include, "--include"),
-      q_offset: optionalString(values.qOffset, "--q-offset"),
-      q_limit: optionalString(values.qLimit, "--q-limit"),
-    }),
+    buildArgs: (values) => {
+      const include = optionalString(values.include, "--include");
+      if (values.downloadDir !== undefined) {
+        if (!optionalString(values.downloadDir, "--download-dir")?.trim()) throw new AgentInputError("--download-dir 不能为空");
+        if (include !== undefined && !include.split(",").some(k => k.trim() === "files")) {
+          throw new AgentInputError("下载文件时 --include 必须包含 files");
+        }
+      }
+      return compact({
+        survey_id: requiredId(values.survey_id),
+        task_id: optionalString(values.taskId, "--task-id"), include,
+        q_offset: optionalString(values.qOffset, "--q-offset"),
+        q_limit: optionalString(values.qLimit, "--q-limit"),
+      });
+    },
   },
   {
     command: "agent.homepage.create",
@@ -517,6 +534,7 @@ export const AGENT_COMMAND_BINDINGS: readonly AgentCommandBinding[] = Object.fre
   {
     command: "agent.homepage.get",
     operation: "ai_homepage_get",
+    afterResult: homepageDisplay,
     params: { path: ["survey_id"], query: ["include_html", "version_id"], body: [] },
     sources: { survey_id: "<survey_id>", include_html: "--no-html", version_id: "--version-id" },
     idempotencyKey: false,
@@ -570,6 +588,7 @@ export const AGENT_COMMAND_BINDINGS: readonly AgentCommandBinding[] = Object.fre
   {
     command: "agent.homepage.versions",
     operation: "ai_homepage_versions",
+    afterResult: homepageVersionsDisplay,
     params: { path: ["survey_id"], query: [], body: [] },
     sources: { survey_id: "<survey_id>" },
     idempotencyKey: false,
@@ -586,6 +605,7 @@ export const AGENT_COMMAND_BINDINGS: readonly AgentCommandBinding[] = Object.fre
   {
     command: "agent.points.transactions",
     operation: "ai_points_transaction_list",
+    afterResult: transactionDisplay,
     params: {
       path: [],
       query: ["period", "from", "to", "username", "survey_id", "feature", "keyword", "kind", "source", "view", "page", "page_size"],
@@ -614,6 +634,7 @@ export const AGENT_COMMAND_BINDINGS: readonly AgentCommandBinding[] = Object.fre
   {
     command: "agent.points.usage",
     operation: "ai_points_usage_summary",
+    afterResult: usageDisplay,
     params: {
       path: [],
       query: ["group_by", "period", "from", "to", "username", "survey_id", "feature", "source", "view", "limit"],
@@ -795,12 +816,18 @@ export const AGENT_COMMAND_BINDINGS: readonly AgentCommandBinding[] = Object.fre
       const surveyId = optionalString(values.surveyId, "--survey-id")?.trim();
       const title = optionalString(values.title, "--title")?.trim();
       const type = optionalString(values.type, "--type");
+      const language = optionalString(values.language, "--language")?.trim();
+      const introduction = optionalString(values.introduction, "--introduction");
       if (Boolean(url) === Boolean(file)) throw new AgentInputError("本地文件与 --url 必须二选一");
       if (url) validateImportUrl(url);
-      if (surveyId ? (title || type) : !title) throw new AgentInputError("--survey-id 与新建问卷的 --title、--type 二选一");
+      if (surveyId ? [title, type, language, introduction].some(v => v !== undefined) : !title) {
+        throw new AgentInputError("--survey-id 与新建问卷的 --title、--type、--language、--introduction 二选一");
+      }
+      if (language === "") throw new AgentInputError("--language 不能为空");
+      if (introduction !== undefined && introduction.length > 2000) throw new AgentInputError("--introduction 不能超过 2000 个字符");
       if (type && !["survey", "form"].includes(type)) throw new AgentInputError("--type 只能是 survey 或 form");
       if (file) inspectAssetFile(file, undefined, "survey_responses_import");
-      return compact({ survey_id: surveyId, survey: surveyId ? undefined : compact({ title, type }), dry_run: flag(values.validateOnly),
+      return compact({ survey_id: surveyId, survey: surveyId ? undefined : compact({ title, type, language, introduction }), dry_run: flag(values.validateOnly),
         url: url ?? "<asset_upload_complete 返回的下载链接>" });
     },
     prepareRequest: async (args, values, manifest, options) => {
@@ -854,6 +881,7 @@ export const AGENT_COMMAND_BINDINGS: readonly AgentCommandBinding[] = Object.fre
   {
     command: "agent.user.ai-themes",
     operation: "user_ai_themes_list",
+    afterResult: themesDisplay,
     params: { path: [], query: [], body: [] },
     sources: {},
     idempotencyKey: false,

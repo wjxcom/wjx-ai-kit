@@ -26,13 +26,7 @@ PPT 默认应使用逐页幻灯片结构：每张幻灯片使用独立、固定�
 
 ## 更新
 
-先读取主页原稿，草稿无需访问公开页：
-
-```powershell
-wjx survey get --vid 123456
-```
-
-AI 主页响应中的 `html_content` 是完整源 HTML，`page_type` 是创建时确定的固定类型。应在原 HTML 上修改后再提交。
+使用个人访问令牌时，运行 `wjx agent homepage get 123456` 读取主页原稿和页面类型。只配置 ApiKey 时可用 `wjx survey get --vid 123456`，部分站点只提供元数据。局部修改需基于原 HTML。整页替换时提交完整的新文件。
 
 ```powershell
 wjx survey update-ai-page `
@@ -42,7 +36,7 @@ wjx survey update-ai-page `
   --yes --non-interactive
 ```
 
-`vid` 必须是传统数字问卷编号，不能使用 `sid`。页面类型不可修改；网页、海报、PPT之间的转换请求会直接失败，不会创建替代主页或删除原主页。后端会校验目标存在、类型为 AI 主页并且属于当前企业。已发布主页需要先使用 `survey status --vid <vid> --state 2` 暂停，再执行更新；客户端不会自动暂停。
+`vid` 必须是传统数字问卷编号，不能使用 `sid`。页面类型不可修改；网页、海报、PPT之间的转换请求会直接失败，不会创建替代主页或删除原主页。后端会校验目标存在、类型为 AI 主页并且属于当前企业。使用 OpenAPI 更新已发布主页时，需要先使用 `survey status --vid <vid> --state 2` 暂停，再执行更新；客户端不会自动暂停。
 
 ## 输入约束
 
@@ -54,4 +48,4 @@ wjx survey update-ai-page `
 
 ## 结果
 
-创建和更新成功响应包含 `vid`、`sid`、`status`、`verify_status`、填写路径和 iframe 地址。`get_survey` 对 AI 主页额外返回 `html_content` 和 `page_type`。CLI 默认以统一 `ok/data/meta` envelope 输出，SDK 保持问卷星原始 `result/data` 响应结构。
+创建和更新成功响应包含 `vid`、`sid`、`status`、`verify_status`、填写路径和 iframe 地址。OpenAPI 返回完整内容时，CLI 核对 HTML 和页面类型。在只返回元数据的站点，确认回执与读回变化后会标记 `outcome: accepted`，仍需预览核对页面。若返回 `unknown`，请先检查当前页面，避免重复写入。CLI 默认以统一 `ok/data/meta` envelope 输出，SDK 保持问卷星原始 `result/data` 响应结构。

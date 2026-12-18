@@ -144,7 +144,7 @@ test("all declared destructive shortcuts require confirmation", async () => {
   const cases = [
     ["survey", "clear-bin", "--username", "alice"],
     ["survey", "status", "--vid", "7", "--state", "1"],
-    ["survey", "update-settings", "--vid", "7", "--api_setting", "{}"],
+    ["survey", "update-settings", "--vid", "7", "--api_setting", '{"limit_type":1}'],
     ["response", "modify", "--vid", "7", "--jid", "8", "--answers", '{"10000":"1"}'],
     ["response", "clear", "--username", "alice", "--vid", "7"],
     ["contacts", "delete", "--uids", "u1"],

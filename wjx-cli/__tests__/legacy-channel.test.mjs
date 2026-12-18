@@ -249,7 +249,7 @@ test("PAT-backed shortcuts preserve successful responses and the complete upload
 });
 
 test("legacy survey list supports each output format using a PAT", async (t) => {
-  const data = { items: [{ survey_id: "42", title: "格式测试" }] };
+  const data = { items: [{ survey_id: "42", title: "格式测试" }, { survey_id: "41", title: "第二份问卷" }], total: 2 };
   const fixture = await startFixture({
     env: { WJX_API_KEY: "", WJX_TOKEN: token, WJX_SUPPRESS_DEPRECATION: "0" },
     response: { ok: true, code: "OK", request_id: "format-id", data },
@@ -261,13 +261,30 @@ test("legacy survey list supports each output format using a PAT", async (t) => 
     assert.equal(result.stderr, "");
     if (format === "json") {
       assert.deepEqual(JSON.parse(result.stdout), { ok: true, channel: "agent_api", request_id: "format-id", data });
-    } else if (format === "pretty" || format === "ndjson") {
+    } else if (format === "pretty") {
       assert.deepEqual(JSON.parse(result.stdout), data);
+    } else if (format === "ndjson") {
+      assert.deepEqual(result.stdout.trim().split(/\r?\n/).map(line => JSON.parse(line)), data.items);
     } else if (format === "csv") {
-      assert.deepEqual(result.stdout.trim().split(/\r?\n/), ['"survey_id","title"', '"42","格式测试"']);
+      assert.deepEqual(result.stdout.trim().split(/\r?\n/), ['"survey_id","title"', '"42","格式测试"', '"41","第二份问卷"']);
     } else {
       assert.match(result.stdout, /格式测试/);
-      assert.match(result.stdout, /survey_id/);
+      assert.match(result.stdout, /问卷ID/);
     }
   }
+});
+
+test("survey list renders OpenAPI activity maps as separate records and no lines for an empty page", async t => {
+  const item = { vid: 42, title: "姓名\n调查" };
+  const fixture = await startFixture({
+    env: { WJX_API_KEY: "list-test" },
+    response: ({ requests }) => ({ result: true, data: { activitys: requests.length > 2 ? {} : { 42: item } } }),
+  });
+  t.after(() => fixture.close());
+  const run = format => fixture.run(["survey", "list", "--format", format]);
+  assert.deepEqual(JSON.parse((await run("ndjson")).stdout), item);
+  assert.match((await run("table")).stdout, /问卷ID/);
+  const empty = await run("ndjson");
+  assert.equal(empty.exitCode, 0, empty.stderr);
+  assert.equal(empty.stdout, "");
 });

@@ -4,10 +4,12 @@ export declare function checkPersonalToken(token: string): Promise<{
         plan?: string;
         is_sub_account?: boolean;
     };
+    scope_names: string[];
     scopes: string[];
     expires_at: string | null;
     missing_scopes: {
         scope: string;
+        name: string;
         commands: string[];
     }[];
 }>;
@@ -31,10 +33,12 @@ export declare function checkAgentToken(token: string): Promise<{
         plan?: string;
         is_sub_account?: boolean;
     };
+    scope_names: string[];
     scopes: string[];
     expires_at: string | null;
     missing_scopes: {
         scope: string;
+        name: string;
         commands: string[];
     }[];
 }>;

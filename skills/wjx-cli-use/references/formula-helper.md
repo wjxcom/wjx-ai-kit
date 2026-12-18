@@ -2,7 +2,19 @@
 
 问卷星中的计算公式功能来源于Excel，但针对问卷场景做了适配。本指南覆盖题目引用规则、语法规范、函数参考、各题型推送数据格式以及实战案例。
 
-## AI Agent 行为准则（必读）
+## 通过智能体 API 设置自动计算
+
+企业尊享版可用 `wjx agent survey content edit` 设置整题 JS 函数。不要把网页公式写到 JSONL 或 `dsl.logic`。先用 `wjx agent survey content get <问卷ID> --content-format full --include-js-code` 核对实际题号、题型、原函数和 `editing.version`。原有公式会被替换；行或空上的 `row_js_functions` 只能读取。
+
+例如第 1 题为两行矩阵填空，第 2 题为接收总分的单项填空。按实际行号核实参数后，将以下操作保存到 `ops.json`：
+
+```json
+[{"op":"update","index":2,"set":{"js_function":{"code":"function gs(q1_1,q1_2){if(T.isEmpty(q1_1)||T.isEmpty(q1_2))return;return Number(q1_1)+Number(q1_2);}","allow_edit":false}}}]
+```
+
+用 `wjx agent survey content edit <问卷ID> --if-match <版本> --file ops.json --validate-only` 检查变更。确认影响后，用相同版本及文件去掉 `--validate-only`，带 `--yes` 提交。再读取源码核对，并在预览页输入 80、90 验证总分为 170，另测零分和留空。接口只做静态检查，未测试时请标明。下文的 `[qN]` 语法用于网页公式，不用于 JS 函数形参。
+
+## 网页公式行为准则（必读）
 
 ### 规则 0：题目引用使用 [qN] 格式（强制）
 

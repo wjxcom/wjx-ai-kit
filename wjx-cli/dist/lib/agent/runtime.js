@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { getMerged } from "../command-helpers.js";
+import { resolveProfile } from "../profiles.js";
 import { getCommandMetadata, getCommandPath } from "../command-metadata.js";
 import { maskApiKey } from "../mask.js";
 import { formatOutput } from "../output.js";
@@ -8,7 +9,7 @@ import { renderDryRun } from "../runtime/dry-run.js";
 import { processStreams } from "../runtime/streams.js";
 import { runBrowserConfirmedWrite } from "./browser-confirmation.js";
 import { AgentInputError, MAX_AGENT_RETRIES, buildAgentRequest, executeAgentOperation, getAgentBaseUrl, getAgentTimeoutMs, isValidClientRequestId, isValidIdempotencyKey, toDryRunPlan, } from "./client.js";
-import { AGENT_TOKEN_ENV, agentTokenSetup, deleteAgentToken, getAgentTokenPath, personalAccessTokenProblem, resolveAgentToken, saveAgentToken, } from "./credentials.js";
+import { AGENT_TOKEN_ENV, agentTokenSetup, deleteAgentToken, getAgentTokenPath, personalAccessTokenProblem, resolveAgentToken, saveAgentToken, scopeName, } from "./credentials.js";
 import { AGENT_EXIT_CODES, agentExitCode, isAgentEnvelope, localSuccess, upgradeHint } from "./envelope.js";
 import { confirmationHint, errorEnvelope, missingTokenEnvelope } from "./failures.js";
 import { AGENT_MANIFEST_PATH, findAgentOperation, loadBundledAgentManifest } from "./manifest.js";
@@ -112,6 +113,7 @@ export async function runAgentOperationCommand(program, actionCommand, binding, 
         const result = browserFlow
             ? await runBrowserConfirmedWrite({
                 operation,
+                siteBaseUrl: resolveProfile({ env, profile: globalOpts.profile }).baseUrl,
                 args,
                 execute: executeOptions,
                 commandWords: command.split(".").join(" "),
@@ -125,6 +127,12 @@ export async function runAgentOperationCommand(program, actionCommand, binding, 
         const envelope = binding.afterResult && result.envelope.ok === true
             ? await binding.afterResult(result.envelope, values, loadBundledAgentManifest(), executeOptions)
             : result.envelope;
+        if (operation.name === "capabilities_get" && envelope.ok) {
+            const token = envelope.data?.token;
+            if (Array.isArray(token?.scopes) && token.scopes.every(scope => typeof scope === "string")) {
+                token.scope_names = token.scopes.map(scopeName);
+            }
+        }
         const exitCode = writeAgentEnvelope(envelope);
         const upgrade = upgradeHint(envelope);
         if (upgrade)
@@ -156,18 +164,15 @@ export async function runAgentLogin(program, actionCommand, env = process.env) {
         const values = getMerged(actionCommand);
         let token = typeof values.token === "string" ? values.token.trim() : "";
         if (values.token === undefined && !globalOpts.dryRun && !globalOpts.nonInteractive && process.stdin.isTTY) {
-            const { createInterface } = await import("node:readline/promises");
-            const { Writable } = await import("node:stream");
-            const output = new Writable({ write(_chunk, _encoding, done) { done(); } });
-            const rl = createInterface({ input: process.stdin, output, terminal: true, historySize: 0 });
+            const { createCredentialPrompt } = await import("./credential-prompt.js");
+            const prompt = createCredentialPrompt();
             const setup = agentTokenSetup({ env, profile: globalOpts.profile });
-            process.stderr.write(`请在 ${setup.url} 创建个人访问令牌。\n粘贴个人访问令牌（输入隐藏）: `);
+            process.stderr.write(`请在 ${setup.url} 创建个人访问令牌。\n`);
             try {
-                token = (await rl.question("")).trim();
+                token = await prompt.personalToken();
             }
             finally {
-                rl.close();
-                process.stderr.write("\n");
+                prompt.close();
             }
         }
         if (!token)

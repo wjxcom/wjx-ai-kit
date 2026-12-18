@@ -7,6 +7,7 @@ interface Execution {
     command: string;
     input: Fields;
     token?: string;
+    siteBaseUrl?: string;
     options: OutputOpts & {
         dryRun?: boolean;
         nonInteractive?: boolean;
@@ -20,5 +21,5 @@ interface Execution {
         requireFresh?: boolean;
     }) => Promise<unknown>;
 }
-export declare function executeLegacyAgent({ command, input, options, token, streams, confirm, canSwitch }: Execution): Promise<void | "openapi">;
+export declare function executeLegacyAgent({ command, input, options, token, siteBaseUrl, streams, confirm, canSwitch }: Execution): Promise<void | "openapi">;
 export {};

@@ -172,7 +172,7 @@
       "risk": "write_draft",
       "idempotency": "key_or_content_window",
       "supports_dry_run": true,
-      "description": "把一份问卷复制为新的草稿问卷：当前账号能管理的问卷都可以复制（同网页“复制问卷”），可指定新标题（不传时用原标题加“（副本）”）。默认只复制问卷内容；copy_settings 为 true 时同网页“复制问卷内容及设置”。企业版的系统管理员、问卷管理员可用 target_account 复制到本企业的其他账号（取 survey_list 里的 owner）；复制开通了流程审批的问卷时，他们默认一并复制流程审批设置（copy_workflow）。回包 data.copied 说明复制了什么，data.owner 是新问卷所属账号。同网页限制复制频率（每 10 秒 1 份）与份数。用于：用户要在已有问卷基础上再做一份。不要用于：新建问卷（请用 survey_create）。复制结果是草稿，不会对外发布。",
+      "description": "把一份问卷复制为新的草稿问卷：当前账号能管理的问卷都可以复制（同网页“复制问卷”），可指定新标题（不传时用原标题加“（副本）”）。客服、超级管理员这类内部账号还可以复制其他账号的问卷（含其他企业的），已删除、已隐藏、已被平台限制、待确认的问卷也只有这些账号能复制。默认只复制问卷内容；copy_settings 为 true 时同网页“复制问卷内容及设置”。企业版的系统管理员、问卷管理员可用 target_account 复制到本企业的其他账号（取 survey_list 里的 owner）；复制开通了流程审批的问卷时，他们默认一并复制流程审批设置（copy_workflow）。回包 data.copied 说明复制了什么，data.owner 是新问卷所属账号。同网页限制复制频率（每 10 秒 1 份）与份数。用于：用户要在已有问卷基础上再做一份。不要用于：新建问卷（请用 survey_create）。复制结果是草稿，不会对外发布。",
       "params": {
         "path": [
           "survey_id"
@@ -354,7 +354,7 @@
       "risk": "read",
       "idempotency": "none",
       "supports_dry_run": false,
-      "description": "读取一份问卷的基本信息与状态：标题、说明摘要、类型、所属账号、文件夹、星标，状态（草稿、收集中、暂停等）、答题者现在能否填写（不能时给出原因）、审核结论、题数页数、有效答卷数（response_count）与含无效答卷的答卷总数（response_total）、开始与截止时间、问卷短编号、网页嵌入代码，以及 links 里的问卷链接：填写链接 activity_url 与分享、预览、编辑、设置、统计、答卷页（不按状态删减；草稿的填写、分享链接答题者还打不开；别人保密账号的问卷没有统计、答卷页，活动签到、评估类、用户体系问卷给网页的专门入口）。用于：回答“这是什么问卷、现在能不能填、什么时候截止”；创建、发布、修改设置后核对结果；写入结果未知时确认状态。需要逐题核对题型时带 response_format=detailed。题目数据读不到时照常返回其余信息，warnings 里有 QUESTION_DATA_UNREADABLE（这时没有页数、总分与逐题摘要，不要重试）；核销码余量、测评答卷配额暂时读不到时 warnings 里有 FILLABLE_UNVERIFIED（fillable 没有算上这几项，稍后再核对）。survey_id 写数字问卷编号或短编号 short_id（填写链接 /vm/ 与 .aspx 之间的字母数字，区分大小写）都可以；回 SURVEY_NOT_FOUND 时不要改用 survey_list 遍历查找，请用户确认编号与账号。要读题目内容用 survey_content_get，要读问卷设置用 survey_settings_get，不知道编号、只知道名称等条件时才用 survey_list 找问卷。",
+      "description": "读取一份问卷的基本信息与状态：标题、说明摘要、类型、所属账号、文件夹、星标，状态（草稿、收集中、暂停等）、答题者现在能否填写（不能时给出原因）、审核结论、题数页数、有效答卷数（response_count）与含无效答卷的答卷总数（response_total）、开始与截止时间、问卷短编号、网页嵌入代码，以及 links 里的问卷链接：填写链接 activity_url 与分享、预览、编辑、设置、统计、答卷页（不按状态删减；草稿的填写、分享链接答题者还打不开；别人保密账号的问卷没有统计、答卷页，活动签到、评估类、用户体系问卷给网页的专门入口）。有统计报告的问卷另给 AI 报告页 links.ai_report_url 与是否已生成 ai_report_generated（答卷不满 5 份为 false）：链接打开不会自动生成，没生成时页面上要用户自己点生成（消耗问卷所属账号的 AI 点数），给链接时告诉用户这一点。考试、签到、评估类、AI 主页、用户体系以及别人保密账号的问卷没有 ai_report_url。用于：回答“这是什么问卷、现在能不能填、什么时候截止”；创建、发布、修改设置后核对结果；写入结果未知时确认状态。需要逐题核对题型时带 response_format=detailed。题目数据读不到时照常返回其余信息，warnings 里有 QUESTION_DATA_UNREADABLE（这时没有页数、总分与逐题摘要，不要重试）；核销码余量、测评答卷配额暂时读不到时 warnings 里有 FILLABLE_UNVERIFIED（fillable 没有算上这几项，稍后再核对）。survey_id 写数字问卷id或短编号 short_id（填写链接 /vm/ 与 .aspx 之间的字母数字，区分大小写）都可以；回 SURVEY_NOT_FOUND 时不要改用 survey_list 遍历查找，请用户确认问卷id与账号。要读题目内容用 survey_content_get，要读问卷设置用 survey_settings_get，不知道问卷id、只知道名称等条件时才用 survey_list 找问卷。",
       "params": {
         "path": [
           "survey_id"
@@ -408,7 +408,7 @@
       "risk": "read",
       "idempotency": "none",
       "supports_dry_run": false,
-      "description": "分页查询当前账号的问卷：标题、类型、状态、审核状态、答卷数、创建与修改时间、文件夹、是否星标。用于：按问卷名称找问卷编号（keyword；网页问卷列表显示备注名的企业，如尊享版，同时按备注名 note_name 匹配）；浏览最近修改的问卷；按状态、类型、文件夹、星标、时间范围筛选。已有问卷编号或填写链接里的短编号 short_id 时直接调用 survey_get 等工具，不要用本工具翻页查找；按编号查到 SURVEY_NOT_FOUND 时翻页遍历也拿不到可读取的问卷，不要遍历。不传 status 时只列草稿、收集中、已暂停和待确认的问卷；默认按修改时间倒序、每页 20 份，has_more 为 true 时用 page 翻页。翻页按页码取：翻页期间有问卷新建、删除或被修改（按修改时间排序时改过的会排到最前）时后面的页会错位，可能漏掉或重复几份；要逐份处理一批问卷时，先把要处理的页都取完、按 survey_id 去重，再逐份处理，不要边翻页边修改。网页“我的问卷”默认按发布时间倒序，对应 sort=published_desc；网页的“答卷倒序 / 答卷正序”对应 sort=responses_desc / responses_asc（答卷数相同时编号小的在前），要按答卷数排序或取答卷最多的几份时直接用它，不要翻页取回后自己排序。按答卷数排序依据库里定时同步的答卷数，收集中的问卷列表显示的 response_count 是实时数，最近收到的答卷可能还没计入排序，排序与显示的数字可能略有出入；要精确比较时以各项的 response_count 为准。企业主账号用 owner=all 查全企业的问卷；子账号的管理员、结果查看员用 owner=all 查自己可查看范围内的问卷，其中 manageable 为 false 的问卷只能在列表里看到，不能读取。每项的 links 只有填写链接 activity_url（草稿答题者还打不开；接龙等个别类型以 survey_get 为准），分享、预览、编辑、设置、统计、答卷页与能否填写、题目用 survey_get 查看。",
+      "description": "分页查询当前账号的问卷：标题、类型、状态、审核状态、答卷数、创建与修改时间、文件夹、是否星标。用于：按问卷名称找问卷id（keyword；网页问卷列表显示备注名的企业，如尊享版，同时按备注名 note_name 匹配）；浏览最近修改的问卷；按状态、类型、文件夹、星标、时间范围筛选。已有问卷id或填写链接里的短编号 short_id 时直接调用 survey_get 等工具，不要用本工具翻页查找；按问卷id查到 SURVEY_NOT_FOUND 时翻页遍历也拿不到可读取的问卷，不要遍历。不传 status 时只列草稿、收集中、已暂停和待确认的问卷；默认按修改时间倒序、每页 20 份，has_more 为 true 时用 page 翻页。翻页按页码取：翻页期间有问卷新建、删除或被修改（按修改时间排序时改过的会排到最前）时后面的页会错位，可能漏掉或重复几份；要逐份处理一批问卷时，先把要处理的页都取完、按 survey_id 去重，再逐份处理，不要边翻页边修改。网页“我的问卷”默认按发布时间倒序，对应 sort=published_desc；网页的“答卷倒序 / 答卷正序”对应 sort=responses_desc / responses_asc（答卷数相同时问卷id小的在前），要按答卷数排序或取答卷最多的几份时直接用它，不要翻页取回后自己排序。按答卷数排序依据库里定时同步的答卷数，收集中的问卷列表显示的 response_count 是实时数，最近收到的答卷可能还没计入排序，排序与显示的数字可能略有出入；要精确比较时以各项的 response_count 为准。企业主账号用 owner=all 查全企业的问卷；子账号的管理员、结果查看员用 owner=all 查自己可查看范围内的问卷，其中 manageable 为 false 的问卷只能在列表里看到，不能读取。每项的 links 只有填写链接 activity_url（草稿答题者还打不开；接龙等个别类型以 survey_get 为准），分享、预览、编辑、设置、统计、答卷页与能否填写、题目用 survey_get 查看。",
       "params": {
         "path": [],
         "query": [
@@ -594,7 +594,7 @@
         "$ref": "#/schemas/Envelope"
       },
       "data_schema": {
-        "$ref": "#/schemas/SurveyContentEditResult"
+        "$ref": "#/schemas/SurveyLogicSetResult"
       },
       "annotations": {
         "readOnlyHint": false,
@@ -834,7 +834,7 @@
       "risk": "read",
       "idempotency": "none",
       "supports_dry_run": false,
-      "description": "读取一份问卷的设置与状态。sections 必填，传要读的块（逗号分隔），块名与每块含义见 sections 参数说明。多个相关块一次读取，例如截止时间、每设备次数和总收集上限分别在 time、answer_limits、submit_control，可传 sections=\"time,answer_limits,submit_control\"。只传和问题相关的块：签到问卷只看签到设置时传 checkin，签到时段与提示不在 time、after_submit；投票墙的查看地址与显示设置传 vote_wall。不适用于这份问卷的块（如非考试问卷的考试设置块、非企业成员问卷的 org_members、非合作平台与 API 企业的 partner_limits、非投票问卷的 vote_wall、推广中或 HTML 页面模式问卷的 answer_mode）返回 null，也不给版本，回包文字写明原因：这类问卷在网页上同样没有这些设置，如实告诉用户。没有开启签到的问卷 checkin 也为 null，但网页签到设置页可以为它开启签到，回包文字说明并给出链接，不要说网页上没有签到设置。取值按作答时的实际判定给出，与设置页显示不一致或只在作答页拦截的项会在 note 里说明。考试排行榜 ranking.department_label_applies 为 true 时显示部门列，department_label 为空则网页默认列名为“我的部门”。不返回题目内容（用 survey_content_get），也不返回密码、名单、App 规则、IP 名单、推送地址与密钥等敏感值，只告诉是否设置或条数；跳转地址只给域名。versions 是各块的版本，修改设置（survey_settings_update）与删除问卷（survey_delete）的 if_match 用它。",
+      "description": "读取一份问卷的设置与状态。sections 必填，传要读的块（逗号分隔），块名与每块含义见 sections 参数说明。多个相关块一次读取，例如截止时间、每设备次数和总收集上限分别在 time、answer_limits、submit_control，可传 sections=\"time,answer_limits,submit_control\"。只传和问题相关的块：签到问卷只看签到设置时传 checkin，签到时段与提示不在 time、after_submit；投票墙的查看地址与显示设置传 vote_wall。不适用于这份问卷的块（如非考试问卷的考试设置块、非企业成员问卷的 org_members、非合作平台与 API 企业的 partner_limits、非投票问卷的 vote_wall、推广中或 HTML 页面模式问卷的 answer_mode）返回 null，也不给版本，回包文字写明原因：这类问卷在网页上同样没有这些设置，如实告诉用户。没有开启签到的问卷 checkin 也为 null，但网页签到设置页可以为它开启签到，回包文字说明并给出链接，不要说网页上没有签到设置。取值按作答时的实际判定给出，与设置页显示不一致或只在作答页拦截的项会在 note 里说明。考试排行榜 ranking.department_label_applies 为 true 时显示部门列，department_label 为空则网页默认列名为“我的部门”。不返回题目内容（用 survey_content_get），也不返回密码、名单、App 规则、IP 名单、推送地址与密钥等敏感值，只告诉是否设置或条数；跳转地址只给域名。custom_result 只给自定义答卷结果页的状态（has_page 是否已设计、in_use 是否在用、design 设计方式），不返回页面内容；用户要看或改已有的结果页，请用户点击 links.custom_result_url 到网页 AI 设计页。versions 是各块的版本，修改设置（survey_settings_update）与删除问卷（survey_delete）的 if_match 用它。",
       "params": {
         "path": [
           "survey_id"
@@ -888,7 +888,7 @@
       "risk": "destructive",
       "idempotency": "survey_claim",
       "supports_dry_run": true,
-      "description": "修改问卷设置：survey_settings_get 能读到的设置块都能改（时间、答题密码、防作弊、企业成员、提交后显示与完成凭证、作答次数、API 参与、提交控制、分享与对外查询、数据推送、阅卷推送、微信、考试模式、成绩单、排行榜、证书、自定义链接、奖品、签到、投票墙、作答模式、外观图片、分享图片、提交后显示图片、知情同意书）。块名、字段名与 survey_settings_get 返回的一致：先用 survey_settings_get 读要改的块，可以整块传回，只改其中要改的字段。合并规则：与当前值相同的字段不会改动，省略的字段不变，传 null 表示删除这项设置（原来没有时不改；必须有值的字段传 null 报错）。次数限制等取值对象要给完整，例如 {\"max\":1,\"period\":\"daily\"}；数组整体替换。一次可以改多个块，全部校验通过才写入；有问题时 errors 一次列全，按 fix 改完再提交。\n发布、暂停、删除问卷不在这里改，用 survey_publish、survey_pause、survey_delete。会把答卷发到外部、公开结果或排名、动用奖品资金或不可撤销的修改，必须带 if_match（取自 survey_settings_get 或 dry_run 回包的 versions），并且只在用户明确要求时调用；先 dry_run，把 changes 与 effects 告诉用户。个人访问令牌或第三方应用修改外发答卷、动用资金的设置时，还要用户本人在问卷星网页确认：dry_run 或第一次正式调用会返回 data.confirm_token 与确认链接 data.confirmation.url，用户确认后用完全相同的设置块、带上 if_match（dry_run 回包的 versions）与 confirm_token 再调用；预演后设置被改过要重新确认。读回的派生值（action、effective、enforced、note、*_set、origin 等）不能写；密码与跳转地址只写不读。名单内容只写不读（读取只给条数），改名单不用先读：各名单字段（rewards.allowed_regions、answer_limits.ip_allowlist、wechat.union_id_whitelist 等）写成数组（整体替换）、{\"add\":[...],\"remove\":[...]}（增删）或 null（删除整份名单），详见各参数说明。不在这里改的：付款、退款与提现、奖品与券码、需要授权的（关注二维码、自己的服务号）、其余企业统一设置、一次性动作（首次开启奖品、切换开奖方式、手动开奖）、选项配额（按选项限额，请用户到网页编辑页配额设置），这些会返回 FIELD_NOT_SUPPORTED 并给出网页入口。修改前就已打开的网页设置页保存时会按页面上的旧值整页覆盖这次修改，请用户先刷新页面再在网页上保存。",
+      "description": "修改问卷设置：survey_settings_get 能读到的设置块都能改（时间、答题密码、防作弊、企业成员、提交后显示与完成凭证、作答次数、API 参与、提交控制、分享与对外查询、数据推送、阅卷推送、微信、考试模式、成绩单、排行榜、证书、自定义链接、奖品、签到、投票墙、作答模式、外观图片、分享图片、提交后显示图片、知情同意书、自定义答卷结果页）。custom_result.html 只用于第一次生成结果页（读取 has_page 为 false 时）：写入完整页面 HTML，等同网页结果页设计器的保存，提交后显示同时切到自定义答卷结果，答题者提交后立即看到；只在用户确认页面后调用。已有结果页（has_page 为 true）时接口不能修改，用户要改就请用户点击 data.links.custom_result_url 到网页 AI 设计页修改，不要再写 html（会报 FIELD_NOT_SUPPORTED）。审核同网页保存：只做问卷通用的内容审核，审核期间答题者可能暂时不能填写。按维度出报告的页面先用 survey_content_get 读维度与题目。块名、字段名与 survey_settings_get 返回的一致：先用 survey_settings_get 读要改的块，可以整块传回，只改其中要改的字段。合并规则：与当前值相同的字段不会改动，省略的字段不变，传 null 表示删除这项设置（原来没有时不改；必须有值的字段传 null 报错）。次数限制等取值对象要给完整，例如 {\"max\":1,\"period\":\"daily\"}；数组整体替换。一次可以改多个块，全部校验通过才写入；有问题时 errors 一次列全，按 fix 改完再提交。\n发布、暂停、删除问卷不在这里改，用 survey_publish、survey_pause、survey_delete。会把答卷发到外部、公开结果或排名、动用奖品资金或不可撤销的修改，必须带 if_match（取自 survey_settings_get 或 dry_run 回包的 versions），并且只在用户明确要求时调用；先 dry_run，把 changes 与 effects 告诉用户。个人访问令牌或第三方应用修改外发答卷、动用资金的设置时，还要用户本人在问卷星网页确认：dry_run 或第一次正式调用会返回 data.confirm_token 与确认链接 data.confirmation.url，用户确认后用完全相同的设置块、带上 if_match（dry_run 回包的 versions）与 confirm_token 再调用；预演后设置被改过要重新确认。读回的派生值（action、effective、enforced、note、*_set、origin 等）不能写；密码与跳转地址只写不读。名单内容只写不读（读取只给条数），改名单不用先读：各名单字段（rewards.allowed_regions、answer_limits.ip_allowlist、wechat.union_id_whitelist 等）写成数组（整体替换）、{\"add\":[...],\"remove\":[...]}（增删）或 null（删除整份名单），详见各参数说明。不在这里改的：付款、退款与提现、奖品与券码、需要授权的（关注二维码、自己的服务号）、其余企业统一设置、一次性动作（首次开启奖品、切换开奖方式、手动开奖）、选项配额（按选项限额，请用户到网页编辑页配额设置），这些会返回 FIELD_NOT_SUPPORTED 并给出网页入口。修改前就已打开的网页设置页保存时会按页面上的旧值整页覆盖这次修改，请用户先刷新页面再在网页上保存。",
       "params": {
         "path": [
           "survey_id"
@@ -920,6 +920,7 @@
           "result_images",
           "informed_consent",
           "ai_theme",
+          "custom_result",
           "if_match",
           "dry_run",
           "confirm_token"
@@ -964,6 +965,7 @@
         "PLAN_UPGRADE_REQUIRED",
         "SURVEY_STATE_CONFLICT",
         "SURVEY_CHANGED",
+        "SURVEY_INVALID",
         "OPERATION_REJECTED",
         "OPERATION_IN_PROGRESS",
         "CONFIRMATION_REQUIRED",
@@ -1438,7 +1440,7 @@
       "risk": "read",
       "idempotency": "none",
       "supports_dry_run": false,
-      "description": "按时间区间分页查询 AI 点数交易记录：每条含时间、类型（consume 消费、purchase 购买、grant 赠送、adjust 人工调整、clawback 退款扣回）、点数（减少为负）、功能、备注、来源（agent 为智能体产生的消费）、操作人和问卷。可按时间、操作人、问卷编号、功能、备注关键字、类型、来源筛选。时间用 period（today、yesterday、last_7_days、last_30_days、this_month、last_month、last_3_months）或 from、to（任意区间，最早 1 年前）；都不传为本月。summary 是筛选范围内全部记录按增减方向的合计；问“买过多少点”用 kind=purchase。问“花了多少、花在哪”改用 ai_points_usage_summary，不要逐页累加。默认每页 10 条，最多 100 条，最多翻到第 20 页；翻页时把首页回包的 range.from、range.to 作为 from、to 传回（不再传 period）。报 TIME_RANGE_TOO_LARGE 时缩小时间区间（如按月分段）后重试；最近几分钟的消费可能还没出现。",
+      "description": "按时间区间分页查询 AI 点数交易记录：每条含时间、类型（consume 消费、purchase 购买、grant 赠送、adjust 人工调整、clawback 退款扣回）、点数（减少为负）、功能、备注、来源（agent 为智能体产生的消费）、操作人和问卷。可按时间、操作人、问卷id、功能、备注关键字、类型、来源筛选。时间用 period（today、yesterday、last_7_days、last_30_days、this_month、last_month、last_3_months）或 from、to（任意区间，最早 1 年前）；都不传为本月。summary 是筛选范围内全部记录按增减方向的合计；问“买过多少点”用 kind=purchase。问“花了多少、花在哪”改用 ai_points_usage_summary，不要逐页累加。默认每页 10 条，最多 100 条，最多翻到第 20 页；翻页时把首页回包的 range.from、range.to 作为 from、to 传回（不再传 period）。报 TIME_RANGE_TOO_LARGE 时缩小时间区间（如按月分段）后重试；最近几分钟的消费可能还没出现。",
       "params": {
         "path": [],
         "query": [
@@ -2374,7 +2376,7 @@
       "risk": "read",
       "idempotency": "none",
       "supports_dry_run": false,
-      "description": "列出当前用户的 AI 外观主题（新的在前，最多 50 个），每个主题有 theme_id（主题编号，用 survey_settings_update 应用时传这个）、name（主题名称）、file_name（主题文件名）、css_url（CSS 完整地址）、base（v2 或 legacy）、created_at（创建时间）、survey_id（所属问卷编号，可能为空，旧主题没有）。包括当前账号与它的企业主账号名下的主题（企业子账号新建的主题记在主账号名下），与能套用的范围一致。要把已有主题应用到问卷：用 survey_settings_update 传 {ai_theme: {theme_id: ...}, if_match: {ai_theme: ...}}，不用传 file_name 或 css。要新建主题或更新主题内容：用 survey_settings_update 传 {ai_theme: {file_name: ..., theme_name: ...}}，把 CSS 用 asset_upload（scene=ai_theme_css，带 survey_id）上传后写 file_name。",
+      "description": "列出当前用户的 AI 外观主题（新的在前，最多 50 个），每个主题有 theme_id（主题编号，用 survey_settings_update 应用时传这个）、name（主题名称）、file_name（主题文件名）、css_url（CSS 完整地址）、base（v2 或 legacy）、created_at（创建时间）、survey_id（所属问卷id，可能为空，旧主题没有）。包括当前账号与它的企业主账号名下的主题（企业子账号新建的主题记在主账号名下），与能套用的范围一致。要把已有主题应用到问卷：用 survey_settings_update 传 {ai_theme: {theme_id: ...}, if_match: {ai_theme: ...}}，不用传 file_name 或 css。要新建主题或更新主题内容：用 survey_settings_update 传 {ai_theme: {file_name: ..., theme_name: ...}}，把 CSS 用 asset_upload（scene=ai_theme_css，带 survey_id）上传后写 file_name。",
       "params": {
         "path": [],
         "query": []
@@ -2438,7 +2440,7 @@
       "properties": {
         "survey_id": {
           "type": "string",
-          "description": "追加答卷的目标问卷编号，只支持表单；新建时不传。"
+          "description": "追加答卷的目标问卷id，只支持表单；新建时不传。"
         },
         "survey": {
           "type": "object",
@@ -2519,7 +2521,7 @@
       "properties": {
         "survey_id": {
           "type": "string",
-          "description": "目标问卷编号，新建模式预演时不返回。"
+          "description": "目标问卷id，新建模式预演时不返回。"
         },
         "created_survey": {
           "type": "boolean",
@@ -2784,7 +2786,7 @@
         },
         "title": {
           "type": "string",
-          "description": "题干（分页栏等结构题型可不写）"
+          "description": "题干（分页栏等结构题型可不写）。引用前面题的答案写 [q题号]（矩阵某一行写 [q题号_行号]），作答时替换成该题的答案；题号是问卷里按题目顺序数的题号（分页栏、段落说明、折叠栏目、HTML 题不算），不是 S1 这类文档编号。文档里的“插入/代入 S1 答案、选项”就是这种引用，不要改写成普通文字。"
         },
         "required": {
           "type": "boolean",
@@ -2807,7 +2809,7 @@
       "properties": {
         "survey_id": {
           "type": "string",
-          "description": "源问卷编号（数字编号或短编号 short_id，即填写链接 /vm/ 与 .aspx 之间的字母数字，区分大小写）：当前账号能管理的问卷（同网页“复制问卷”只要求管理权限）"
+          "description": "源问卷id（数字id或短编号 short_id，即填写链接 /vm/ 与 .aspx 之间的字母数字，区分大小写）：当前账号能管理的问卷（同网页“复制问卷”只要求管理权限）"
         },
         "title": {
           "type": "string",
@@ -2843,7 +2845,7 @@
       "properties": {
         "survey_id": {
           "type": "string",
-          "description": "要发布的问卷编号"
+          "description": "要发布的问卷id"
         },
         "confirm_token": {
           "type": "string",
@@ -2860,7 +2862,7 @@
       "properties": {
         "survey_id": {
           "type": "string",
-          "description": "问卷编号：数字编号或短编号 short_id（填写链接 /vm/ 与 .aspx 之间的字母数字，区分大小写）"
+          "description": "问卷id：数字id或短编号 short_id（填写链接 /vm/ 与 .aspx 之间的字母数字，区分大小写）"
         },
         "response_format": {
           "type": "string",
@@ -2884,7 +2886,7 @@
         },
         "survey_id": {
           "type": "string",
-          "description": "只查这一份问卷（数字编号或短编号 short_id）；已有编号时直接用 survey_get 读取，不必先在这里查"
+          "description": "只查这一份问卷（数字问卷id或短编号 short_id）；已有问卷id时直接用 survey_get 读取，不必先在这里查"
         },
         "type": {
           "type": "string",
@@ -2951,7 +2953,7 @@
             "responses_asc"
           ],
           "default": "updated_desc",
-          "description": "排序：updated 修改时间、created 创建时间、published 最近发布时间（网页“我的问卷”默认的 published_desc）、id 问卷编号；responses_desc / responses_asc 按答卷数从多到少 / 从少到多（同网页“答卷倒序 / 答卷正序”，按库里的答卷数排，答卷数相同时编号小的在前）；_desc 倒序、_asc 正序"
+          "description": "排序：updated 修改时间、created 创建时间、published 最近发布时间（网页“我的问卷”默认的 published_desc）、id 问卷id；responses_desc / responses_asc 按答卷数从多到少 / 从少到多（同网页“答卷倒序 / 答卷正序”，按库里的答卷数排，答卷数相同时问卷id小的在前）；_desc 倒序、_asc 正序"
         },
         "page": {
           "type": "integer",
@@ -2976,7 +2978,7 @@
       "properties": {
         "survey_id": {
           "type": "string",
-          "description": "问卷编号；只读取主语言的完整逻辑，不分页、不截断"
+          "description": "问卷id；只读取主语言的完整逻辑，不分页、不截断"
         }
       }
     },
@@ -2991,7 +2993,7 @@
       "properties": {
         "survey_id": {
           "type": "string",
-          "description": "要设置逻辑的已有问卷编号"
+          "description": "要设置逻辑的已有问卷id"
         },
         "logic": {
           "type": "string",
@@ -3019,7 +3021,7 @@
       "properties": {
         "survey_id": {
           "type": "string",
-          "description": "问卷编号"
+          "description": "问卷id"
         }
       }
     },
@@ -3034,7 +3036,7 @@
       "properties": {
         "survey_id": {
           "type": "string",
-          "description": "问卷编号"
+          "description": "问卷id"
         },
         "if_match": {
           "type": "string",
@@ -3198,7 +3200,8 @@
           "items": {
             "$ref": "#/schemas/Issue"
           },
-          "description": "不完整或不能直接设置的原因"
+          "minItems": 1,
+          "description": "仅在存在问题时返回，列出逻辑读取不完整或不能直接设置的原因"
         },
         "links": {
           "type": "object",
@@ -3211,6 +3214,75 @@
         }
       }
     },
+    "SurveyLogicSetResult": {
+      "type": "object",
+      "required": [
+        "changed",
+        "affected_questions",
+        "changes",
+        "version",
+        "impacts"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "changed": {
+          "type": "boolean",
+          "description": "预演时表示是否将有改动，正式设置时表示是否实际改动"
+        },
+        "affected_questions": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "description": "本次逻辑变更涉及的题号"
+        },
+        "changes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "added",
+            "removed"
+          ],
+          "properties": {
+            "added": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "相对修改前新增的 DSL 规则"
+            },
+            "removed": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "相对修改前移除的 DSL 规则"
+            }
+          }
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$",
+          "description": "预演或无改动时为当前内容版本，实际写入后为新版本，可作下次设置的 if_match"
+        },
+        "previous_version": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$",
+          "description": "实际写入前的内容版本"
+        },
+        "history_version": {
+          "type": "integer",
+          "description": "实际写入时保存的修改前历史版本号，可在问卷星网页恢复"
+        },
+        "impacts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "本次设置对作答、收集或已有答卷的影响"
+        }
+      }
+    },
     "SurveyContentGetInput": {
       "type": "object",
       "additionalProperties": false,
@@ -3220,7 +3292,7 @@
       "properties": {
         "survey_id": {
           "type": "string",
-          "description": "问卷编号"
+          "description": "问卷id"
         },
         "format": {
           "type": "string",
@@ -3284,11 +3356,11 @@
       "properties": {
         "survey_id": {
           "type": "string",
-          "description": "问卷编号"
+          "description": "问卷id"
         },
         "sections": {
           "type": "string",
-          "description": "必填：要读取的块，逗号分隔，至少一个。问卷状态（只读）：publish_status（发布状态、能否填写及原因、现在可用的状态操作）、review_status（审核结论）；设置块，每个对应设置页上的一个设置块：time（问卷设置 › 时间控制）、password（问卷设置 › 答题密码）、anti_cheat（问卷设置 › 防作弊设置（考试））、org_members（问卷设置 › 企业微信 / 钉钉 / 飞书设置（企业成员问卷））、after_submit（问卷设置 › 提交后显示）、answer_limits（问卷设置 › 作答次数限制）、partner_limits（问卷设置 › API参与次数 / 限制参与部门（合作平台与 API 企业））、submit_control（问卷设置 › 提交答卷控制）、share_query（问卷设置 › 分享与查询）、data_push（问卷设置 › 数据推送）、exam_push（问卷设置 › 阅卷完成后推送（考试））、wechat（微信发放 › 微信设置）、exam_mode（考试常用设置 › 模式设置（考试））、score_report（成绩单设置（考试））、ranking（排行榜设置（考试））、certificate（证书设置（考试））、url_params（自定义链接 › 参数设置）、rewards（奖品设置）、checkin（签到设置（签到问卷））、vote_wall（投票墙设置（投票问卷））、answer_mode（发送问卷 › 作答模式 › 一题一页（调查、测评、表单）与音视频设置（录制方式、AI 语音作答））、appearance（外观设置 › 手机页眉 Logo、封面、背景、电脑页眉 Logo，与说明页的封面头图（企业版））、share_images（发送问卷 › 微信分享图标与小程序分享图）、result_images（问卷设置 › 提交后显示 › 条件处理里“显示图片”的底图（尊享版））、informed_consent（知情同意书（企业版））。只传和问题相关的块（签到问卷只看签到设置时传 checkin，签到时间段与签到提示不在 time、after_submit；投票墙的查看地址与显示设置传 vote_wall）；要修改设置时把回包的 versions 作为 survey_settings_update 的 if_match"
+          "description": "必填：要读取的块，逗号分隔，至少一个。问卷状态（只读）：publish_status（发布状态、能否填写及原因、现在可用的状态操作）、review_status（审核结论）；设置块，每个对应设置页上的一个设置块：time（问卷设置 › 时间控制）、password（问卷设置 › 答题密码）、anti_cheat（问卷设置 › 防作弊设置（考试））、org_members（问卷设置 › 企业微信 / 钉钉 / 飞书设置（企业成员问卷））、after_submit（问卷设置 › 提交后显示）、answer_limits（问卷设置 › 作答次数限制）、partner_limits（问卷设置 › API参与次数 / 限制参与部门（合作平台与 API 企业））、submit_control（问卷设置 › 提交答卷控制）、share_query（问卷设置 › 分享与查询）、data_push（问卷设置 › 数据推送）、exam_push（问卷设置 › 阅卷完成后推送（考试））、wechat（微信发放 › 微信设置）、exam_mode（考试常用设置 › 模式设置（考试））、score_report（成绩单设置（考试））、ranking（排行榜设置（考试））、certificate（证书设置（考试））、url_params（自定义链接 › 参数设置）、rewards（奖品设置）、checkin（签到设置（签到问卷））、vote_wall（投票墙设置（投票问卷））、answer_mode（发送问卷 › 作答模式 › 一题一页（调查、测评、表单）与音视频设置（录制方式、AI 语音作答））、appearance（外观设置 › 手机页眉 Logo、封面、背景、电脑页眉 Logo，与说明页的封面头图（企业版））、share_images（发送问卷 › 微信分享图标与小程序分享图）、result_images（问卷设置 › 提交后显示 › 条件处理里“显示图片”的底图（尊享版））、informed_consent（知情同意书（企业版））、custom_result（问卷设置 › 提交后显示 › 自定义答卷结果：是否已有结果页、是否在用；不返回页面内容，已有页面的修改在网页 AI 设计页）。只传和问题相关的块（签到问卷只看签到设置时传 checkin，签到时间段与签到提示不在 time、after_submit；投票墙的查看地址与显示设置传 vote_wall）；要修改设置时把回包的 versions 作为 survey_settings_update 的 if_match"
         }
       }
     },
@@ -3301,7 +3373,7 @@
       "properties": {
         "survey_id": {
           "type": "string",
-          "description": "问卷编号"
+          "description": "问卷id"
         },
         "time": {
           "type": "object",
@@ -3343,7 +3415,7 @@
         },
         "share_query": {
           "type": "object",
-          "description": "问卷设置 › 分享与查询（360 度评估、教学评估、民主评议问卷不能修改，原样传回视为没改）。可写：statistics（\"public\" | \"partial\" | \"private\"；public 即网页“无密码分享”，要求审核已通过且不敏感；partial 即网页“数据分享 › 密码分享”的“全部数据”勾上“查看统计结果”，给出 statistics_password：只写，1–20 个字符）；answer_details（\"partial\" | \"private\"，partial 即同一条勾上“查看详细结果”，要求企业版，统计结果与答卷详情共用一个查看密码，可写 answer_details_password：只写，与 statistics_password 相同或只写一个）、answer_details_allow_edit_marks（修改备注和星标）、answer_details_allow_modify（允许修改答卷，尊享版，考试与投票问卷不能用）；“设置密码分享”就是把 statistics、answer_details 设为 partial 并给出查看密码，访问者从读取的 password_share_link 输入密码查看；private 同时关掉密码分享的对应权限，两项都不放行时删掉“全部数据”这一条；按条件分享与报告分享在网页设置；copy_by_others（\"allowed\" | \"not_allowed\"）；search_engine_indexing（\"allowed\" 允许搜索引擎检索 | \"not_allowed\" 屏蔽）。改为公开或凭密码查看、修改查看密码必须带 if_match。public_query（对外查询，按字段合并；开启或修改必须带 if_match，传 null 关闭并删除整条查询设置；考试要求企业版有效期内，其他问卷要求专业版以上）：conditions（1–2 个，整体替换，[{\"type\": \"question\", \"question\": 题号, \"row\": 行号或 null}]，或 type 为 password_list、phone_list、redeem_code、url_param、org_member_name；password_list、phone_list、redeem_code、url_param 只能单独用；开启时必填）、start_at、end_at、password（访问密码，只写，≤20 字，null 去掉）、allow_edit（调查或表单、尊享版，条件里要有手机号码题或密码列表）、allow_export（尊享版）、result_display（\"answer_detail\" | \"after_submit_page\" | \"score_report\" | \"custom_result\" | \"assessment_report\"）、title（≤30 字）、tip（≤2000 字）；sms_verify 请在网页修改；query_index 只读（已建查询索引时改条件会同步重建或删除索引、关闭会删除索引，均需用户确认）。enterprise_template 只有 allowed_users 可写（账号名：数组整体替换、{\"add\": [...], \"remove\": [...]} 在现有名单上增删（不用先读名单）、null 删除整份名单即全部人可用（\"all\" 同样）；要本企业在用的账号，最多 75 人；读取只给人数）；加入、移出模板库与编辑规则请在网页修改；common_notes（答卷常用备注模板，即网页答卷列表“备注”的下拉选项）：[{\"note_id\": 读取时给出的编号字符串（只在修改已有模板时写）, \"text\": 备注文字（≤50 字，不能与其他模板相同）, \"sms\": 发送备注设置（可不写）}]，整体替换：带 note_id 的更新文字，不带的新增，已有但没列出的删除，null 清空全部；删除模板不可撤销（已用它标注的答卷不再显示这条备注），正式删除要带 if_match.share_query；sms 写 {\"phone\": {\"question\": 题号, \"row\": 行号或 null}, \"content\": 短信内容} 开启选中备注时发短信，写 null 关闭，不写不动（企业版，开启或修改要求当前账号做过人脸核验，内容要等问卷星审核通过才能用；之后用这条模板写答卷备注时给答题者发短信）；给某份答卷写备注用 survey_response_annotate 引用 note_id；短信通知设置只读，在网页配置"
+          "description": "问卷设置 › 分享与查询（360 度评估、教学评估、民主评议问卷不能修改，原样传回视为没改）。可写：statistics（\"public\" | \"partial\" | \"private\"；public 即网页“无密码分享”，要求审核已通过且不敏感；partial 即网页“数据分享 › 密码分享”的“全部数据”勾上“查看统计结果”，给出 statistics_password：只写，1–20 个字符）；answer_details（\"partial\" | \"private\"，partial 即同一条勾上“查看详细结果”，要求企业版，统计结果与答卷详情共用一个查看密码，可写 answer_details_password：只写，与 statistics_password 相同或只写一个）、answer_details_allow_edit_marks（修改备注和星标）、answer_details_allow_modify（允许修改答卷，尊享版，考试与投票问卷不能用）、statistics_allow_ceping_overview（密码分享放行查看测评总览，考试问卷为查看考试总览；企业版，只对设置了维度与计分的测评问卷和考试问卷；要有放行统计结果或答卷详情的密码分享，没有时在同一请求里把 statistics 设为 partial 并给出 statistics_password）；“设置密码分享”就是把 statistics、answer_details 设为 partial 并给出查看密码，访问者从读取的 password_share_link 输入密码查看；private 同时关掉密码分享的对应权限，两项都不放行时删掉“全部数据”这一条；按条件分享与报告分享在网页设置；copy_by_others（\"allowed\" | \"not_allowed\"）；search_engine_indexing（\"allowed\" 允许搜索引擎检索 | \"not_allowed\" 屏蔽）。改为公开或凭密码查看、修改查看密码必须带 if_match。public_query（对外查询，按字段合并；开启或修改必须带 if_match，传 null 关闭并删除整条查询设置；考试要求企业版有效期内，其他问卷要求专业版以上）：conditions（1–2 个，整体替换，[{\"type\": \"question\", \"question\": 题号, \"row\": 行号或 null}]，或 type 为 password_list、phone_list、redeem_code、url_param、org_member_name；password_list、phone_list、redeem_code、url_param 只能单独用；开启时必填）、start_at、end_at、password（访问密码，只写，≤20 字，null 去掉）、allow_edit（调查或表单、尊享版，条件里要有手机号码题或密码列表）、allow_export（尊享版）、result_display（\"answer_detail\" | \"after_submit_page\" | \"score_report\" | \"custom_result\" | \"assessment_report\"）、title（≤30 字）、tip（≤2000 字）；sms_verify 请在网页修改；query_index 只读（已建查询索引时改条件会同步重建或删除索引、关闭会删除索引，均需用户确认）。enterprise_template 只有 allowed_users 可写（账号名：数组整体替换、{\"add\": [...], \"remove\": [...]} 在现有名单上增删（不用先读名单）、null 删除整份名单即全部人可用（\"all\" 同样）；要本企业在用的账号，最多 75 人；读取只给人数）；加入、移出模板库与编辑规则请在网页修改；common_notes（答卷常用备注模板，即网页答卷列表“备注”的下拉选项）：[{\"note_id\": 读取时给出的编号字符串（只在修改已有模板时写）, \"text\": 备注文字（≤50 字，不能与其他模板相同）, \"sms\": 发送备注设置（可不写）}]，整体替换：带 note_id 的更新文字，不带的新增，已有但没列出的删除，null 清空全部；删除模板不可撤销（已用它标注的答卷不再显示这条备注），正式删除要带 if_match.share_query；sms 写 {\"phone\": {\"question\": 题号, \"row\": 行号或 null}, \"content\": 短信内容} 开启选中备注时发短信，写 null 关闭，不写不动（企业版，开启或修改要求当前账号做过人脸核验，内容要等问卷星审核通过才能用；之后用这条模板写答卷备注时给答题者发短信）；给某份答卷写备注用 survey_response_annotate 引用 note_id；短信通知设置只读，在网页配置"
         },
         "data_push": {
           "type": [
@@ -3374,7 +3446,7 @@
         },
         "certificate": {
           "type": "object",
-          "description": "证书设置（只对考试，尊享版、测评期内或开通考试套餐）。还没有证书时写任一可写字段（或 configured: true）即按网页新建证书的默认值新建（系统默认模板、默认版式，印 name、score、certificate_no、qr_code；设了考生 ID 题或用了用户体系、密码列表时还印 examinee_id，设了部门题且不是用户体系、密码列表时还印 department），再套用写的字段；写的值都与默认值相同时不新建，只要新建写 configured: true；证书不能删除（有证书时 configured 不能写 false）。可写：min_score（1–999，null 不限）、auto_open_after_submit（true / false）、fields（证书上印的全部字段，整体替换，必须含 \"name\"，可选 score、certificate_no、qr_code、examinee_id、department；后两项要先设 score_report.examinee_fields）、layout（固定字段的版式，按字段名只写要改的项，按字段合并：{\"name\": {\"x\": -1 水平居中或 0–9999, \"y\": 0–9999, \"size\": 字号 1–99, \"color\": 十六进制}}；二维码 qr_code 只有 x、y 与 size（宽度 51–9999）；只能写证书上印着的字段）、template（\"default\" 系统默认，或自定义图片 {\"asset_id\": 图库图片} / {\"url\": 问卷星图片地址}，建议 750×1200，换图后字段位置不变、请用户到网页预览）、extra_answer_fields（额外印出的字段，整体替换，最多 10 个：[{\"field\": \"q3\"（题号，多项填空的空、矩阵行写 q3_1，表格单元格写 q3_1_2）或系统字段（submittime、submitdate、joinid、index、score、totalvalue、timetaken、qrcode 等）, \"x\", \"y\", \"size\", \"color\"}]，x 写 -1 为水平居中，位置不写为 20、20，大小不写为 14（二维码与文件上传题为宽度 100），加新字段要求尊享版）。effective 只读"
+          "description": "证书设置（只对考试，尊享版、测评期内或开通考试套餐）。还没有证书时写任一可写字段（或 configured: true）即按网页新建证书的默认值新建（系统默认模板、默认版式，印 name、score、certificate_no、qr_code；设了考生 ID 题或用了用户体系、密码列表时还印 examinee_id，设了部门题且不是用户体系、密码列表时还印 department），再套用写的字段；写的值都与默认值相同时不新建，只要新建写 configured: true；证书不能删除（有证书时 configured 不能写 false）。可写：min_score（0–999，0 或 null 不限）、auto_open_after_submit（true / false）、fields（证书上印的全部字段，整体替换，必须含 \"name\"，可选 score、certificate_no、qr_code、examinee_id、department；后两项要先设 score_report.examinee_fields）、layout（固定字段的版式，按字段名只写要改的项，按字段合并：{\"name\": {\"x\": -1 水平居中或 0–9999, \"y\": 0–9999, \"size\": 字号 1–99, \"color\": 十六进制}}；二维码 qr_code 只有 x、y 与 size（宽度 51–9999）；只能写证书上印着的字段）、template（\"default\" 系统默认，或自定义图片 {\"asset_id\": 图库图片} / {\"url\": 问卷星图片地址}，建议 750×1200，换图后字段位置不变、请用户到网页预览）、extra_answer_fields（额外印出的字段，整体替换，最多 10 个：[{\"field\": \"q3\"（题号，多项填空的空、矩阵行写 q3_1，表格单元格写 q3_1_2）或系统字段（submittime、submitdate、joinid、index、score、totalvalue、timetaken、qrcode 等）, \"x\", \"y\", \"size\", \"color\"}]，x 写 -1 为水平居中，位置不写为 20、20，大小不写为 14（二维码与文件上传题为宽度 100），加新字段要求尊享版）。effective 只读"
         },
         "url_params": {
           "type": "object",
@@ -3407,7 +3479,7 @@
         },
         "appearance": {
           "type": "object",
-          "description": "外观图片与页眉显示开关（网页外观页与说明页）。可写：show_header_logo（布尔，外观页“显示页眉logo”开关，关闭时作答页手机、电脑页眉 Logo 都不显示；各版本都能改；原来没有页眉 Logo、这次写入页眉 Logo 且没改这个字段时一并打开）、以下图片（企业版）：mobile_header_logo 手机页眉 Logo、cover_image 手机封面图、background_image 背景图、pc_header_logo 电脑页眉 Logo、cover_head_image_mobile / cover_head_image_pc 说明页（封面内容）的手机、电脑头图；每项写 {\"asset_id\": …}（图库里本人的图片，gallery_image_list 查找、asset_upload 上传）或 {\"url\": 问卷星图片地址}，也可直接写地址字符串，传 null 清除（清除封面即关闭封面）。同网页写图片审核记录：已通过审核的问卷换了页眉、封面或背景后审核状态改为“问卷含图片视频”，图片待平台审核。cover_source、review、note 只读；主题、颜色等其余外观在网页外观页设置"
+          "description": "外观图片与页眉显示开关（网页外观页与说明页）。可写：show_header_logo（布尔，外观页“显示页眉logo”开关，关闭时作答页手机、电脑页眉 Logo 都不显示；各版本都能改；原来没有页眉 Logo、这次写入页眉 Logo 且没改这个字段时一并打开）、以下图片（企业版）：mobile_header_logo 手机页眉 Logo、cover_image 手机封面图、background_image 背景图、pc_header_logo 电脑页眉 Logo、cover_head_image_mobile / cover_head_image_pc 说明页（封面内容）的手机、电脑头图；每项写 {\"asset_id\": …}（图库里本人的图片，gallery_image_list 查找、asset_upload 上传）或 {\"url\": 问卷星图片地址}，也可直接写地址字符串，传 null 清除（清除封面即关闭封面）。同网页写图片审核记录：已通过审核的问卷换了页眉、封面或背景后审核状态改为“问卷含图片视频”，图片待平台审核。问卷正在使用 AI 外观主题（ai_theme.current_appearance 为 ai_theme）时不能改 show_header_logo、mobile_header_logo、cover_image、background_image、pc_header_logo（同网页外观页，这些由主题 CSS 负责），说明页头图不受限。cover_source、review、note 只读；主题、颜色等其余外观在网页外观页设置"
         },
         "share_images": {
           "type": "object",
@@ -3424,6 +3496,10 @@
         "ai_theme": {
           "type": "object",
           "description": "AI 外观主题（答题页配色、风格）。传对象时保存或更新主题：file_name（asset_upload scene=ai_theme_css 直传的这份问卷的主题文件名，与 css 二选一）或 css（完整主题 CSS 正文，≤200KB）；theme_name（主题名称，≤40 字，可省略）；theme_id（要原地更新的主题编号，取自 survey_settings_get sections=ai_theme 的 theme.theme_id，不写时新建）。只写 theme_id、不写 file_name 与 css 时，把已有主题（user_ai_themes_list 列出的）应用到这份问卷，不新建主题。带 if_match.ai_theme 可防止覆盖别人刚做的修改。传 null 切回官方主题（需带 if_match.ai_theme）：主题属于这份问卷时一并删除主题，套用的别的问卷的主题不删。current_appearance、theme、base_css_summary、limits、editor_url、appearance_url 只读；用户要改答题页外观、配色、风格时调用，Logo 与背景图仍用 appearance 块"
+        },
+        "custom_result": {
+          "type": "object",
+          "description": "自定义答卷结果页（调查、测评、表单，接龙除外；企业版，或测评额度问卷有剩余额度）。只用于第一次生成：survey_settings_get 读到 has_page 为 false 时可写 html（完整页面 HTML，≤200000 字符），等同网页结果页设计器的保存：提交后显示同时切到自定义答卷结果，答题者提交后立即看到，没有草稿。已有结果页（has_page 为 true）时不能修改，传 html 报 FIELD_NOT_SUPPORTED，请用户点击 data.links.custom_result_url 到网页 AI 设计页修改。审核同网页保存：只做问卷通用的内容审核（审核期间答题者可能暂时不能填写）。不能删除：不想再显示时把 after_submit.configured_action 改成其他选项。邮件通知不在这里，也不会被改动。in_use、design、has_page、max_html_length 只读"
         },
         "if_match": {
           "type": "object",
@@ -3452,7 +3528,7 @@
       "properties": {
         "survey_id": {
           "type": "string",
-          "description": "要暂停的问卷编号"
+          "description": "要暂停的问卷id"
         },
         "if_match": {
           "type": "string",
@@ -3469,7 +3545,7 @@
       "properties": {
         "survey_id": {
           "type": "string",
-          "description": "问卷编号"
+          "description": "问卷id"
         },
         "response_indexes": {
           "type": "string",
@@ -3552,7 +3628,7 @@
       "properties": {
         "survey_id": {
           "type": "string",
-          "description": "问卷编号"
+          "description": "问卷id"
         },
         "items": {
           "type": "array",
@@ -3759,7 +3835,7 @@
       "properties": {
         "survey_id": {
           "type": "string",
-          "description": "要删除到回收站的问卷编号"
+          "description": "要删除到回收站的问卷id"
         },
         "if_match": {
           "type": "string",
@@ -3815,7 +3891,7 @@
       "properties": {
         "survey_id": {
           "type": "string",
-          "description": "AI 主页的编号（survey_list 里 type 为 ai_homepage 的 survey_id）"
+          "description": "AI 主页的问卷id（survey_list 里 type 为 ai_homepage 的 survey_id）"
         },
         "include_html": {
           "type": "boolean",
@@ -3837,7 +3913,7 @@
       "properties": {
         "survey_id": {
           "type": "string",
-          "description": "AI 主页的编号"
+          "description": "AI 主页的问卷id"
         }
       }
     },
@@ -3850,7 +3926,7 @@
       "properties": {
         "survey_id": {
           "type": "string",
-          "description": "要发布的 AI 主页编号"
+          "description": "要发布的 AI 主页的问卷id"
         },
         "html_content": {
           "type": "string",
@@ -3888,7 +3964,7 @@
       "properties": {
         "survey_id": {
           "type": "string",
-          "description": "要修改的 AI 主页编号（只能是还没发布过的草稿，data.updatable 为 true；发布过的主页用 ai_homepage_publish 发布新页面）"
+          "description": "要修改的 AI 主页的问卷id（只能是还没发布过的草稿，data.updatable 为 true；发布过的主页用 ai_homepage_publish 发布新页面）"
         },
         "html_content": {
           "type": "string",
@@ -3918,7 +3994,7 @@
       "properties": {
         "survey_id": {
           "type": "string",
-          "description": "问卷编号"
+          "description": "问卷id"
         },
         "if_match": {
           "type": "string",
@@ -4420,7 +4496,7 @@
         },
         "survey_id": {
           "type": "string",
-          "description": "只看与这份问卷有关的记录（问卷编号）；传 none 只看未关联问卷的消费"
+          "description": "只看与这份问卷有关的记录（问卷id）；传 none 只看未关联问卷的消费"
         },
         "feature": {
           "type": "string",
@@ -4514,7 +4590,7 @@
         },
         "survey_id": {
           "type": "string",
-          "description": "只统计这份问卷的消费（问卷编号）；传 none 只统计未关联问卷的消费"
+          "description": "只统计这份问卷的消费（问卷id）；传 none 只统计未关联问卷的消费"
         },
         "feature": {
           "type": "string",
@@ -4734,7 +4810,7 @@
         },
         "survey_id": {
           "type": "string",
-          "description": "所属问卷编号（可能为空，旧主题没有）"
+          "description": "所属问卷id（可能为空，旧主题没有）"
         }
       }
     },
@@ -5378,6 +5454,10 @@
               "type": "string",
               "description": "答卷列表（查看下载答卷）；按终端用户的设备给电脑页或手机页（设备看请求头 X-Wjx-Client-User-Agent，即调用方转发的终端用户浏览器 UA；没带时看请求自己的 User-Agent）"
             },
+            "custom_result_url": {
+              "type": "string",
+              "description": "自定义报告（自定义答卷结果页）修改入口：网页 AI 设计页。只在问卷提交后显示用的是自定义答卷结果时给；用户要看或改自定义报告时请用户点这个链接"
+            },
             "iframe_auto": {
               "type": "string",
               "description": "嵌入网站的自适应代码（script 标签，同 iframe_auto_url）"
@@ -5537,7 +5617,7 @@
       "properties": {
         "survey_id": {
           "type": "string",
-          "description": "AI 主页编号，读取、修改时用"
+          "description": "AI 主页的问卷id，读取、修改时用"
         },
         "title": {
           "type": "string"
@@ -5913,6 +5993,10 @@
               "type": "string",
               "description": "答卷列表（查看下载答卷）；按终端用户的设备给电脑页或手机页（设备看请求头 X-Wjx-Client-User-Agent，即调用方转发的终端用户浏览器 UA；没带时看请求自己的 User-Agent）"
             },
+            "custom_result_url": {
+              "type": "string",
+              "description": "自定义报告（自定义答卷结果页）修改入口：网页 AI 设计页。只在问卷提交后显示用的是自定义答卷结果时给；用户要看或改自定义报告时请用户点这个链接"
+            },
             "iframe_auto": {
               "type": "string",
               "description": "嵌入网站的自适应代码（script 标签，同 iframe_auto_url）"
@@ -5984,6 +6068,10 @@
         "ai_interview": {
           "type": "boolean",
           "description": "AI 访谈问卷"
+        },
+        "ai_report_generated": {
+          "type": "boolean",
+          "description": "AI 报告（links.ai_report_url）是否已生成，口径同报告页：答卷不满 5 份为 false。有 ai_report_url 时才返回；暂时读不到时不返回，warnings 里有 AI_REPORT_STATE_UNVERIFIED"
         },
         "introduction": {
           "type": "string",
@@ -6066,7 +6154,7 @@
         },
         "links": {
           "type": "object",
-          "description": "问卷填写链接、管理页链接与嵌入代码（填写链接与 OpenAPI 1000002 同一取值），不按状态删减；答题者现在能否填写以 fillable 为准。别人保密账号的问卷没有 report_url、answers_url（网页结果页拦截）；活动签到没有 share_url（发送页拦截），edit_url 是签到设置页，report_url、answers_url 是签到结果页；360 度评估、教学评估、民主评议的 report_url 是评估报告页，没有 answers_url；用户体系只有 edit_url（进入用户体系）与 answers_url（成员管理）；AI 主页（type 为 ai_homepage）的管理页链接只有 share_url、preview_url、edit_url，没有 settings_url、report_url、answers_url（网页对 AI 主页不开放设置、统计、答卷页）",
+          "description": "问卷填写链接、管理页链接与嵌入代码（填写链接与 OpenAPI 1000002 同一取值），不按状态删减；答题者现在能否填写以 fillable 为准。别人保密账号的问卷没有 report_url、ai_report_url、answers_url（网页结果页拦截）；活动签到没有 share_url（发送页拦截），edit_url 是签到设置页，report_url、answers_url 是签到结果页；360 度评估、教学评估、民主评议的 report_url 是评估报告页，没有 answers_url；用户体系只有 edit_url（进入用户体系）与 answers_url（成员管理）；AI 主页（type 为 ai_homepage）的管理页链接只有 share_url、preview_url、edit_url，没有 settings_url、report_url、answers_url（网页对 AI 主页不开放设置、统计、答卷页）",
           "properties": {
             "activity_url": {
               "type": "string",
@@ -6092,9 +6180,17 @@
               "type": "string",
               "description": "统计报告（电脑与手机同一个入口，网页按设备与问卷类型进入对应报告）"
             },
+            "ai_report_url": {
+              "type": "string",
+              "description": "AI 报告页（统计页的“AI 报告”，电脑与手机同一个地址）；打开不会自动生成：已生成时直接展示，还没生成时页面上要用户自己点生成，消耗问卷所属账号的 AI 点数（是否已生成看 ai_report_generated）。考试、签到、评估类、AI 主页、用户体系问卷与别人保密账号的问卷没有"
+            },
             "answers_url": {
               "type": "string",
               "description": "答卷列表（查看下载答卷）；按终端用户的设备给电脑页或手机页（设备看请求头 X-Wjx-Client-User-Agent，即调用方转发的终端用户浏览器 UA；没带时看请求自己的 User-Agent）"
+            },
+            "custom_result_url": {
+              "type": "string",
+              "description": "自定义报告（自定义答卷结果页）修改入口：网页 AI 设计页。只在问卷提交后显示用的是自定义答卷结果时给；用户要看或改自定义报告时请用户点这个链接"
             },
             "iframe_auto": {
               "type": "string",
@@ -6384,7 +6480,7 @@
                   "string",
                   "null"
                 ],
-                "description": "问卷编号；未关联问卷的消费与非消费记录为 null"
+                "description": "问卷id；未关联问卷的消费与非消费记录为 null"
               },
               "survey_title": {
                 "type": "string",
@@ -6466,7 +6562,7 @@
                   "string",
                   "null"
                 ],
-                "description": "分组值：功能名、问卷编号（未关联问卷为 null）、操作人、2026-10-27、2026-10、agent / other、子账号余额账号"
+                "description": "分组值：功能名、问卷id（未关联问卷为 null）、操作人、2026-10-27、2026-10、agent / other、子账号余额账号"
               },
               "survey_title": {
                 "type": "string",
@@ -7118,7 +7214,7 @@
       "properties": {
         "survey_id": {
           "type": "string",
-          "description": "问卷编号"
+          "description": "问卷id"
         },
         "if_match": {
           "type": "string",
@@ -7326,15 +7422,6 @@
             "type": "object"
           },
           "description": "insert 写了 ref 的新题：[{ref, index, indexes}]，index 为写入后的题目编号；一次生成多道题（品牌漏斗）时 indexes 列出全部"
-        },
-        "links": {
-          "type": "object",
-          "description": "只有 survey_logic_set 返回：网页在编辑器里按题设置跳题与关联逻辑，logic_url 打开该问卷的编辑器",
-          "properties": {
-            "logic_url": {
-              "type": "string"
-            }
-          }
         }
       }
     },
@@ -8455,6 +8542,10 @@
               "type": "boolean",
               "description": "凭密码查看答卷详情的人可以修改答卷（尊享版）"
             },
+            "statistics_allow_ceping_overview": {
+              "type": "boolean",
+              "description": "凭密码可以查看测评总览（考试问卷为考试总览），即网页数据分享 › 密码分享的数据权限里勾选查看测评总览；网页只对设置了维度与计分的测评问卷和考试问卷显示这一项"
+            },
             "password_share_link": {
               "type": [
                 "string",
@@ -8472,7 +8563,7 @@
                 "allowed",
                 "not_allowed"
               ],
-              "description": "其他用户能否凭问卷编号把问卷复制到自己账号"
+              "description": "其他用户能否凭问卷id把问卷复制到自己账号"
             },
             "copy_blocked_reason": {
               "type": [
@@ -9858,6 +9949,39 @@
             }
           }
         },
+        "custom_result": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "自定义答卷结果页（问卷设置 › 提交后显示 › 自定义答卷结果）；不适用的问卷（调查、测评、表单以外，或接龙）为 null",
+          "properties": {
+            "in_use": {
+              "type": "boolean",
+              "description": "提交后显示当前是自定义答卷结果（只读）"
+            },
+            "design": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "ai",
+                "editor",
+                null
+              ],
+              "description": "设计方式（只读）：ai 为 AI 设计，editor 为编辑器设计；还没有结果页时为 null"
+            },
+            "has_page": {
+              "type": "boolean",
+              "description": "已经设计过结果页（只读）。为 true 时接口不能修改页面，请用户点击 links.custom_result_url 到网页 AI 设计页修改；为 false 时可以用 survey_settings_update 的 custom_result.html 第一次生成。不返回页面内容"
+            },
+            "max_html_length": {
+              "type": "integer",
+              "description": "html 的长度上限（字符，只读）"
+            }
+          }
+        },
         "informed_consent": {
           "type": "object",
           "description": "知情同意书（作答页开始前显示，只对企业版生效）",
@@ -10114,7 +10238,7 @@
       "properties": {
         "survey_id": {
           "type": "string",
-          "description": "要分析的问卷编号"
+          "description": "要分析的问卷id"
         },
         "mode": {
           "type": "string",
@@ -10147,7 +10271,7 @@
       "properties": {
         "survey_id": {
           "type": "string",
-          "description": "问卷编码编号"
+          "description": "问卷id"
         },
         "kind": {
           "type": "string",
@@ -10241,7 +10365,7 @@
       "properties": {
         "survey_id": {
           "type": "string",
-          "description": "问卷编码编号"
+          "description": "问卷id"
         },
         "kind": {
           "type": "string",
@@ -10811,7 +10935,7 @@
       "properties": {
         "survey_id": {
           "type": "string",
-          "description": "问卷编号"
+          "description": "问卷id"
         },
         "task_id": {
           "type": "string",
@@ -11173,7 +11297,7 @@
       "properties": {
         "survey_id": {
           "type": "string",
-          "description": "问卷编号"
+          "description": "问卷id"
         },
         "before_version": {
           "type": "integer",

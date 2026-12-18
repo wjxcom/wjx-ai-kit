@@ -1,7 +1,5 @@
 import { Command } from "commander";
-import { createInterface } from "node:readline/promises";
 import { stdin, stderr } from "node:process";
-import { Writable } from "node:stream";
 import { getWjxBaseUrl, listSurveys } from "wjx-api-sdk";
 import { saveConfig, getConfigPath } from "../lib/config.js";
 import { maskApiKey } from "../lib/mask.js";
@@ -13,7 +11,8 @@ import { CliError } from "../lib/errors.js";
 import { getMerged } from "../lib/command-helpers.js";
 import type { WjxConfig } from "../lib/config.js";
 import { inspectApiKey } from "../lib/auth.js";
-import { agentTokenSetup, resolveAgentToken, saveAgentToken, savedTokenProblem } from "../lib/agent/credentials.js";
+import { agentTokenSetup, MAIN_ACCOUNT_SETUP, resolveAgentToken, saveAgentToken, savedTokenProblem } from "../lib/agent/credentials.js";
+import { createCredentialPrompt } from "../lib/agent/credential-prompt.js";
 import { checkAgentToken, checkPersonalToken, fetchAgentAccount } from "../lib/agent/credential-diagnostics.js";
 
 const DEFAULT_BASE_URL = "https://www.wjx.cn";
@@ -60,8 +59,11 @@ function saveConfigValues(apiKey: string, baseUrl: string, corpId: string | unde
 }
 
 function saveVerifiedToken(token: string, identity: Awaited<ReturnType<typeof checkPersonalToken>>): void {
-  stderr.write(`账号：${JSON.stringify(identity.account)}，scope：${identity.scopes.join(", ")}\n`);
+  stderr.write(`账号：${JSON.stringify(identity.account)}，权限：${identity.scope_names.join("、")}（${identity.scopes.join(", ")}）\n`);
   stderr.write(`已保存个人访问令牌到 ${saveAgentToken(token)}\n`);
+  if (process.env.WJX_TOKEN?.trim() && process.env.WJX_TOKEN.trim() !== token) {
+    stderr.write("当前终端仍优先使用 WJX_TOKEN。取消此环境变量后才会使用刚保存的令牌。\n");
+  }
 }
 
 type TokenIdentity = Awaited<ReturnType<typeof checkPersonalToken>>;
@@ -141,8 +143,11 @@ async function initWithArgs(opts: {
     saveConfigValues(apiKey, baseUrl, corpId);
     stderr.write(`验证 API Key... OK\n已保存到 ${getConfigPath()}\n`);
   }
-  if (token && identity) saveVerifiedToken(token, identity);
-  else if (!resolveAgentToken().token) stderr.write(`${agentTokenSetup({ baseUrl }).hint}\n`);
+  if (token && identity) {
+    saveVerifiedToken(token, identity);
+    if (!apiKey && identity.account.is_sub_account === false && !process.env.WJX_TOKEN?.trim())
+      stderr.write(`${MAIN_ACCOUNT_SETUP}\n`);
+  } else if (!resolveAgentToken().token) stderr.write(`${MAIN_ACCOUNT_SETUP}${agentTokenSetup({ baseUrl }).hint}\n`);
   for (const message of messages) stderr.write(`${message}\n`);
 }
 
@@ -163,15 +168,7 @@ async function initInteractive(opts: { targetDir?: string; profile?: string }): 
   stderr.write("问卷星 CLI 配置向导\n");
   stderr.write(`配置文件: ${getConfigPath()}\n\n`);
 
-  let hidden = false;
-  const output = new Writable({ write(chunk, encoding, done) { if (hidden) done(); else stderr.write(chunk, encoding, done); } });
-  const rl = createInterface({ input: stdin, output, terminal: true, historySize: 0 });
-  const askSecret = async (label: string) => {
-    stderr.write(label);
-    hidden = true;
-    try { return (await rl.question("")).trim(); }
-    finally { hidden = false; stderr.write("\n"); }
-  };
+  const rl = createCredentialPrompt();
   try {
     let token: string | undefined;
     let identity: TokenIdentity | undefined;
@@ -180,22 +177,28 @@ async function initInteractive(opts: { targetDir?: string; profile?: string }): 
       const problem = savedTokenProblem(saved);
       if (problem && saved.source === "unreadable-file") throw new CliError("AUTH_ERROR", problem);
       if (problem) stderr.write(problem + "\n");
-      stderr.write(`${agentTokenSetup({ baseUrl: defaultUrl }).hint}\n`);
-      const prompt = currentApiKey ? "个人访问令牌（回车可跳过）: " : "个人访问令牌: ";
-      token = await askSecret(prompt);
-      if (!token && !currentApiKey) throw new CliError("AUTH_ERROR", "未提供个人访问令牌");
-      if (token) identity = await checkPersonalToken(token);
+      const setup = agentTokenSetup({ baseUrl: defaultUrl });
+      stderr.write(`请在 ${setup.url} 创建自己的 AgentToken。子账号只使用自己的令牌。\n`);
+      if (!problem) stderr.write(`${MAIN_ACCOUNT_SETUP}主账号仅使用 OpenAPI 时可跳过令牌。\n`);
+      token = await rl.personalToken(!problem);
+      if (token) {
+        stderr.write("正在验证个人访问令牌…\n");
+        identity = await checkPersonalToken(token);
+        saveVerifiedToken(token, identity);
+      }
     }
     let apiKey: string | undefined;
     let baseUrl = defaultUrl;
     if (await canConfigureApiKey(token, identity)) {
-      if (!currentApiKey) stderr.write(`企业集成及部分旧命令才需要 ApiKey，可稍后配置：${buildApiKeyLoginUrl(defaultUrl)}\n`);
-      const prompt = currentApiKey ? `* WJX_API_KEY [${maskApiKey(currentApiKey)}]: ` : "WJX_API_KEY（回车跳过）: ";
-      apiKey = (await askSecret(prompt)) || currentApiKey;
+      if (saved.token) stderr.write(`${MAIN_ACCOUNT_SETUP}\n`);
+      if (!currentApiKey) stderr.write(`主账号可在 ${buildApiKeyLoginUrl(defaultUrl)} 获取 ApiKey。\n`);
+      const prompt = currentApiKey ? `WJX_API_KEY [${maskApiKey(currentApiKey)}] > `
+        : token || saved.token ? "WJX_API_KEY（回车跳过）> " : "WJX_API_KEY > ";
+      apiKey = (await rl.secret(prompt)) || currentApiKey;
+      if (!apiKey && !token && !saved.token) throw new CliError("AUTH_ERROR", "请至少配置一种凭据。");
       if (apiKey) {
         baseUrl = (await rl.question(`  WJX_BASE_URL [${defaultUrl}]: `)).trim() || defaultUrl;
-        try { await validateApiKey(apiKey, baseUrl); }
-        catch (error) { preserveTokenOnKeyFailure(error, token, identity); }
+        await validateApiKey(apiKey, baseUrl);
       }
     }
     const messages: string[] = [];
@@ -239,7 +242,6 @@ async function initInteractive(opts: { targetDir?: string; profile?: string }): 
       }
       stderr.write("验证 API Key... OK\n");
     }
-    if (token && identity) saveVerifiedToken(token, identity);
     for (const message of messages) stderr.write(`${message}\n`);
   } finally {
     rl.close();
@@ -311,16 +313,17 @@ export function registerInitCommands(program: Command): void {
         if (current.credentials || existing.token) {
           if (existing.token) {
             const identity = existing.source === "env" ? await checkAgentToken(existing.token) : await checkPersonalToken(existing.token);
-            stderr.write(`已验证个人访问令牌，账号：${JSON.stringify(identity.account)}，scope：${identity.scopes.join(", ")}\n`);
+            stderr.write(`已验证个人访问令牌，账号：${JSON.stringify(identity.account)}，权限：${identity.scope_names.join("、")}\n`);
             if (identity.account.is_sub_account !== false) return;
           }
           else stderr.write(`wjx agent 命令使用个人访问令牌。${agentTokenSetup({ baseUrl: current.profile.baseUrl }).hint}\n`);
+          if (!current.credentials || !existing.token) stderr.write(`${MAIN_ACCOUNT_SETUP}\n`);
           if (current.credentials?.apiKey) stderr.write(`已有 ApiKey（${current.source}）：${maskApiKey(current.credentials.apiKey)}\n`);
           return;
         }
         throw new CliError(
           "AUTH_ERROR",
-          `非交互环境下缺少凭据。${agentTokenSetup({ baseUrl: current.profile.baseUrl }).hint} 主账号需要 OpenAPI 时可另行使用 wjx init --api-key <key>。`,
+          `非交互环境下缺少凭据。${MAIN_ACCOUNT_SETUP}${agentTokenSetup({ baseUrl: current.profile.baseUrl }).hint} 主账号需要 OpenAPI 时可另行使用 wjx init --api-key <key>。`,
         );
       }
 

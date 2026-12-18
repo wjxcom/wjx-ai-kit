@@ -1,6 +1,6 @@
 export const JSONL_QTYPES_RESOURCE = {
   "schemaVersion": 1,
-  "sourceRevision": "21b93aaafb3fd2b421e6eea9b7b4269e11b67fb7ee332407e360e90a52b3a074",
+  "sourceRevision": "436cac6459ad00d1286ee445bdf097ba35d9412c4509750727dfa061bbf8b80b",
   "qtypes": [
     "AI处理",
     "AI访谈",

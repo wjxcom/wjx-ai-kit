@@ -37,7 +37,7 @@ export const LOCAL_ASSET_UPLOAD_TOOL = "asset_upload";
 
 const LOCAL_ASSET_UPLOAD_DESCRIPTION =
   "上传本机的一个文件，直传到 OSS 后自动登记，返回 asset_id；之后在 survey_content_edit 里按 asset_id 引用。" +
-  "图片（png、jpg、gif、webp，不超过 10 MB，purpose 不写或 image）进当前账号的图库（问卷星网页“图库选择”里的那个图库），回包有图片链接，" +
+  "图片（png、jpg、gif、webp，不超过 10 MB，purpose 不写或 image）进当前账号的图库。仅在 url_status 为 verified 时展示图片链接，其他情况请用 asset_id，无需重新上传。" +
   "题干、段落说明写 media，选项与矩阵行写 image。" +
   "视频（mp4、avi、mov、wmv）、音频（mp3）、文档（pdf、doc、docx、xls、xlsx、ppt、pptx、txt）写 purpose 为 video、audio 或 document，进多媒体素材库" +
   "（只对企业版付费用户开放、按个数计配额），视频要转码、音频文档要客服审核，status 为 ready 后视频音频才能放进题干（文档不能放进题干）。" +
@@ -81,7 +81,9 @@ export function buildAgentMcpTools(manifest: AgentManifest): Tool[] {
       ...(operation.title ? { title: operation.title } : {}),
       description: operation.name === LOCAL_ASSET_UPLOAD_TOOL
         ? LOCAL_ASSET_UPLOAD_DESCRIPTION
-        : operation.description ?? operation.title ?? operation.name,
+        : operation.name === "gallery_image_list"
+          ? "分页列出当前账号的图库图片，按 asset_id 引用。链接未逐张验证，先调用 asset_get，只有 url_status 为 verified 时才展示链接。"
+          : operation.description ?? operation.title ?? operation.name,
       inputSchema: (operation.name === LOCAL_ASSET_UPLOAD_TOOL
         ? LOCAL_ASSET_UPLOAD_SCHEMA
         : operationInputSchema(operation, manifest)) as Tool["inputSchema"],
@@ -90,7 +92,7 @@ export function buildAgentMcpTools(manifest: AgentManifest): Tool[] {
           annotations: {
             ...(operation.title ? { title: operation.title } : {}),
             ...operation.annotations,
-            // The local upload tool sends a file from this machine to OSS (images get a public link).
+            // The local upload tool sends a file from this machine to OSS.
             ...(operation.name === LOCAL_ASSET_UPLOAD_TOOL ? { openWorldHint: true } : {}),
           },
         }

@@ -21,11 +21,18 @@ function compareJsonContent(input: UpdateSurveyByJsonInput, data: Record<string,
   for (let index = 0; index < expected.length; index++) {
     const row = expected[index], saved = actual[index];
     const label = `第 ${index + 1} 道题`;
-    if (!saved || saved.q_title !== row.title) warnings.push(`${label}题干与 JSONL 请求不一致或未返回`);
+    const gapFill = row.qtype === "多项填空";
+    // JSONL serializes each run of underscores as a single three-character blank.
+    const title = gapFill && row.title ? row.title.replace(/_+/g, "___") : row.title;
+    if (!saved || saved.q_title !== title) warnings.push(`${label}题干与 JSONL 请求不一致或未返回`);
+    if (gapFill) {
+      const blanks = title?.match(/___/g)?.length ?? 0;
+      if (!blanks || Number(saved?.gap_count) !== blanks) warnings.push(`${label}多项填空的空数与 JSONL 请求不一致或未返回`);
+    }
     if (!saved || saved.is_requir !== (row.requir ?? true)) warnings.push(`${label}必答设置与 JSONL 请求不一致或未返回`);
     const type = getJsonlQuestionTypeCode(row.qtype);
     const matrix = type?.q_type === 7 && [701, 702, 703, 704].includes(type.q_subtype!);
-    if (!matrix && (!type || ![3, 4, 5, 8, 10].includes(type.q_type!))) {
+    if (!matrix && !gapFill && (!type || ![3, 4, 5, 8, 10].includes(type.q_type!))) {
       warnings.push(`${label}题型「${row.qtype}」的完整内容暂不能通过查询结果确认`);
     }
     // ExtQMatrix exposes the left-hand labels separately from selectable items.
@@ -63,7 +70,7 @@ function compareJsonContent(input: UpdateSurveyByJsonInput, data: Record<string,
 /** 通过普通查询读取真实 XML 投影，验证 JSON 更新；不依赖提交时的 DSL 影子副本。 */
 export async function verifySurveyJsonUpdate(input: UpdateSurveyByJsonInput, before: Record<string, unknown>,
   credentials?: WjxCredentials, fetchImpl?: FetchLike) {
-  const response = await getSurvey<Record<string, unknown>>({ vid: Number(input.vid), get_questions: true, get_items: true,
+  const response = await getSurvey<Record<string, unknown>>({ vid: Number(input.vid), get_questions: true, get_items: true, nocache: 1,
     ...surveyLogicReadOptions(input.dsl?.logic) }, credentials, fetchImpl);
   const warnings: string[] = [];
   const data = response.result === true ? response.data : undefined;
@@ -71,7 +78,9 @@ export async function verifySurveyJsonUpdate(input: UpdateSurveyByJsonInput, bef
   if (structure && data) {
     if (input.jsonl !== undefined) {
       const parsed = jsonToSurvey(input.jsonl);
-      structure = data.title === (input.title ?? parsed.title)
+      const titleMatches = data.title === (input.title ?? parsed.title);
+      if (!titleMatches) warnings.push("修改后的问卷标题与请求不一致或未返回");
+      structure = titleMatches
         && Array.isArray(data.questions)
         && compareJsonlQuestionTypes(extractJsonlQuestionTypeExpectations(input.jsonl), data.questions).matches;
       if (Array.isArray(data.questions)) {

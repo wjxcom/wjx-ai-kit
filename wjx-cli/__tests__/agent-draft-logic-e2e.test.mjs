@@ -198,7 +198,7 @@ test("draft logic and settings acceptance exercises incremental changes and stal
       return ok(snapshot());
     }
     if (route === "GET /agent/v1/surveys/42/logic") return ok({
-      projection_complete: true, can_set: true, logic: moduleOf(...rules.values()), version: versions[rev],
+      survey_id: "42", projection_complete: true, can_set: true, logic: moduleOf(...rules.values()), version: versions[rev],
     });
     if (route !== "PUT /agent/v1/surveys/42/logic") return fail("UNEXPECTED_ROUTE");
     writes.push(args);

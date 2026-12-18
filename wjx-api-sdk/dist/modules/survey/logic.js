@@ -419,20 +419,48 @@ export function surveyLogicReadOptions(logic) {
         return {};
     }
 }
+function childField(target) {
+    return target.kind === "row" ? "item_rows" : target.kind === "rightrow" ? "item_right_rows" : target.kind === "column" ? "item_columns" : "items";
+}
 function questionFor(target, questions) {
-    const matches = questions.filter(question => String(question.q_index) === String(target.topic)
+    const matches = questions.filter(question => question && String(question.q_index) === String(target.topic)
         && Number(question.q_type ?? question.qType) > 2);
     if (matches.length !== 1)
         return undefined;
     const question = matches[0];
     if (!target.child)
         return question;
-    const field = target.kind === "row" ? "item_rows" : target.kind === "rightrow" ? "item_right_rows" : target.kind === "column" ? "item_columns" : "items";
-    const items = question[field];
+    const items = question[childField(target)];
     if (!Array.isArray(items))
         return undefined;
-    const found = items.filter((item, index) => String(item.item_index ?? index + 1) === target.child);
+    const found = items.filter((item, index) => item && typeof item === "object" && String(item.item_index ?? index + 1) === target.child);
     return found.length === 1 ? found[0] : undefined;
+}
+/** A display rule's first selector is its target. Its other selectors are condition sources. */
+function childTargets(logic) {
+    return rules(logic).flatMap(rule => effects(rule, true))
+        .map(effect => effect.selectors[0]).filter(target => target?.child);
+}
+/** Check only a patch to the existing survey. A JSONL replacement can introduce new children. */
+export function validateSurveyLogicTargets(logic, questions) {
+    for (const target of childTargets(logic)) {
+        if (Array.isArray(questions) && questionFor(target, questions))
+            continue;
+        const field = childField(target);
+        const name = { item_rows: "矩阵行", item_right_rows: "右表头行", item_columns: "矩阵列", items: "普通选项" }[field];
+        invalid(`目标 ${target.key} 无法确认，题目 ${target.topic} 的 ${field} 中未找到唯一的${name} ${target.child}。请用 survey get 核对题目结构。`);
+    }
+}
+/** The Agent API can report a missing matrix child as a generic option error. */
+export function surveyLogicMatrixHint(logic) {
+    try {
+        const targets = childTargets(logic).filter(target => target.kind !== "item");
+        if (targets.length)
+            return "请核对矩阵子目标 " + targets.slice(0, 5)
+                .map(target => `${target.key}（${childField(target)}）`).join("、") + "，普通选项 items 不能替代这些节点。";
+    }
+    catch { /* Leave diagnostics for an unsupported Agent grammar intact. */ }
+    return undefined;
 }
 function answerReferenceText(question) {
     return Number(question.q_type) === 5 && Number(question.q_subtype ?? 5) === 5
@@ -573,5 +601,49 @@ export function surveyLogicMatches(expected, actual, questions) {
     catch {
         return false;
     }
+}
+/** Prepare a single survey_content_edit batch for a title and whole-question visibility rules. */
+export function prepareTitledLogicEdit(logic, title) {
+    if (typeof title !== "string" || !title.trim() || title.trim().length > 100 || title.includes("问卷星"))
+        throw new TypeError("问卷标题须为 1–100 个字符且不能包含“问卷星”");
+    const parsed = rules(logic);
+    if (!parsed.length)
+        invalid("空模块不会清除逻辑，请提供具体的显示或隐藏规则");
+    if (parsed.some(rule => !["show", "hide"].includes(rule.action[0]) || rule.action.length !== 2))
+        invalid("同时修改标题时只支持整题的 show 或 hide 规则，请单独提交其他逻辑");
+    const effects = groupEffects(parsed, true);
+    if (effects.size > 49)
+        invalid("同时修改标题时最多更新 49 道题的显示条件");
+    const operations = [{ op: "update_survey", set: { title: title.trim() } }];
+    for (const { display, selectors: [target] } of effects.values()) {
+        if (!display || target.child)
+            invalid("同时修改标题时只支持整题显示条件，请单独提交子目标逻辑");
+        const set = {};
+        if (display.kind === "constant") {
+            // Removing only the condition leaves an always-hidden question hidden.
+            set.hidden = !display.value;
+            if (display.value)
+                set.display_condition = null;
+        }
+        else {
+            const segments = display.kind === "atom" || nativeSegment(display) ? [display] : display.terms;
+            if (segments.length > 20)
+                invalid("每题最多支持 20 个显示条件");
+            const conditions = segments.map(segment => {
+                // groupEffects ensures each segment contains options from one question with a common sign.
+                const atoms = segment.kind === "atom" ? [segment] : segment.kind === "constant" ? [] : segment.terms;
+                const first = atoms[0];
+                if (first?.kind !== "atom" || !nativeSegment(segment))
+                    invalid("显示条件无法无损转换");
+                const options = atoms.map(atom => atom.kind === "atom" ? Number(selector(atom.value, true).child) : invalid("显示条件无法无损转换"));
+                const key = first.negative ? (segment.kind === "or" ? "not_all_selected" : "none_selected")
+                    : segment.kind === "and" ? "selected_all" : "selected_any";
+                return { question: selector(first.value).topic, [key]: options };
+            });
+            set.display_condition = { match: conditions.length > 1 && display.kind === "or" ? "any" : "all", conditions };
+        }
+        operations.push({ op: "update", index: target.topic, set });
+    }
+    return operations;
 }
 //# sourceMappingURL=logic.js.map

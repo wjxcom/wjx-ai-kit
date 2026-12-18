@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
-import { createSurveyByJson, updateSurveyByJson, prepareSurveyDslJson, surveyLogicReadOptions, verifySurveyJsonUpdate, createAiPage, updateAiPage, AI_PAGE_MAX_HTML_LENGTH, AI_PAGE_PAGE_TYPES, CREATABLE_SURVEY_ATYPES, getSurvey, listSurveys, updateSurveyStatus, getSurveySettings, updateSurveySettings, deleteSurvey, getQuestionTags, getTagDetails, clearRecycleBin, uploadFile, buildSurveyUrl, buildPreviewUrl, getShortLink, getWjxShortLinkUrl, MAX_JSONL_SIZE, preflightJsonl, parseJsonl, jsonToSurvey, extractJsonlQuestionTypeExpectations, getJsonlQuestionTypeCode, Action, } from "wjx-api-sdk";
+import { parseRuleRemovals } from "../lib/agent/rule-removal.js";
+import { createSurveyByJson, updateSurveyByJson, prepareSurveyDslJson, surveyLogicReadOptions, validateSurveyLogicTargets, verifySurveyJsonUpdate, createAiPage, updateAiPage, AI_PAGE_MAX_HTML_LENGTH, AI_PAGE_PAGE_TYPES, CREATABLE_SURVEY_ATYPES, getSurvey, listSurveys, updateSurveyStatus, getSurveySettings, updateSurveySettings, deleteSurvey, getQuestionTags, getTagDetails, clearRecycleBin, uploadFile, buildSurveyUrl, buildPreviewUrl, getShortLink, getWjxShortLinkUrl, MAX_JSONL_SIZE, preflightJsonl, parseJsonl, jsonToSurvey, extractJsonlQuestionTypeExpectations, getJsonlQuestionTypeCode, Action, } from "wjx-api-sdk";
 import { enrichSurveyListOutput, formatOutput } from "../lib/output.js";
 import { CliError, ensureApiSuccess, handleError } from "../lib/errors.js";
 import { getProfileBaseUrl } from "../lib/auth.js";
@@ -8,7 +9,7 @@ import { strictInt, requireField, requirePositiveInt, requireEnum, getMerged, en
 import { executeRuntimeAction, executeRuntimeCommand } from "../lib/runtime/executor.js";
 import { addReplacementHelp } from "../lib/command-metadata.js";
 import { verifySurveyPostWrite } from "../lib/runtime/post-verify.js";
-import { surveyIdentityMatches } from "../lib/runtime/identity.js";
+import { surveyIdentityMatches, surveyIdentityState } from "../lib/runtime/identity.js";
 import { buildRequestPlan } from "../lib/runtime/request-plan.js";
 import { CLI_CLIENT_NAME, CLI_CLIENT_VERSION } from "../lib/client-info.js";
 function resolveSurveyDsl(value, mode = "jsonl") {
@@ -148,6 +149,83 @@ function parseSettingObject(value) {
         return undefined;
     }
 }
+// 查询接口有问卷、企业两层。只展开单独的问卷层，不能根据回包自动选择企业级写入。
+function linkSettingsPatch(value) {
+    const raw = ensureJsonObject(value, "sojumpparm_setting");
+    const group = parseSettingObject(raw);
+    if (!group)
+        return raw;
+    if ("sojumpparm_global_setting" in group) {
+        throw new CliError("INPUT_ERROR", "不能直接提交企业设置回包。修改企业设置请使用扁平字段并明确传 global_set: true");
+    }
+    if (!("sojumpparm_activity_setting" in group))
+        return raw;
+    const patch = asRecord(group.sojumpparm_activity_setting);
+    if (Object.keys(group).length !== 1 || !patch || !Object.keys(patch).length || "global_set" in patch) {
+        throw new CliError("INPUT_ERROR", "sojumpparm_activity_setting 应单独包含问卷设置字段，不能混入其他字段或 global_set");
+    }
+    return JSON.stringify(patch);
+}
+function validateSettingValues(key, fields) {
+    const invalid = (field, rule) => {
+        throw new CliError("INPUT_ERROR", `${key}.${field} ${rule}`, { field: `${key}.${field}` });
+    };
+    const integer = (value, field, min, max, allowEmpty = false) => {
+        if (allowEmpty && value === "")
+            return;
+        const text = typeof value === "number" ? String(value) : typeof value === "string" ? value.trim() : "";
+        if (!/^-?\d+$/.test(text))
+            invalid(field, "必须是整数");
+        const number = Number(text);
+        if (!Number.isSafeInteger(number) || number < min || number > max)
+            invalid(field, `必须在 ${min} 到 ${max} 之间`);
+    };
+    const bool = (field) => {
+        if (typeof fields[field] !== "boolean")
+            invalid(field, "必须是 JSON 布尔值 true 或 false");
+    };
+    const string = (field) => {
+        if (typeof fields[field] !== "string")
+            invalid(field, "必须是字符串");
+    };
+    if (key === "api_setting") {
+        if (fields.limit_type !== undefined) {
+            integer(fields.limit_type, "limit_type", -9999, 1);
+            if (![0, 1, -1, -9999].includes(Number(fields.limit_type)))
+                invalid("limit_type", "只能是 0、1、-1 或 -9999");
+        }
+        if (fields.passing_score !== undefined) {
+            const score = Number(fields.passing_score);
+            if (fields.passing_score === "" || !Number.isSafeInteger(score) || score < 0 || score > 999)
+                invalid("passing_score", "必须是 0 到 999 的整数");
+        }
+    }
+    else if (key === "sojumpparm_setting") {
+        if (fields.join_limit !== undefined) {
+            integer(fields.join_limit, "join_limit", -5, 999);
+            const limit = Number(fields.join_limit);
+            if (Math.abs(limit) > 5 && limit !== 999)
+                invalid("join_limit", "只能是 0、±1 到 ±5 或 999");
+        }
+        if (fields.expiresec !== undefined)
+            integer(fields.expiresec, "expiresec", 0, 31536000, true);
+        for (const field of ["only_limit_join", "signature_verify", "allow_queryresult", "allow_edit_result", "global_set"]) {
+            if (fields[field] !== undefined)
+                bool(field);
+        }
+        for (const field of ["over_redirect_url", "over_tips"])
+            if (fields[field] !== undefined)
+                string(field);
+    }
+    else if (key === "msg_setting") {
+        for (const field of ["post_url", "post_url_global"])
+            if (fields[field] !== undefined)
+                string(field);
+        for (const field of ["quick_post", "retry"])
+            if (fields[field] !== undefined && typeof fields[field] !== "boolean")
+                invalid(field, "必须是 JSON 布尔值");
+    }
+}
 function settingsPayload(value) {
     const root = asRecord(value);
     if (!root)
@@ -199,14 +277,24 @@ function settingValues(key, value, global) {
     const group = parseSettingObject(value);
     if (!group || key !== "sojumpparm_setting")
         return group;
-    if (!("sojumpparm_activity_setting" in group || "sojumpparm_global_setting" in group))
-        return global ? undefined : group;
+    if (!("sojumpparm_activity_setting" in group || "sojumpparm_global_setting" in group)) {
+        if (global)
+            return undefined;
+        const flat = { ...group };
+        delete flat.global_set;
+        return flat;
+    }
     const activity = parseSettingObject(group.sojumpparm_activity_setting);
-    if (!global)
+    if (!global) {
+        if (!activity)
+            return undefined;
+        delete activity.global_set;
         return activity;
+    }
     const company = parseSettingObject(group.sojumpparm_global_setting);
     if (!company || !Object.keys(company).length)
         return undefined;
+    delete company.global_set;
     for (const field of ["over_redirect_url", "over_tips"]) {
         if (activity?.[field] !== undefined)
             company[field] = activity[field];
@@ -219,6 +307,9 @@ async function readSettingsSnapshot(input, credentials) {
     const data = settingsPayload(result.data);
     if (!data)
         throw new CliError("API_ERROR", "读取问卷设置失败：API 响应缺少设置对象");
+    if (surveyIdentityState(data, input.vid) === "mismatch") {
+        throw new CliError("API_ERROR", "问卷设置读回编号与请求不一致，已停止写入");
+    }
     return {
         data,
         // 1000003 omits time_setting when no time limits have been set.
@@ -388,9 +479,9 @@ export function registerSurveyCommands(program) {
         .option("--get_items", "返回选项信息")
         .option("--get_exts", "返回扩展信息")
         .option("--get_setting", "返回题目属性，整卷设置请用 survey settings")
-        .option("--get_page_cut", "返回分页信息")
+        .option("--get_page_cut", "返回分页和段落说明。AgentToken 通过完整内容读取，见 content.questions")
         .option("--get_tags", "返回标签信息")
-        .option("--showtitle", "显示标题")
+        .option("--showtitle", "显示问卷标题。AgentToken 通过完整内容读取，标题另见 data.title")
         .action(async (_opts, cmd) => {
         await executeRuntimeAction(program, cmd, getSurvey, (m) => {
             requirePositiveInt(m, "vid");
@@ -520,12 +611,12 @@ export function registerSurveyCommands(program) {
     });
     // --- update ---
     survey.command("update")
-        .description("使用 Survey JSON 和可选题目逻辑修改问卷；仅修改逻辑时省略 JSONL")
+        .description("使用 JSONL 或 DSL 修改问卷。通过 AgentToken 删除逻辑时，在查询返回的完整规则前加 delete")
         .option("--vid <n>", "传统问卷编号", strictInt)
         .option("--jsonl <s>", "完整问卷 JSONL")
         .option("--file <path>", "从文件读取完整 JSONL")
         .option("--dsl <json>", '题目逻辑模块 JSON：{"logic":"logic { ... };"}')
-        .option("--title <s>", "覆盖问卷标题，需同时提供 --jsonl 或 --file")
+        .option("--title <s>", "覆盖标题。使用 AgentToken 时也可和简单显示条件一起修改，OpenAPI 需传完整 JSONL")
         .option("--type <n>", "现有问卷类型", strictInt)
         .option("--optional_titles <json>", "允许选填的题目标题 JSON 数组")
         .option("--publish", "保存后发布")
@@ -543,8 +634,6 @@ export function registerSurveyCommands(program) {
                     throw new CliError("INPUT_ERROR", "无法读取问卷 JSONL 文件");
                 }
             }
-            if (jsonl === undefined && values.title !== undefined)
-                throw new CliError("INPUT_ERROR", "修改标题需要同时提供 --jsonl 或 --file，无法仅用 --dsl 修改标题");
             if (jsonl === undefined && values.dsl === undefined)
                 throw new CliError("INPUT_ERROR", "jsonl 或 dsl.logic 至少提供一项");
             if (jsonl !== undefined) {
@@ -557,6 +646,17 @@ export function registerSurveyCommands(program) {
                 catch (error) {
                     throw new CliError("INPUT_ERROR", error instanceof Error ? error.message : String(error));
                 }
+            }
+            const dslText = jsonl === undefined ? ensureJsonObject(values.dsl, "dsl") : undefined;
+            const patch = dslText ? JSON.parse(dslText) : undefined;
+            const removeRules = parseRuleRemovals(patch?.logic);
+            if (removeRules || (jsonl === undefined && values.title !== undefined)) {
+                if (!patch || Object.keys(patch).length !== 1 || values.type !== undefined || values.optional_titles !== undefined ||
+                    values.publish !== undefined || (removeRules && values.title !== undefined)) {
+                    throw new CliError("INPUT_ERROR", "删除规则或同步改标题时，请只提交问卷编号和相应逻辑，不要同时更改发布状态、类型或选填设置");
+                }
+                if (removeRules)
+                    return { vid: values.vid, removeRules };
             }
             return { vid: values.vid, jsonl, title: values.title, atype: values.type,
                 optionalTitles: ensureStringArray(values.optional_titles, "optional_titles"),
@@ -573,6 +673,15 @@ export function registerSurveyCommands(program) {
                     throw new CliError("API_ERROR", "问卷读取身份不匹配，已停止更新");
                 if (Number(current.data.atype) === 12)
                     throw new CliError("INPUT_ERROR", "AI 主页请使用 survey update-ai-page");
+                const logic = input.dsl?.logic;
+                if (input.jsonl === undefined && logic) {
+                    try {
+                        validateSurveyLogicTargets(logic, current.data.questions);
+                    }
+                    catch (error) {
+                        throw new CliError("INPUT_ERROR", error instanceof Error ? error.message : String(error));
+                    }
+                }
                 return current.data;
             },
             requiredVerification: ["structure", "status"],
@@ -638,7 +747,7 @@ export function registerSurveyCommands(program) {
                     body: Object.fromEntries(Object.entries({ action: Action.UPDATE_AI_PAGE, vid: input.vid, html_content: input.html_content, title: input.title }).filter(([, value]) => value !== undefined)),
                 })],
             preRead: async (input, credentials, requestOptions) => {
-                const current = await getSurvey({ vid: input.vid, get_questions: false, get_items: false, showtitle: true }, credentials, undefined, requestOptions);
+                const current = await getSurvey({ vid: input.vid, get_questions: false, get_items: false, showtitle: true, nocache: 1 }, credentials, undefined, requestOptions);
                 if (current.result !== true) {
                     const details = [current.errormsg, current.errorcode, current.traceid]
                         .filter((value) => value !== undefined && value !== null && String(value).trim())
@@ -657,12 +766,17 @@ export function registerSurveyCommands(program) {
                     throw new CliError("API_ERROR", `AI 主页 ${String(input.vid)} 的读回身份不匹配，已停止更新`);
                 }
                 const existingHtml = aiPageHtml(data);
-                if (!existingHtml) {
-                    throw new CliError("API_ERROR", `AI 主页 ${String(input.vid)} 的读回结果缺少完整 html_content，已停止更新`);
-                }
                 const pageType = aiPageType(data);
-                if (pageType === undefined) {
-                    throw new CliError("API_ERROR", `AI 主页 ${String(input.vid)} 的读回结果缺少 page_type，无法确认页面类型未改变`);
+                if (data?.atype != null && numericCode(data.atype) !== 12) {
+                    throw new CliError("INPUT_ERROR", "目标不是 AI 主页，已停止更新");
+                }
+                // 部分 OpenAPI 部署只返回元数据。仅允许明确的草稿或暂停主页，且更新接口不会接收 page_type。
+                if (numericCode(data?.atype) === 12 && !existingHtml && pageType === undefined &&
+                    data?.page_type == null && data?.pageType == null && [0, 2].includes(surveyStatusCode(data) ?? -1)) {
+                    return { data, metadataOnly: true };
+                }
+                if (!existingHtml || pageType === undefined) {
+                    throw new CliError("API_ERROR", "无法从 OpenAPI 确认 AI 主页的内容、类型或状态，已停止更新。可配置 AgentToken 后使用 wjx agent homepage get 核实。");
                 }
                 if (!AI_PAGE_PAGE_TYPES.includes(pageType)) {
                     throw new CliError("API_ERROR", `AI 主页 ${String(input.vid)} 的 page_type 无效，已停止更新`);
@@ -672,28 +786,51 @@ export function registerSurveyCommands(program) {
             postVerify: async (_result, input, credentials, preReadResult) => {
                 const before = preReadResult;
                 try {
-                    const current = await getSurvey({ vid: input.vid, get_questions: false, get_items: false, showtitle: true }, credentials);
+                    const current = await getSurvey({ vid: input.vid, get_questions: false, get_items: false, showtitle: true, nocache: 1 }, credentials);
                     const data = asRecord(current.data);
                     const actualHtml = aiPageHtml(data);
                     const actualPageType = aiPageType(data);
-                    const identity = surveyIdentityMatches(data, input.vid);
+                    const identity = current.result === true && surveyIdentityMatches(data, input.vid);
+                    if (before?.metadataOnly) {
+                        // Action 1000108 may return only result=true without a data.vid receipt.
+                        // The requested vid is independently checked on the uncached read-back.
+                        const receipt = asRecord(_result.data);
+                        const receiptState = surveyIdentityState(receipt, input.vid);
+                        const acknowledged = _result.result === true && receiptState !== "mismatch";
+                        const sameType = numericCode(data?.atype) === 12;
+                        const sameStatus = surveyStatusCode(data) === surveyStatusCode(before.data);
+                        const titleMatches = input.title === undefined || data?.title === input.title;
+                        const updated = typeof data?.update_time === "string" && typeof before.data?.update_time === "string"
+                            && data.update_time > before.data.update_time;
+                        const evidence = !!actualHtml ? normalizeAiPageHtml(actualHtml) === normalizeAiPageHtml(String(input.html_content))
+                            : updated || (input.title !== undefined && before.data?.title !== data?.title);
+                        const accepted = acknowledged && identity && sameType && sameStatus && titleMatches && evidence;
+                        return {
+                            outcome: accepted ? "accepted" : "unknown",
+                            verification: { structure: false, status: identity && sameStatus && sameType, link: true, receipt: acknowledged,
+                                metadata: accepted, html_content: !!actualHtml && evidence },
+                            warnings: ["此站点只提供 AI 主页元数据，未核实完整 HTML 和页面类型。请预览页面核对内容，不要重复提交。"],
+                        };
+                    }
                     const htmlMatches = typeof input.html_content === "string"
                         && typeof actualHtml === "string"
                         && normalizeAiPageHtml(actualHtml) === normalizeAiPageHtml(input.html_content);
                     const pageTypeMatches = before?.pageType !== undefined
                         && actualPageType === before.pageType;
+                    const titleMatches = input.title === undefined || data?.title === input.title;
                     return {
                         verification: {
                             structure: identity && Boolean(actualHtml) && htmlMatches,
-                            status: pageTypeMatches,
+                            status: pageTypeMatches && titleMatches,
                             link: true,
                         },
-                        outcome: identity && Boolean(actualHtml) && htmlMatches && pageTypeMatches ? "verified" : "unknown",
+                        outcome: identity && Boolean(actualHtml) && htmlMatches && pageTypeMatches && titleMatches ? "verified" : "unknown",
                         warnings: [
                             ...(identity ? [] : ["AI 主页读回身份不匹配"]),
                             ...(actualHtml ? [] : ["AI 主页读回结果缺少完整 html_content"]),
                             ...(htmlMatches ? [] : ["AI 主页读回 HTML 与提交内容不一致"]),
                             ...(pageTypeMatches ? [] : ["AI 主页 page_type 在更新后发生变化"]),
+                            ...(titleMatches ? [] : ["AI 主页标题与提交内容不一致"]),
                         ],
                         page_type: actualPageType,
                     };
@@ -706,7 +843,8 @@ export function registerSurveyCommands(program) {
                     };
                 }
             },
-            requiredVerification: ["structure", "status"],
+            // 若接口只读回元数据，单独返回 accepted；完整回包仍须同时验证 HTML、类型与身份。
+            requiredVerification: ["status"],
             execute: (input, credentials, requestOptions) => updateAiPage(input, credentials, undefined, requestOptions),
         });
     });
@@ -874,14 +1012,18 @@ export function registerSurveyCommands(program) {
                 api_setting: ensureJsonObject(m.api_setting, "api_setting"),
                 after_submit_setting: ensureJsonObject(m.after_submit_setting, "after_submit_setting"),
                 msg_setting: ensureJsonObject(m.msg_setting, "msg_setting"),
-                sojumpparm_setting: ensureJsonObject(m.sojumpparm_setting, "sojumpparm_setting"),
+                sojumpparm_setting: linkSettingsPatch(m.sojumpparm_setting),
                 time_setting: ensureJsonObject(m.time_setting, "time_setting"),
             };
-            if (requestedSettingKeys(input).length === 0) {
+            const requested = requestedSettingKeys(input);
+            if (requested.length === 0) {
                 throw new CliError("INPUT_ERROR", "至少提供一个设置字段（--api_setting、--after_submit_setting、--msg_setting、--sojumpparm_setting 或 --time_setting）");
             }
-            for (const key of requestedSettingKeys(input)) {
+            for (const key of requested) {
                 const fields = parseSettingObject(input[key]) ?? {};
+                if (!Object.keys(fields).length || (key === "sojumpparm_setting" && Object.keys(fields).every((field) => field === "global_set"))) {
+                    throw new CliError("INPUT_ERROR", `${key} 至少需要一个实际设置字段，不能只提交空对象或 global_set`);
+                }
                 if (key === "sojumpparm_setting" && "global_set" in fields && typeof fields.global_set !== "boolean") {
                     throw new CliError("INPUT_ERROR", "sojumpparm_setting.global_set 必须是布尔值 true 或 false");
                 }
@@ -890,10 +1032,16 @@ export function registerSurveyCommands(program) {
                         throw new CliError("INPUT_ERROR", `不支持 ${key}.${field}，可用字段为 ${SETTING_FIELDS[key].join("、")}`, { field: `${key}.${field}` });
                     }
                 }
+                validateSettingValues(key, fields);
             }
             return input;
         }, {
-            preRead: async (input, credentials) => readSettingsSnapshot(input, credentials),
+            preRead: async (input, credentials) => {
+                if (requestedSettingKeys(input).length > 1) {
+                    throw new CliError("INPUT_ERROR", "OpenAPI 每次只更新一个设置组，避免多个设置组在服务端部分成功");
+                }
+                return readSettingsSnapshot(input, credentials);
+            },
             transformInput: async (input, _credentials, _requestOptions, preReadResult) => {
                 const snapshot = preReadResult;
                 if (!snapshot)
@@ -905,7 +1053,9 @@ export function registerSurveyCommands(program) {
                         throw new CliError("INPUT_ERROR", `${key} 必须是 JSON 对象`);
                     const existing = settingValues(key, snapshot.data[key], patch.global_set === true);
                     if ((key === "api_setting" && existing?.limit_type == null)
-                        || (key === "sojumpparm_setting" && (!existing || !Object.keys(existing).length))) {
+                        || (key === "sojumpparm_setting" && (!existing || !Object.keys(existing).length
+                            || existing.signature_verify === undefined || existing.expiresec === undefined))
+                        || (snapshot.missingFields.includes(key) && key !== "time_setting")) {
                         throw new CliError("API_ERROR", '未读到目标范围的 ' + key + ' 设置，无法保留现有配置，已停止写入');
                     }
                     const merged = existing ? deepMergeSetting(existing, patch) : patch;
@@ -951,7 +1101,19 @@ export function registerSurveyCommands(program) {
                 }
                 let result;
                 try {
-                    result = await getSurveySettings({ vid: input.vid, nocache: 1 }, credentials);
+                    const read = () => getSurveySettings({ vid: input.vid, nocache: 1 }, credentials);
+                    result = await read();
+                    // 仅在致谢语仍为写前值时等待缓存刷新。不重复写入，第三种值说明已有其他变更。
+                    const target = parseSettingObject(input.after_submit_setting)?.thank_words;
+                    const prior = parseSettingObject(snapshot.data.after_submit_setting)?.thank_words;
+                    if (typeof target === "string" && typeof prior === "string" && target !== prior) {
+                        for (const delay of [1000, 4000, 10000, 15000]) {
+                            if (result.result !== true || parseSettingObject(settingsPayload(result.data)?.after_submit_setting)?.thank_words !== prior)
+                                break;
+                            await new Promise(resolve => setTimeout(resolve, delay));
+                            result = await read();
+                        }
+                    }
                 }
                 catch (error) {
                     return {
@@ -977,6 +1139,13 @@ export function registerSurveyCommands(program) {
                         verification: { structure: false, status: false, link: true },
                         outcome: "unknown",
                         warnings: [...warnings, "更新后的设置响应缺少设置对象，结果未知"],
+                    };
+                }
+                if (surveyIdentityState(after, input.vid) === "mismatch") {
+                    return {
+                        verification: { structure: false, status: false, link: true },
+                        outcome: "unknown",
+                        warnings: [...warnings, "更新后的设置读回编号与请求不一致，结果未知"],
                     };
                 }
                 const verifiedFields = [];

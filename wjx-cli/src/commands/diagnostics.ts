@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { listSurveys } from "wjx-api-sdk";
 import { inspectApiKey } from "../lib/auth.js";
 import { CliError, ensureApiSuccess } from "../lib/errors.js";
-import { agentTokenSetup, PAT_PREFIX, personalAccessTokenProblem, resolveAgentToken, savedTokenProblem } from "../lib/agent/credentials.js";
+import { agentTokenSetup, MAIN_ACCOUNT_SETUP, PAT_PREFIX, personalAccessTokenProblem, resolveAgentToken, savedTokenProblem } from "../lib/agent/credentials.js";
 import { checkAgentToken, checkPersonalToken } from "../lib/agent/credential-diagnostics.js";
 import { loadConfig, getConfigPath } from "../lib/config.js";
 import { resolveProfile } from "../lib/profiles.js";
@@ -25,7 +25,8 @@ async function checkCredentials(options: { apiKey?: string; profile?: string }) 
   let total: unknown = null;
   let error: unknown;
   const apiCheck: Check = { check: "API 连接", status: "skip", detail: "ApiKey 未设置，跳过" };
-  const patCheck: Check = { check: "个人访问令牌", status: "info", detail: "未配置。" + agentTokenSetup({ baseUrl: key.profile.baseUrl, profile: options.profile }).hint };
+  const patCheck: Check = { check: "个人访问令牌", status: key.credentials ? "info" : "fail",
+    detail: "未配置。" + MAIN_ACCOUNT_SETUP + agentTokenSetup({ baseUrl: key.profile.baseUrl, profile: options.profile }).hint };
   let identity: Awaited<ReturnType<typeof checkPersonalToken>> | undefined;
   const format = pat.token ? (pat.source === "env" && !pat.token.startsWith(PAT_PREFIX) ? "agent_token"
     : personalAccessTokenProblem(pat.token) ? "invalid" : "pat") : undefined;
@@ -51,7 +52,7 @@ async function checkCredentials(options: { apiKey?: string; profile?: string }) 
   const allowKey = pat.source === "missing" || identity?.account.is_sub_account === false;
   if (allowKey) {
     checks.push({ check: "WJX_API_KEY", status: key.credentials ? "ok" : pat.token ? "info" : "fail",
-      detail: key.source ?? "未配置。企业集成及部分旧命令需要 ApiKey，可用 wjx init --api-key <key> 配置。" });
+      detail: key.source ?? "未配置。" + (identity ? MAIN_ACCOUNT_SETUP : "") + "主账号可用 wjx init 配置 ApiKey。子账号只使用自己的 AgentToken。" });
     if (key.credentials) {
       try {
         const result = await listSurveys({ page_index: 1, page_size: 1 }, key.credentials);
@@ -71,7 +72,7 @@ async function checkCredentials(options: { apiKey?: string; profile?: string }) 
   }
   return {
     checks, error, total,
-    api_key: { source: allowKey ? key.source ?? null : null, status: apiCheck.status },
+    api_key: { source: allowKey ? key.source ?? null : null, status: allowKey && !key.credentials && !pat.token ? "fail" : apiCheck.status },
     agent_token: { source: pat.source, format: format ?? (pat.source === "invalid-file" ? "invalid" : null),
       status: patCheck.status, ...identity },
     legacy_command_channel: identity ? "agent_api" : allowKey && key.credentials ? "openapi" : null,

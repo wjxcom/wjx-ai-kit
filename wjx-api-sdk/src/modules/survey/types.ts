@@ -35,6 +35,7 @@ export interface UploadFileInput {
 
 export interface GetSurveyInput {
   vid: number;
+  nocache?: 1;
   get_questions?: boolean;
   get_items?: boolean;
   get_exts?: boolean;
@@ -177,6 +178,7 @@ export interface SurveyQuestion {
   title_topic?: number;
   refer_topic?: number;
   item_rows?: SurveyQuestionItem[];
+  item_right_rows?: SurveyQuestionItem[];
   item_columns?: SurveyQuestionItem[];
 
   /** Items / options (for selection-type, ranking, weight questions). */

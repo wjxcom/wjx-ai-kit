@@ -209,7 +209,7 @@ export function validateExplicitOptionalQuestionsInJsonl(jsonl, optionalTitles =
  * 「问卷基础信息」行读取 atype，忽略顶层 POST 参数的 atype。顶层字段仍需保留作为
  * 冗余双保险，但必须同时把 atype 注入 JSONL，否则无论顶层传什么都落库为 atype=1。
  */
-export function injectAtypeIntoJsonl(jsonl, atype) {
+export function injectAtypeIntoJsonl(jsonl, atype, title) {
     const lines = jsonl.split("\n");
     let injected = false;
     const out = lines.map((line) => {
@@ -227,13 +227,15 @@ export function injectAtypeIntoJsonl(jsonl, atype) {
         }
         if (obj.qtype === "问卷基础信息") {
             obj.atype = atype;
+            if (title !== undefined)
+                obj.title = title;
             injected = true;
             return JSON.stringify(obj);
         }
         return line;
     });
     if (!injected) {
-        return `${JSON.stringify({ qtype: "问卷基础信息", atype })}\n${jsonl}`;
+        return `${JSON.stringify({ qtype: "问卷基础信息", atype, title })}\n${jsonl}`;
     }
     return out.join("\n");
 }

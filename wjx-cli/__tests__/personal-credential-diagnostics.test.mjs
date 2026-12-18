@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 import test from "node:test";
 import { patChecksum } from "../dist/lib/agent/credentials.js";
+import { createCredentialPrompt } from "../dist/lib/agent/credential-prompt.js";
 import { startFixture } from "./fixtures/http-fixture.mjs";
 
 const body = "wjx_pat_" + "A".repeat(43);
@@ -23,6 +25,53 @@ async function session(t, response = ({ request }) => request.path === "/agent/v
   const run = (args, extra) => fixture.run(args, { env: { ...env, ...extra } });
   return { fixture, env, run };
 }
+
+test("credential prompts accept a Windows paste after a malformed value without echoing either secret", async (t) => {
+  const input = new PassThrough(), output = new PassThrough();
+  let text = "";
+  output.on("data", chunk => { text += chunk; });
+  const prompt = createCredentialPrompt(input, output);
+  t.after(() => prompt.close());
+  const token = prompt.personalToken();
+  input.write("incomplete-credential\r\n");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(text, /重新粘贴/);
+  input.write("\x1b[200~  " + pat + "  \x1b[201~");
+  assert.match(text, /\*{4}$/);
+  input.write("\r\n");
+  assert.equal(await token, pat);
+  assert.ok(!text.includes(pat) && !text.includes("incomplete-credential"));
+  const next = prompt.question("继续？");
+  input.write("y\r");
+  assert.equal(await next, "y");
+});
+
+test("doctor reports both missing credentials, then accepts a single configured channel", async (t) => {
+  const { fixture, run } = await session(t);
+  const empty = await run(["doctor"]);
+  assert.equal(empty.exitCode, 1);
+  const data = JSON.parse(empty.stdout).data;
+  assert.equal(data.agent_token.status, "fail");
+  assert.equal(data.api_key.status, "fail");
+  assert.deepEqual(data.checks.filter(c => c.status === "fail").map(c => c.check).sort(), ["WJX_API_KEY", "个人访问令牌"]);
+  assert.match(empty.stdout, /主账号建议同时配置 AgentToken 和 ApiKey/);
+  assert.equal(fixture.requests().length, 0);
+  const single = await run(["doctor"], { WJX_API_KEY: "single-credential" });
+  assert.equal(single.exitCode, 0, single.stderr);
+  const one = JSON.parse(single.stdout).data;
+  assert.equal(one.agent_token.status, "info");
+  assert.equal(one.api_key.status, "ok");
+});
+
+test("capabilities preserves raw scopes and exposes readable names, including unknown future scopes", async (t) => {
+  const scopes = ["survey:write", "points:read", "future:read"];
+  const { run } = await session(t, { ...identity, data: { ...identity.data, token: { scopes } } });
+  const result = await run(["agent", "capabilities"], { WJX_TOKEN: pat });
+  assert.equal(result.exitCode, 0, result.stderr);
+  const data = JSON.parse(result.stdout).data;
+  assert.deepEqual(data.token.scopes, scopes);
+  assert.deepEqual(data.token.scope_names, ["创建和编辑问卷", "查看 AI 点数用量和交易明细", "future:read"]);
+});
 
 test("init checks both credential types, saves them separately and never prints them", async (t) => {
   const { fixture, env, run } = await session(t);
@@ -193,6 +242,7 @@ test("PAT-only diagnostics show source, scopes, affected commands and selected c
     assert.deepEqual(data.agent_token.account, identity.data.account);
     assert.equal(data.agent_token.expires_at, identity.data.token.expires_at);
     assert.deepEqual(data.agent_token.scopes, identity.data.token.scopes);
+    assert.deepEqual(data.agent_token.scope_names, ["查看账号能力和 AI 点数余额", "创建和编辑问卷"]);
     assert.ok(data.agent_token.missing_scopes.find(x => x.scope === "survey:publish").commands.includes("wjx agent survey publish"));
     assert.ok(!data.agent_token.missing_scopes.some(x => x.scope === "survey:read"));
     assert.ok(!result.stdout.includes(pat));

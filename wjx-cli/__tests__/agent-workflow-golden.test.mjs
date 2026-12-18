@@ -347,12 +347,9 @@ test("settings preservation and bulk contacts/admin/department/tag payloads rema
     ];
     const settingsResult = await fixture.run(settingsArgs);
     const settingsError = problem(settingsResult, "settings update");
-    assert.equal(settingsError.outcome, "unknown");
-    assert.equal(settingsError.verification.status, false);
-    const settingsBody = bodyOf(fixture.requests().find((request) => actionOf(request) === "1000103"));
-    for (const key of ["api_setting", "after_submit_setting", "msg_setting", "sojumpparm_setting", "time_setting"]) {
-      assert.equal(typeof settingsBody[key], "string", `${key} must be sent as JSON text for full replacement`);
-    }
+    assert.equal(settingsError.code, "INPUT_ERROR");
+    assert.match(settingsError.message, /只更新一个设置组/);
+    assert.equal(fixture.requests().filter((request) => actionOf(request) === "1000103").length, 0);
 
     const commands = [
       ["contacts", "add", ["--corpid", "corp-1", "--users", '[{"userid":"u1","name":"张三"}]', "--auto_create_tag"]],
@@ -374,7 +371,7 @@ test("settings preservation and bulk contacts/admin/department/tag payloads rema
   }
 });
 
-test("settings reject unsupported fields before writing and verify nested link settings without cached reads", async () => {
+test("settings reject unsupported fields and partial multi-group writes before validating a single link-group update", async () => {
   const activity = { join_limit: 1, expiresec: "120", signature_verify: true, allow_queryresult: true, allow_edit_result: false };
   const company = { join_limit: 5, expiresec: "360", signature_verify: false };
   const fixture = await startRoutedFixture(({ action, requestNumber }) => {
@@ -399,14 +396,17 @@ test("settings reject unsupported fields before writing and verify nested link s
       assert.ok(error.message.includes(field));
     }
     assert.equal(fixture.requests().length, 0);
-    const result = success(await fixture.run([...args, "--sojumpparm_setting", '{"join_limit":2}',
-      "--api_setting", '{"limit_type":-9999}',
-      "--after_submit_setting", '{"thank_words":"new"}', "--time_setting", '{"begin_time":"2026-12-20 00:00"}']), "settings");
+    const batch = problem(await fixture.run([...args, "--sojumpparm_setting", '{"join_limit":2}',
+      "--api_setting", '{"limit_type":-9999}', "--after_submit_setting", '{"thank_words":"new"}']), "multi-group settings");
+    assert.equal(batch.code, "INPUT_ERROR");
+    assert.match(batch.message, /只更新一个设置组/);
+    assert.equal(fixture.requests().length, 0);
+
+    const result = success(await fixture.run([...args, "--sojumpparm_setting", '{"join_limit":2}']), "settings");
     assert.equal(result.verification.status, true);
     const [pre, write, post] = fixture.requests().map(bodyOf);
     assert.equal(String(pre.nocache), "1");
     assert.equal(String(post.nocache), "1");
-    assert.deepEqual(JSON.parse(write.api_setting), { limit_type: -9999, passing_score: 60 });
     assert.deepEqual(JSON.parse(write.sojumpparm_setting), { ...activity, join_limit: 2 });
     const mismatch = problem(await fixture.run([...args, "--sojumpparm_setting", '{"join_limit":5}']), "wrong scope");
     assert.equal(mismatch.outcome, "unknown");
@@ -656,6 +656,7 @@ test("AI homepage update preserves page type and verifies the complete HTML read
         result: true,
         data: {
           vid: 700001,
+          atype: 12,
           status: 0,
           page_type: 2,
           html_content: phase === "pre" ? "<main>before</main>" : "<main>after</main>",

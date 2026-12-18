@@ -1,6 +1,7 @@
 import { type AgentExecuteOptions } from "./client.js";
 import { type AgentEnvelope } from "./envelope.js";
 import { type AgentManifest } from "./manifest.js";
+export { detectImageType } from "./gallery-image.js";
 /**
  * File upload for `wjx agent asset upload` and the local MCP `asset_upload` tool.
  *
@@ -42,8 +43,6 @@ export interface AssetUploadRequest {
     surveyId?: string;
     experimentType?: string;
 }
-/** Image type by file header (Wjx.Bll AgentAssetService.Detect), or undefined. */
-export declare function detectImageType(head: Uint8Array): string | undefined;
 /** Normalize the purpose (absent means image, like the API). */
 export declare function normalizeAssetPurpose(value: unknown): string;
 /**

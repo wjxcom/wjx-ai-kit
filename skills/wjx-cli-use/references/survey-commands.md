@@ -195,10 +195,10 @@ wjx survey update-settings --vid 12345 --time_setting '{"max_answer_seconds":360
 | `--api_setting <json>` | API 参与次数限制，例如 `{"limit_type":1}`。启用及格限制用 `{"limit_type":-9999,"passing_score":60}`。不支持 `api_state`。 |
 | `--after_submit_setting <json>` | 提交后处理设置 JSON；字段以当前返回为准 |
 | `--msg_setting <json>` | 数据推送设置，例如 `{"post_url":"https://example.com/hook","quick_post":true,"retry":true}`。不支持通知邮件主题 `email_subject`。 |
-| `--sojumpparm_setting <json>` | 直接传入自定义链接的限制字段，例如 `{"join_limit":2}`。查询结果中的 `sojumpparm_activity_setting` 和 `sojumpparm_global_setting` 分别表示问卷和企业设置，写入时请勿传入这两层包装或 `sjmid`。 |
+| `--sojumpparm_setting <json>` | 直接传入自定义链接的限制字段，例如 `{"join_limit":2}`。查询结果中的 `sojumpparm_activity_setting` 和 `sojumpparm_global_setting` 分别表示问卷和企业设置，可单独提交 `{"sojumpparm_activity_setting":{"join_limit":2}}`。企业级更新需直接传字段并指定 `global_set: true`。不能混合提交不同范围，也不支持 `sjmid`。 |
 | `--time_setting <json>` | 开放和截止时间分别使用 `begin_time`、`end_time`，例如 `{"begin_time":"2026-12-20 00:00:00","end_time":"2026-12-21 23:59:59"}`。未设置时查询结果可能省略整组。 |
 
-向旧 CLI 命令提交要改的字段即可。CLI 优先使用当前账号的 AgentToken，把下表的旧字段换成智能体 API 设置块，先读取受影响的块，再用返回的版本提交。主账号切换到 OpenAPI 时，CLI 读取当前 OpenAPI 设置，合并字段，提交后读回验证。若接口没有返回 API 参与限制或目标范围的自定义链接设置，CLI 会在写入前停止。仅供读取的说明、版本和完整回包不应作为旧设置参数传回。
+OpenAPI（ApiKey）每次调用只更新一个设置组；有多个组要改时，分别运行命令，避免服务端部分写入。AgentToken 路径按智能体 API 的原子更新契约处理多个设置块。CLI 先读取受影响的设置，再合并提交并读回验证。若致谢语仍为写入前的值，CLI 最多等待约 30 秒重新查询，期间不会重复写入。若接口没有返回 API 参与限制或目标范围的自定义链接设置，CLI 会在写入前停止。仅供读取的说明、版本和完整回包不应作为旧设置参数传回。
 
 ### 旧字段与智能体 API 的对应关系
 

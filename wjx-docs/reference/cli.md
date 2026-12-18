@@ -37,7 +37,15 @@
 
 默认输出 JSON；使用 `--format table` 进行人工查看；`--stdin` 接收 JSON 参数。`--dry-run` 不发送 API 请求，并在 stdout 返回统一 envelope：`{"ok":true,"data":{"kind":"dry-run","plans":[...]}}`；stderr 只保留诊断信息。命令失败时使用结构化错误码，脚本应检查退出码。`--json`、`--table` 已移除，低于 `0.4.1` 的客户端必须先升级。
 
-`survey preview-url` 优先接受 API 返回的 `sid`；只有没有 `sid` 时才接受正整数 `vid`，同时提供两者时以 `sid` 为准。它生成答卷人填写/预览链接，不是后台编辑链接；后台编辑请使用 `survey url --mode edit --activity <vid>`。
+`wjx --format ndjson survey list` 每份问卷输出一行，空页没有输出。要获取分页信息或总数请用默认 JSON。`--format table` 中的“问卷ID”对应 Agent 的 `survey_id` 或 OpenAPI 的 `vid`。
+
+`survey get --get_page_cut` 或 `--showtitle` 走 AgentToken 时读取完整内容并按版本合并分页，题目和分页栏见 `data.content.questions`，指定 `--showtitle` 时另返回 `data.title`。
+
+`survey preview-url` 优先接受 API 返回的 `sid`。仅传 `vid` 生成的是未经验证的兼容地址，可能返回 404。后台编辑请使用 `survey url --mode edit --activity <vid>`。
+
+新建问卷导入答卷时，`wjx agent response import` 可配合 `--title` 传入 `--language` 与 `--introduction`；追加到已有表单时只指定 `--survey-id`。查看题目内容的 `--content-format create` 适用于整卷，核对 `omitted` 后再重建；指定题目范围请改用 `full` 或 `text`。
+
+`survey update-settings` 使用 ApiKey/OpenAPI 时每次只更新一个设置组；多个设置组请分别调用。AgentToken 路径使用智能体 API 的原子更新操作。
 
 `wjx update` 会先读取 npm registry 的 `latest` 版本；只有远端版本严格高于当前版本才执行安装。当前版本高于 registry 或 registry 检查失败时不会盲目更新，避免把本地版本降级或覆盖。
 
@@ -45,7 +53,7 @@
 
 # AI 主页
 
-`wjx survey create-ai-page --file homepage.html` 创建独立的纯展示 AI 主页；使用 `--html_content` 可直接传入 HTML，PPT 默认应采用逐页展示。修改前用 `wjx survey get --vid <vid>` 读取草稿也可返回的 `html_content` 和固定 `page_type`，再通过 `wjx survey update-ai-page --vid <vid> --file homepage.html` 原位更新。`vid` 必须为传统数字编号，更新不支持修改页面类型。
+`wjx survey create-ai-page --file homepage.html` 创建独立的纯展示 AI 主页；使用 `--html_content` 可直接传入 HTML，PPT 默认应采用逐页展示。修改前用 `wjx agent homepage get <vid>` 读取完整原稿和固定页面类型，再通过 `wjx survey update-ai-page --vid <vid> --file homepage.html` 原位更新。`vid` 必须为传统数字编号，更新不支持修改页面类型。
 
 
 ## Survey JSON 与逻辑
@@ -59,6 +67,8 @@
 完整请求的 `jsonl` 是 JSONL 字符串；`dsl` 是对象，只包含 `logic`。无逻辑时省略 `dsl`。已有 `relation/referselect` 字段继续保留，冲突时 DSL 优先。
 
 SDK 使用 `createSurveyByJson` / `updateSurveyByJson`；CLI 使用 `survey create` / `survey update`；MCP 使用 `create_survey_by_json` / `update_survey_by_json`。普通查询 `getSurvey` / `survey get` / `get_survey` 从实际 XML 返回可编辑的 `dsl.logic`。
+
+使用 AgentToken 时，CLI 还能把标题和整题显示条件合并提交。删除整题跳转、单选项跳转、选项引用、选项随机或行随机时，在 `wjx agent survey logic get <vid>` 返回的完整语句前加 `delete`，单独通过 `wjx survey update --vid <vid> --dsl <json>` 提交。
 
 仅修改逻辑时提交 `vid + dsl`；修改题目时提交 `vid + jsonl`，可同时提交 `dsl`。修改不会隐式重新发布或迁移创建者。修改请求执行一次，之后从普通查询验证实际保存结果。
 

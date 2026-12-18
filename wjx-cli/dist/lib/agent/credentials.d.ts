@@ -2,6 +2,8 @@
 export declare const AGENT_TOKEN_ENV = "WJX_TOKEN";
 /** Optional override for the file written by `wjx agent login`. */
 export declare const AGENT_TOKEN_PATH_ENV = "WJX_AGENT_TOKEN_PATH";
+export declare const MAIN_ACCOUNT_SETUP = "\u4E3B\u8D26\u53F7\u5EFA\u8BAE\u540C\u65F6\u914D\u7F6E AgentToken \u548C ApiKey\u3002\u53EA\u4F7F\u7528\u667A\u80FD\u4F53 API \u6216 OpenAPI \u65F6\uFF0C\u6309\u9700\u914D\u7F6E\u5BF9\u5E94\u7684\u4E00\u79CD\u5373\u53EF\u3002";
+export declare function scopeName(scope: string): string;
 /** Use the configured website for the user-facing link only. The API endpoint is independent. */
 export declare function agentTokenSetup(options?: {
     env?: NodeJS.ProcessEnv;

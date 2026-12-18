@@ -8,7 +8,17 @@
 
 ## 修改标题和删除已有规则
 
-修改标题时，使用 `survey update` 并提供完整的 `--jsonl` 或 `--file`。只提交逻辑不能改标题。空模块 `logic { };` 不会清空逻辑；删除跳转、引用或随机规则请到网页编辑器操作。
+使用 AgentToken 时，`survey update` 可在同一次编辑中提交 `--title` 和整题显示或隐藏条件，例如 `if "1::1" then show "3";`。使用 ApiKey 改标题需要完整的 `--jsonl` 或 `--file`。其他逻辑和标题建议分开修改。
+
+使用 AgentToken 删除规则时，先运行 `wjx agent survey logic get <vid>`，从 `data.logic` 中复制完整语句，在每条前加 `delete`，再用 `wjx survey update --vid <vid> --dsl <json>` 提交。以下示例假定三条规则均已存在。
+
+```json
+{"logic":"logic { delete jump from \"1\" to \"3\"; delete reference options from \"2\" to \"4\"; delete random rows on \"5\" raw \"true\"; };"}
+```
+
+支持整题跳转、单选项跳转、选项引用、选项随机和矩阵行随机。每批最多 50 条，保留读回的选项编号和 `raw` 后缀。删除选项引用会保留当前静态选项。问卷已有答卷时，服务端可能限制内容编辑。删除其他规则请使用网页编辑器。
+
+此写法只用于 CLI 的 `survey update`，不要把 `delete` 原样传给 OpenAPI 或 `agent survey logic set`。空模块 `logic { };` 不会清空逻辑。规则已变化或无法完整读回时，重新读取核对后再决定下一步。
 
 ## 先确定真实题号
 
@@ -47,6 +57,8 @@ logic {
 多个可选条件应写进同一表达式，例如 `if "2::1" or "2::2" then show "3";`。同一目标的多条条件会共同约束该目标，不能用多条 `show` 代替 `or`。`show "3";` 清除该题显示条件，`hide "3";` 将其设为始终隐藏。
 
 矩阵子目标按查询返回的同类节点从 1 编号。`8::row:1` 对应 `item_rows` 的第一行，`8::column:1` 对应 `item_columns` 的第一列，`8::rightrow:1` 对应 `item_right_rows` 的第一个右行标题。只使用实际存在的节点。普通评分矩阵中的可选分值通常在 `items`，第一项使用 `8::1`。
+
+使用 OpenAPI 仅更新逻辑时，CLI 会先读取现有题目。缺少对应字段或编号不唯一时会停止写入。请按 `survey get` 返回的 `item_index` 选取目标。若同时传入整卷 JSONL，行列结构以新题目为准。智能体 API 报找不到选项时，也要核对目标所在的行、列或右表头是否存在。
 
 ## 选项引用和行标题引用
 

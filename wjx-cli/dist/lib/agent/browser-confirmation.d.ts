@@ -5,6 +5,8 @@ import type { AgentOperation } from "./manifest.js";
 export declare const MAX_BROWSER_CONFIRM_ATTEMPTS = 3;
 export interface BrowserConfirmedWriteOptions {
     operation: AgentOperation;
+    /** A configured website may differ from both the API and the account's own domain. */
+    siteBaseUrl?: string;
     /** Arguments of the formal call without dry_run and confirm_token (if_match only when the user gave it). */
     args: Record<string, unknown>;
     execute: AgentExecuteOptions;

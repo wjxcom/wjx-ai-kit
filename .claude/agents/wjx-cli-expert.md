@@ -116,7 +116,9 @@ OpenAPI 使用 JSONL，创建前可用 `--dry-run` 预览请求，创建后用 `
 
 ### 查询数据
 
-1. 智能体 API 查询单题统计或交叉分析用 `wjx agent survey report get --help` 查看参数，需要分析数据或整卷 CSV 时用 `wjx agent survey analysis prepare`。OpenAPI 条件统计用 `wjx response report --vid N`。
+AI 点数按回包的 `data.range` 报告时间范围。交易汇总采用 `points_display.summary` 的“指标”和“点数”两列，值只写数字，明细保留正负号。消费汇总采用 `points_display.rows`，保留占比和“其他日”笔数。省略行时将其点数、笔数和占比并入其他项，按 `data.total` 核对。出现 `points_display.warning` 时说明差异，避免补造数值。
+
+1. 智能体 API 查询单题统计或交叉分析用 `wjx agent survey report get --help` 查看参数。用 `wjx agent survey analysis prepare` 准备分析数据，远端文件不代表已下载。需要本地 CSV 压缩包时用 `wjx agent survey analysis get <问卷ID> --download-dir <目录>`，按 `analysis_files.paths` 列出完整路径。不要默认附深度研究或其他未验证的快捷链接。OpenAPI 条件统计用 `wjx response report --vid N`。
 2. OpenAPI 的 `wjx response query --vid N` 可核对实际入库记录。PPT 样本量以 `survey.answer_valid` 为有效答卷口径。
 3. OpenAPI 的 `wjx response download --vid N` 可批量导出。
 

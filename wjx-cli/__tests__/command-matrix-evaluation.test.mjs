@@ -77,7 +77,7 @@ const REMOTE_CASES = [
   { id: "survey.get", path: ["survey", "get"], action: Action.GET_SURVEY, required: ["--vid"], args: ["--vid", "42"], stdin: { vid: 42 } },
   { id: "survey.create", path: ["survey", "create"], action: Action.CREATE_SURVEY_BY_JSON, required: ["--jsonl"], args: ["--jsonl", JSONL], stdin: { jsonl: JSONL } },
   { id: "survey.create-ai-page", path: ["survey", "create-ai-page"], action: Action.CREATE_AI_PAGE, required: ["--html_content"], args: ["--html_content", "<!doctype html><title>AI主页</title><main>内容</main>", "--title", "AI主页", "--page_type", "0"], stdin: { html_content: "<!doctype html><title>AI主页</title><main>内容</main>", title: "AI主页", page_type: 0 } },
-  { id: "survey.update-ai-page", path: ["survey", "update-ai-page"], action: Action.UPDATE_AI_PAGE, highRisk: true, required: ["--vid", "--html_content"], args: ["--vid", "42", "--html_content", "<!doctype html><title>AI主页</title><main>更新内容</main>"], stdin: { vid: 42, html_content: "<!doctype html><title>AI主页</title><main>更新内容</main>" } },
+  { id: "survey.update-ai-page", path: ["survey", "update-ai-page"], action: Action.UPDATE_AI_PAGE, highRisk: true, required: ["--vid", "--html_content"], args: ["--vid", "43", "--html_content", "<!doctype html><title>AI主页</title><main>更新内容</main>"], stdin: { vid: 43, html_content: "<!doctype html><title>AI主页</title><main>更新内容</main>" } },
   { id: "survey.delete", path: ["survey", "delete"], action: Action.DELETE_SURVEY, highRisk: true, required: ["--vid"], args: ["--vid", "42", "--username", "owner"], stdin: { vid: 42, username: "owner" } },
   { id: "survey.status", path: ["survey", "status"], action: Action.UPDATE_STATUS, highRisk: true, required: ["--vid", "--state"], args: ["--vid", "42", "--state", "1"], stdin: { vid: 42, state: 1 } },
   { id: "survey.settings", path: ["survey", "settings"], action: Action.GET_SETTINGS, required: ["--vid"], args: ["--vid", "42"], stdin: { vid: 42 } },
@@ -1071,18 +1071,18 @@ else if (action !== "install") process.exitCode = 1;\n`);
         }
         if (action === "1000108") {
           aiPageHtml = body.html_content;
-          return { result: true, data: { vid: 42, status: 0 } };
+          return { result: true, data: { vid: 43, status: 0 } };
         }
         if (action === "1000001") {
           const origin = `http://${request.headers.host}`;
           return {
             result: true,
             data: {
-              vid: 42,
+              vid: body.vid,
               page_type: 0,
               html_content: aiPageHtml,
               title: survey.title,
-              atype: survey.atype,
+              atype: body.vid === 43 ? 12 : survey.atype,
               ...(dslSurvey && typeof dslSurvey === "object" ? { dsl: dslSurvey } : {}),
               description: survey.description,
               status: survey.status,
@@ -1145,6 +1145,7 @@ else if (action !== "install") process.exitCode = 1;\n`);
             result: true,
             data: {
               total_count: responseCount,
+              atype: 6,
               join_times: responseCount,
               responses: responseCount
                 ? [{ jid: 7, answer_items: Object.entries(responseAnswers).map(([q_index, answer_value]) => ({ q_index, answer_value })) }]
@@ -1196,7 +1197,7 @@ else if (action !== "install") process.exitCode = 1;\n`);
           score = Number(JSON.parse(body.answers)["10001"]);
           return { result: true, data: {} };
         }
-        return { result: true, data: { answers: { "3": {
+        return { result: true, data: { atype: 6, answers: { "3": {
           jid: 1000874750984, answer_items: { 10001: { item_value: score } },
         } } } };
       },
@@ -1230,6 +1231,7 @@ else if (action !== "install") process.exitCode = 1;\n`);
             result: true,
             data: {
               total_count: 1,
+              atype: 6,
               responses: [{
                 jid: 7,
                 answer_items: [{ q_index: "10000", answer_value: storedAnswer }],
@@ -1284,6 +1286,7 @@ else if (action !== "install") process.exitCode = 1;\n`);
             result: true,
             data: {
               total_count: 1,
+              atype: 6,
               responses: [{ jid: 7, answer_items: [{ q_index: "10000", answer_value: mismatchReadCount > 1 ? "wrong" : "1" }] }],
             },
           };
@@ -1497,7 +1500,7 @@ else if (action !== "install") process.exitCode = 1;\n`);
         assert.equal(result.stderr.trim(), "[提示] 可改用 wjx agent survey list（智能体 API，需要个人访问令牌，见 wjx agent --help）");
         assert.ok(result.stdout.trim(), `${format} emitted no data`);
         if (format === "json") assert.equal(JSON.parse(result.stdout).ok, true);
-        if (format === "ndjson") assert.equal(JSON.parse(result.stdout.trim()).rows.length, 2);
+        if (format === "ndjson") assert.deepEqual(result.stdout.trim().split(/\r?\n/).map(line => JSON.parse(line)), response.data.rows);
         if (format === "csv") {
           assert.match(result.stdout, /"id","title"/);
           assert.doesNotMatch(result.stdout, /\[object Object\]/);

@@ -5,6 +5,8 @@ import { AgentInputError, executeAgentOperation } from "./client.js";
 import { localEnvelope } from "./envelope.js";
 import { findAgentOperation } from "./manifest.js";
 import { ImagePdfError, imageToPdf } from "./image-pdf.js";
+import { detectImageType } from "./gallery-image.js";
+export { detectImageType } from "./gallery-image.js";
 /**
  * File upload for `wjx agent asset upload` and the local MCP `asset_upload` tool.
  *
@@ -43,19 +45,6 @@ const HEAD_BYTES = 16;
 const DIRECT_UPLOAD_MAX_MS = 9 * 60 * 1000;
 /** Slowest upload rate budgeted for (bytes per second), on top of the API timeout. */
 const DIRECT_UPLOAD_MIN_RATE = 64 * 1024;
-/** Image type by file header (Wjx.Bll AgentAssetService.Detect), or undefined. */
-export function detectImageType(head) {
-    const ascii = (start, text) => [...text].every((ch, i) => head[start + i] === ch.charCodeAt(0));
-    if (head.length >= 8 && head[0] === 0x89 && ascii(1, "PNG") && head[4] === 0x0d && head[5] === 0x0a && head[6] === 0x1a && head[7] === 0x0a)
-        return "image/png";
-    if (head.length >= 6 && ascii(0, "GIF8") && (head[4] === 0x37 || head[4] === 0x39) && head[5] === 0x61)
-        return "image/gif";
-    if (head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff)
-        return "image/jpeg";
-    if (head.length >= 12 && ascii(0, "RIFF") && ascii(8, "WEBP"))
-        return "image/webp";
-    return undefined;
-}
 function readHead(file) {
     const fd = openSync(file, "r");
     try {

@@ -17,7 +17,7 @@ const AGENT_HELP = `
 创建问卷：wjx agent survey create --help 里有问卷 JSON 写法与题型速查（全部题型名与字段），
   按它写好文件直接创建即可，不需要先查 capabilities 或 --validate-only。
   例外：按调研需求表（带题号、选项编码、显示条件、终止、随机、配额说明）建卷或核对已建问卷时，
-  先用 wjx agent capabilities --guide research_spec 读一次需求表写法与问卷星设置的对应关系和建卷流程。
+  支持调研指南的站点可用 wjx agent capabilities --guide research_spec；旧站点请用 capabilities 和 survey create --help。
 
 输出（仅 wjx agent 命令组）：
   结果信封以 JSON 写到 stdout，失败时同样写到 stdout（其他 wjx 命令把失败写到 stderr）。
@@ -33,6 +33,7 @@ const AGENT_HELP = `
   只读取环境变量 ${AGENT_TOKEN_ENV} 或 wjx agent login 保存的个人访问令牌；
   本命令组使用智能体 API。需要自动切换凭据时，请使用对应的 wjx survey 或 wjx response 命令。
   ${AGENT_BASE_URL_ENV} 指定智能体 API 地址，默认 ${DEFAULT_AGENT_BASE_URL}。
+  WJX_AGENT_TOKEN_PATH 指定个人令牌文件位置。WJX_AGENT_TIMEOUT_MS 设置单次请求超时（1–600000 毫秒，默认 65000）。
 
 预演与校验：
   --dry-run 只打印脱敏后的请求计划，不发送请求；
@@ -57,7 +58,12 @@ const AGENT_HELP = `
 /** Extra help for `asset upload`: where each kind of file goes and when it can be used. */
 const ASSET_UPLOAD_HELP = `
 文件去向（都是先申请直传、把文件直传到 OSS、再自动登记）：
-  图片 png、jpg、jpeg、gif、webp，不超过 10 MB：进图库（问卷星网页“图库选择”里的那个图库），回包有图片链接，按文件头判断类型。
+  --scene survey_responses_import：xlsx、xls、csv，非空且不超过 4 MB；--purpose 省略或写 document。
+    将 data.asset.url 交给 response import --url；也可直接用 response import <本地文件>。
+  --scene ai_theme_css --survey-id <问卷ID>：非空 .css 文件，不超过 200 KB，不传 --purpose。
+    将 data.asset.file_name 填入同一问卷的 ai_theme.file_name，不能同时提交 css。
+  图片 png、jpg、jpeg、gif、webp，不超过 10 MB，按文件头判断类型。上传后在网页“图库选择”中查看。
+  ready 表示已登记。仅当 url_status 为 verified 时才展示图片链接，其他情况请用 asset_id 引用，无需重新上传。
   --purpose video（mp4、avi、mov、wmv）、audio（mp3）、document（pdf、doc、docx、xls、xlsx、ppt、pptx、txt）：进多媒体素材库，
     只对企业版付费用户开放、按个数计配额；视频要转码、音频文档要客服审核，asset get 的 status 为 ready 后才能放进题干（文档不能放进题干）。
   --purpose experiment --survey-id <问卷编号> --experiment-type jsPsych|PsychoPy：实验嵌入题的实验文件（zip，根目录要有 index.html，
@@ -87,6 +93,9 @@ const SETTINGS_UPDATE_HELP = `
    "if_match": {"time": "<versions.time>"}}
   块名与字段名同 wjx agent survey settings get 的返回：只写要改的块和字段，省略的不变，null 表示清除；
   一次可以改多个块，全部校验通过才写入。
+  ai_theme 设置外观主题。custom_result 首次生成自定义答卷结果页：先读取 has_page 和 versions.custom_result。
+  has_page=false 时写 custom_result.html（完整 HTML，最多 200000 字符），带 if_match.custom_result 预演；
+  正式保存会立即对提交者生效。已有页面只能到网页设计器修改。--validate-only 不保存。
   会把答卷发到外部、公开结果、动用奖品资金或不可撤销的修改必须带 if_match
   （块名 → 版本，取自 settings get 或 --validate-only 回包的 data.versions）。
   先 --validate-only 查看 data.changes 与 data.effects，再带 --yes 正式修改。
@@ -111,6 +120,9 @@ const CONTENT_EDIT_HELP = `
   题干里的视频、音频用多媒体素材库里 status 为 ready 的素材（wjx agent asset media）；
   选项与行的文字在所有操作里都叫 title：insert 的选项写成 {"title": "选项文字", "image": {"asset_id": …}}。
   计分题（量表等）追加选项要带 value；改译文加 --language <语言代码>。
+  整题自动计算可用 update 的 set.js_function：{"code":"function gs(q1,q2){return Number(q1)+Number(q2);}","allow_edit":false}。
+  先用 content get --content-format full --include-js-code 核对原公式和题号。需企业尊享版，保存会替换目标题原公式。
+  保存后带相同读取参数核对，并在预览中验证结果。行或空上的 row_js_functions 只读。
   先 --validate-only 查看 data.changes 与 data.impacts 并告诉用户，再带 --yes 正式修改；
   返回 SURVEY_CHANGED 时重新 content get 后再改，不要原样重试。修改前的内容存为 data.history_version，
   可用 wjx agent survey content restore <survey_id> --history-version <n> --if-match <当前 data.editing.version> 撤销。
@@ -181,7 +193,9 @@ function surveyCreateHelp(): string {
   {"survey": {"title": "门店满意度调查", "type": "survey"},
    "questions": [{"qtype": "单选", "title": "您光顾的门店", "select": ["人民广场店", "徐家汇店"]},
                  {"qtype": "简答题", "title": "其他建议", "required": false}]}
-  全部题目一次提交；survey.type 取 survey、assessment、vote、exam、form、democratic_review，缺省 survey。
+  全部题目一次提交；survey.type 取 survey、assessment、vote、exam、form、democratic_review 或 checkin，缺省 survey。
+  活动签到 checkin 的 questions 写 []，题目由签到设置生成。企业主账号代子账号建卷时填写 survey.owner
+  （子账号登录名，需 survey:delegate 权限），给自己建卷时省略。
 
 直接创建即可，不需要先 --validate-only 或 capabilities：校验不通过时不会创建任何问卷，
 并一次列出全部问题（path 定位、fix 给改法、example 是正确写法），改完重新提交一次即可。
@@ -217,7 +231,7 @@ export function registerAgentCommands(program: Command): void {
     .command("capabilities")
     .description("查询账号可用的问卷类型、题型、发布前缺少的条件和令牌权限范围（建卷前不必调用，题型名与字段见 survey create --help）")
     .option("--qtypes <list>", "逗号分隔的题型名（最多 20 个），返回这些题型的字段、约束和示例")
-    .option("--guide <name>", "research_spec：另返回按调研需求表建卷的指南 research_spec_guide（需求表写法与问卷星设置的对应关系、接口做不到要到网页补的项、建卷流程）")
+    .option("--guide <name>", "research_spec：支持此参数的站点额外返回调研需求表建卷指南 research_spec_guide。旧站点仅返回基础能力并提示")
     .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
     .action(async (_opts, cmd: Command) => {
       await runAgentOperationCommand(program, cmd, capabilities);
@@ -258,7 +272,7 @@ export function registerAgentCommands(program: Command): void {
   const publish = bindingFor("agent.survey.publish");
   survey
     .command("publish")
-    .description("发布问卷（对外生效：发布后答题者即可填写）；需要 --yes 或交互确认")
+    .description("发布问卷；需要 --yes 或交互确认。发布成功后仍可能待审核或受限，请核对 fillable 和 not_fillable_reasons")
     .argument("<survey_id>", "要发布的问卷编号")
     .option("--confirm-token <token>", "开启了发布验证时：上次回包（CONFIRMATION_REQUIRED）的 data.confirm_token，用户在网页确认后带上（见下方）")
     .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
@@ -308,7 +322,7 @@ export function registerAgentCommands(program: Command): void {
     .command("get")
     .description("读取问卷题目；要修改题目时用 --content-format full，回包 data.editing.version 作为修改的 --if-match")
     .argument("<survey_id>", "问卷编号")
-    .option("--content-format <format>", "text（默认，适合阅读）、full（修改用，带 index 与 editing）、create（可直接作为 survey create 的 questions）")
+    .option("--content-format <format>", "text（默认，适合阅读）、full（修改用，带 index 与 editing）、create（整卷重建用，不能与 --questions 同用；先查看 omitted 中的差异）")
     .option("--include-page-html", "返回 AI 页面题的整页 HTML，需要 --content-format full")
     .option("--include-js-code", "返回题目 JS 源码，需要 --content-format full")
     .option("--questions <range>", "题目编号范围，如 5、3-8、21-")
@@ -399,6 +413,8 @@ export function registerAgentCommands(program: Command): void {
     .option("--survey-id <id>", "追加到已有表单")
     .option("--title <title>", "用文件新建问卷的标题")
     .option("--type <type>", "新建问卷类型 survey 或 form")
+    .option("--language <code>", "新建问卷的语言，如 zh、en；不能与 --survey-id 同用")
+    .option("--introduction <text>", "新建问卷的纯文本说明，最多 2000 字符；不能与 --survey-id 同用")
     .option("--validate-only", "仅校验，不导入答卷；本地文件会先上传"), "agent.response.import", "file");
   bind(response.command("notes").description("读取指定答卷的备注，最多 100 份")
     .option("--indexes <list>", "答卷序号，逗号分隔，可写区间")
@@ -408,8 +424,8 @@ export function registerAgentCommands(program: Command): void {
     .option("--if-match <version>", "清除备注或发送短信时传预演返回的 if_match")
     .option("--validate-only", "校验并预演，不写入"), "agent.response.annotate", "survey_id");
   bind(image.command("generate").description("创建图片任务或按 task_id 查询；每次创建都是新任务")
-    .option("--prompt <text>", "生成提示词")
-    .option("--ratio <ratio>", "图片宽高比")
+    .option("--prompt <text>", "创建时与 --ratio 一起必填；查询时只用 --task-id")
+    .option("--ratio <ratio>", "创建时必填：1:1、4:3、3:4、9:7、7:9、3:2、2:3、16:9、9:16、21:9、9:21")
     .option("--task-id <id>", "查询已有任务，不重新创建"), "agent.image.generate");
   bind(user.command("ai-themes").description("列出当前账号可用的 AI 外观主题"), "agent.user.ai-themes");
 
@@ -420,7 +436,7 @@ export function registerAgentCommands(program: Command): void {
     .command("get")
     .description("读取问卷设置块与发布、审核状态，回包的 versions 是修改设置、暂停、删除时的 if_match")
     .argument("<survey_id>", "问卷编号")
-    .option("--sections <list>", "要读取的块，逗号分隔。查看签到设置用 --sections checkin；其他块有 publish_status、review_status、time、password、after_submit、answer_limits、submit_control、share_query、wechat、url_params 等")
+    .option("--sections <list>", "要读取的块，逗号分隔。签到用 checkin；外观用 appearance,ai_theme；自定义结果页用 custom_result。其他块有 publish_status、review_status、time、password、after_submit、answer_limits、submit_control、share_query、wechat、url_params 等")
     .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
     .action(async (surveyId: string, _opts, cmd: Command) => {
       await runAgentOperationCommand(program, cmd, settingsGet, { survey_id: surveyId });
@@ -470,9 +486,9 @@ export function registerAgentCommands(program: Command): void {
   const analysisPrepare = bindingFor("agent.survey.analysis.prepare");
   analysis
     .command("prepare")
-    .description("准备分析数据（不改问卷）：答卷少时本次返回 status=ready；答卷多时转后台返回 task_id，用 analysis get --task-id 查看进度，不要重复准备")
+    .description("准备分析数据。已可用时返回 ready；后台处理中返回 preparing，用 analysis get --task-id 查看进度，不要重复准备")
     .argument("<survey_id>", "要分析的问卷编号")
-    .option("--mode <mode>", "auto（默认，答卷少于 1000 份时等结果，最多约 20 秒）或 async（一律转后台）")
+    .option("--mode <mode>", "auto（默认）与 async 相同：后台准备，立即返回")
     .option("--refresh", "已有可用数据时也重新生成；只在数据不对、要最新数据时使用")
     .option("--include <list>", "回包带的部分，逗号分隔：summary、files、questions、survey_text；默认 summary,files")
     .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
@@ -487,6 +503,7 @@ export function registerAgentCommands(program: Command): void {
     .argument("<survey_id>", "问卷编号")
     .option("--task-id <id>", "analysis prepare 返回的任务编号（an_ 开头）；不写时返回这份问卷当前的分析数据")
     .option("--include <list>", "回包带的部分，逗号分隔：summary、files、questions、survey_text；默认 summary,questions,files")
+    .option("--download-dir <dir>", "将可用的 CSV 压缩包保存到指定目录，返回完整绝对路径；默认仅查询远端文件信息，不下载。需要 response:export")
     .option("--q-offset <n>", "逐题统计从第几项开始（翻页传上一页的 questions.next_offset）")
     .option("--q-limit <n>", "逐题统计每页项数（1-50，默认 20）")
     .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
@@ -576,9 +593,9 @@ export function registerAgentCommands(program: Command): void {
   const pointsTransactions = bindingFor("agent.points.transactions");
   points
     .command("transactions")
-    .description("分页查询近 3 个月的 AI 点数交易记录（消费、购买、赠送、人工调整、退款扣回）；问花了多少、花在哪用 points usage")
-    .option("--period <period>", "today、yesterday、last_7_days、last_30_days、this_month、last_month、last_3_months（默认）；不能与 --from、--to 同用")
-    .option("--from <time>", "起始时间（含），ISO 8601，不带时区按北京时间；最早 3 个月前")
+    .description("分页查询 AI 点数交易记录，汇总见 points_display.summary，消费分布用 points usage")
+    .option("--period <period>", "today、yesterday、last_7_days、last_30_days、this_month（默认）、last_month、last_3_months；不能与 --from、--to 同用")
+    .option("--from <time>", "起始时间（含），ISO 8601，不带时区按北京时间；最早 1 年前")
     .option("--to <time>", "截止时间（不含）；翻页时传首页回包的 range.to")
     .option("--username <name>", "只看这个操作人的记录")
     .option("--survey-id <id>", "只看与这份问卷有关的记录；none 只看未关联问卷的消费")
@@ -587,8 +604,8 @@ export function registerAgentCommands(program: Command): void {
     .option("--kind <list>", "类型，逗号分隔：consume、purchase、grant、adjust、clawback")
     .option("--source <source>", "agent（智能体产生的消费）或 other")
     .option("--view <view>", "own（默认，本账号余额）或 sub_accounts（全部子账号，需企业主账号且开了子账号独立余额）")
-    .option("--page <n>", "页码（从 1 开始）")
-    .option("--page-size <n>", "每页条数（1-20，默认 10）")
+    .option("--page <n>", "页码（1-20，默认 1）；超过 20 页请缩小查询时间范围")
+    .option("--page-size <n>", "每页条数（1-100，默认 10）")
     .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
     .action(async (_opts, cmd: Command) => {
       await runAgentOperationCommand(program, cmd, pointsTransactions);
@@ -597,10 +614,10 @@ export function registerAgentCommands(program: Command): void {
   const pointsUsage = bindingFor("agent.points.usage");
   points
     .command("usage")
-    .description("汇总近 3 个月的 AI 点数消费：按功能、问卷、操作人、日、月或来源分组，返回合计、各组点数与占比")
+    .description("按功能、问卷、操作人、日、月或来源汇总 AI 点数消费，点数、笔数与占比见 points_display.rows")
     .option("--group-by <dimension>", "feature（默认）、survey、member、day、month、source、balance_account（只能与 --view sub_accounts 同用）")
-    .option("--period <period>", "today、yesterday、last_7_days、last_30_days、this_month、last_month、last_3_months（默认）；不能与 --from、--to 同用")
-    .option("--from <time>", "起始时间（含），ISO 8601，不带时区按北京时间；最早 3 个月前")
+    .option("--period <period>", "today、yesterday、last_7_days、last_30_days、this_month（默认）、last_month、last_3_months；不能与 --from、--to 同用")
+    .option("--from <time>", "起始时间（含），ISO 8601，不带时区按北京时间；最早 1 年前")
     .option("--to <time>", "截止时间（不含）")
     .option("--username <name>", "只统计这个操作人的消费")
     .option("--survey-id <id>", "只统计这份问卷的消费；none 只统计未关联问卷的消费")
@@ -623,7 +640,7 @@ export function registerAgentCommands(program: Command): void {
     .argument("<file>", "本地文件路径")
     .option("--scene <scene>", "media_library（默认）、survey_responses_import（答卷导入文件）或 ai_theme_css（外观主题 CSS，必填 --survey-id）")
     .option("--purpose <purpose>", "image（默认，图片进图库）、video、audio、document（进多媒体素材库）、experiment（实验嵌入题的实验文件）或 online_sign（在线签署题的签署文件）")
-    .option("--survey-id <id>", "--purpose experiment、online_sign 时必填：题目所在的问卷编号")
+    .option("--survey-id <id>", "--purpose experiment、online_sign 或 --scene ai_theme_css 时必填：所在问卷的编号")
     .option("--experiment-type <type>", "--purpose experiment 时必填：jsPsych 或 PsychoPy")
     .option("--idempotency-key <key>", "幂等键（8-64 位字母、数字或 -）；不传时自动生成，重试时复用")
     .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
@@ -635,7 +652,7 @@ export function registerAgentCommands(program: Command): void {
   const assetImport = bindingFor("agent.asset.import");
   asset
     .command("import")
-    .description("按公网 https 网址导入一张图片到图库（png、jpg、gif、webp，不超过 10 MB），返回 asset_id 与图片链接")
+    .description("按公网 https 网址导入一张图片到图库（png、jpg、gif、webp，不超过 10 MB），返回 asset_id 和链接验证结果")
     .argument("<url>", "图片的公网 https 网址（直接指向图片文件；服务端不跟随跳转）")
     .option("--name <name>", "图库里的显示名；不写时取网址最后一段")
     .option("--idempotency-key <key>", "幂等键（8-64 位字母、数字或 -）；不传时自动生成，重试时复用")
@@ -658,7 +675,7 @@ export function registerAgentCommands(program: Command): void {
   const assetGet = bindingFor("agent.asset.get");
   asset
     .command("get")
-    .description("按 asset_id 查看一个文件：img_ 图库图片，med_ 多媒体素材库的视频、音频、文档，exp_ 实验文件（看 status 是否 ready）")
+    .description("按 asset_id 查看文件：img_ 图库图片，med_ 多媒体文件，exp_ 实验文件，osf_ 在线签署文件（看 status 是否 ready）")
     .argument("<asset_id>", "asset upload、asset gallery 或 asset media 回包里的 asset_id")
     .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
     .action(async (assetId: string, _opts, cmd: Command) => {
@@ -668,7 +685,7 @@ export function registerAgentCommands(program: Command): void {
   const assetGallery = bindingFor("agent.asset.gallery");
   asset
     .command("gallery")
-    .description("列出图库里的图片（新的在前；即网页“图库选择”里的图库，含网页上传、AI 设计存入与接口上传的图片）")
+    .description("列出图库里的图片（新的在前）。链接未逐张验证，可用 asset get <asset_id> 核验")
     .option("--before <asset_id>", "翻页：上一页回包的 data.next_before")
     .option("--page-size <n>", "每页张数（1-50，默认 20）")
     .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")

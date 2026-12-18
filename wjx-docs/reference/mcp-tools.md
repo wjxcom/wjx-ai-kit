@@ -51,7 +51,7 @@
 不同 MCP 客户端可能只显示其支持的部分能力；需要完整列表时，请查看客户端的 `tools/list`、`resources/list` 和 `prompts/list` 结果。
 # AI 主页工具
 
-`create_ai_page` 调用 `A1000107` 创建独立的纯展示 HTML 主页，不联动创建表单/问卷；PPT 默认使用逐页展示。`get_survey` 对 AI 主页返回草稿也可读取的 `html_content` 和固定 `page_type`。`update_ai_page` 调用 `A1000108` 基于完整原 HTML 原位更新，只接受传统数字 `vid`，不支持修改页面类型。
+`create_ai_page` 调用 `A1000107` 创建独立的纯展示 HTML 主页，不联动创建表单/问卷；PPT 默认使用逐页展示。部分站点的 `get_survey` 只返回主页元数据，局部修改需先获取原稿。`update_ai_page` 调用 `A1000108` 基于完整原 HTML 原位更新，只接受传统数字 `vid`，不支持修改页面类型。
 
 Prompt 是可复用的工作流模板；创建使用 create_survey_by_json，修改使用 update_survey_by_json，按需附加 dsl.logic。
 

@@ -3,6 +3,8 @@ import { maskAuthHeader } from "../mask.js";
 import type { RequestPlan } from "../runtime/types.js";
 import type { AgentFetch, AgentOperation } from "./manifest.js";
 import { isAgentEnvelope, localEnvelope, type AgentEnvelope, type AgentNextAction } from "./envelope.js";
+import { checkGalleryImage } from "./gallery-image.js";
+import { surveyLogicMatrixHint } from "wjx-api-sdk";
 
 /** Production host is pending (design §9 item 2); keep it in one place. */
 export const DEFAULT_AGENT_BASE_URL = "https://agent-api.wjx.cn";
@@ -339,6 +341,43 @@ function transportEnvelope(
  * request, including the idempotency key, is replayed every time.
  */
 export async function executeAgentOperation(
+  operation: AgentOperation,
+  args: Record<string, unknown>,
+  options: AgentExecuteOptions,
+): Promise<AgentExecuteResult> {
+  const result = await sendAgentOperation(operation, args, options);
+  const reply = result.envelope;
+  // Some older deployments support capabilities but reject the optional guide.
+  // Retry only that specific read, retaining qtypes and the original diagnostic ID.
+  if (operation.name === "capabilities_get" && operation.method === "GET" && args.guide === "research_spec"
+    && !reply.ok && reply.code === "REQUEST_INVALID" && Array.isArray(reply.errors) && reply.errors.length > 0
+    && reply.errors.every(issue => {
+      const detail = issue as { code?: string; path?: string } | null;
+      return detail?.code === "UNKNOWN_FIELD" && ["/guide", "/query/guide", "guide"].includes(detail.path ?? "");
+    })) {
+    const { guide, ...baseArgs } = args;
+    const fallback = await sendAgentOperation(operation, baseArgs, { ...options, maxRetries: 0 });
+    fallback.attempts += result.attempts;
+    fallback.envelope = { ...fallback.envelope, warnings: [...(fallback.envelope.warnings ?? []), {
+      code: "GUIDE_UNSUPPORTED", request_id: reply.request_id,
+      message: `该站点不支持 --guide，未取得 ${guide} 指南。已改查基础能力，建卷说明请查看 wjx agent survey create --help。`,
+    }] };
+    return fallback;
+  }
+  if (operation.name === "survey_logic_set" && !reply.ok && typeof args.logic === "string"
+    && (reply.code === "DSL_LOGIC_REFERENCE" || reply.message?.includes("找不到题目")
+      || (Array.isArray(reply.errors) && reply.errors.some(issue => (issue as { code?: string } | null)?.code === "DSL_LOGIC_REFERENCE")))) {
+    const hint = surveyLogicMatrixHint(args.logic);
+    if (hint) result.envelope = { ...reply, message: [reply.message, hint].filter(Boolean).join(" ") };
+  }
+  // Do not let an image URL check enter the write retry loop.
+  if (["asset_upload", "asset_upload_complete", "asset_get", "asset_import_url", "gallery_image_list"].includes(operation.name)) {
+    result.envelope = await checkGalleryImage(operation.name, result.envelope, options.fetchImpl ?? fetch, options.timeoutMs ?? DEFAULT_AGENT_TIMEOUT_MS);
+  }
+  return result;
+}
+
+async function sendAgentOperation(
   operation: AgentOperation,
   args: Record<string, unknown>,
   options: AgentExecuteOptions,

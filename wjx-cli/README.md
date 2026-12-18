@@ -4,16 +4,15 @@
 
 ## 安装
 
-当前版本为 `0.4.7`。首次使用请配置自己的个人访问令牌（AgentToken / PAT）。已安装的 CLI 如果不支持 `wjx agent login`，请先升级。
+当前版本为 `0.4.7`。建议主账号同时配置 AgentToken 和 ApiKey。只用智能体 API 时可仅配 AgentToken，只用 OpenAPI 时可仅配 ApiKey。子账号只能配置自己的 AgentToken。已安装的 CLI 如果不支持 `wjx agent login`，请先升级。
 
 > 通过 AI 安装并启用 wjx-cli：先执行 `npm install -g wjx-cli@latest`，成功后再执行 `wjx skill install --force`；安装后命令名是 `wjx`，请用 `wjx --version` 验证，不要运行 `wjx-cli --version`。
 
 ```bash
 npm install -g wjx-cli@latest
 wjx skill install --force
-wjx agent login
+wjx init
 wjx doctor
-wjx agent capabilities
 ```
 
 ### 让 AI 自动完成安装
@@ -29,14 +28,14 @@ wjx agent capabilities
 
 2. Node.js >= 20 且 npm 可用后，先检查 `wjx --version`。若 wjx 已存在且版本 >= 0.4.1，跳过重复安装；若 wjx 缺失、版本过低或执行失败，才执行 `npm install -g wjx-cli@latest`。npm 包名是 `wjx-cli`，安装后的命令名是 `wjx`；npm 退出码为 0 不等于安装完成，必须刷新 PATH（如有需要）并再次运行 `wjx --version`。每个命令都要读取自身的真实退出码，不要用 `head`/`tail` 管道的退出码代替。禁止运行 `wjx-cli --version`。确认 CLI 可执行后，再执行 `wjx skill install --force`，并确认技能文件已落盘。
 
-3. 首次使用时，引导我在 https://www.wjx.cn/NewWjx/manage/AgentTokens.aspx 创建个人访问令牌（AgentToken / PAT），私有化部署用户使用本机配置的域名。已有 ApiKey 也需另行配置令牌。在本机终端运行 wjx agent login，粘贴令牌（输入隐藏），或在 wjx init 向导中输入。不要让我把令牌发到聊天里。运行 wjx agent capabilities 验证。查询账号能力和点数余额只需默认的 account:read，用量和明细需要 points:read。
+3. 建议主账号同时配置 AgentToken 和 ApiKey。只用智能体 API 时可仅配 AgentToken，只用 OpenAPI 时可仅配 ApiKey。子账号只能配置自己的 AgentToken。在本机终端运行 wjx init。需要 AgentToken 时请到 https://www.wjx.cn/NewWjx/manage/AgentTokens.aspx 按用途创建。私有化部署用户请换成自己的站点域名。粘贴完整令牌原文，看到 **** 后按回车。不要在回复、日志或文件中回显完整 API Key 或令牌，勿要求我把凭据发到聊天里。
    所有账号都优先使用自己的 AgentToken。只有确认当前操作者是主账号，且智能体 API 不支持该操作或明确返回权限不足时，支持切换的命令才会自动使用该主账号已配置的 ApiKey。子账号只能使用自己的 AgentToken，不能生成、借用或切换到 ApiKey。OpenAPI 专属操作请由主账号本人执行。
 
 4. AgentToken 和 ApiKey 的权限相互独立，调整一方的授权不会改变另一方的权限，也不能从一方的授权推断另一方能否执行操作。只有确认我是主账号并需要 OpenAPI 时，才引导我在本机额外配置自己的 ApiKey。私有化部署的 OpenAPI 加 --base-url https://<我的域名>。不要在回复、日志或文件中回显完整 API Key 或令牌。
 
-5. 运行 `wjx doctor` 检查凭据来源、通道和连接；只配置一种凭据时，另一种未配置不影响该通道。需要查询权限范围、到期时间或缺少的权限时运行 wjx whoami。
+5. 用 `wjx doctor` 检查已配置的凭据。两种凭据都没配置时，两项均显示失败。只配置一种时，按实际用途验证该通道。已配置令牌时用 wjx agent capabilities 查看账号能力，优先展示 token.scope_names 中的中文功能名。
 
-6. 最后用真实列表做人工验收：检查智能体 API 用 wjx agent survey list；检查旧命令用 `wjx survey list --format table`。表格只用于人类查看，不用它推断总数、分页或填写链接。
+6. 用 `wjx survey list --format table` 做人工验收。表格只供人工查看，需要判断总数、分页或填写链接时读取 JSON。
 ```
 
 从源码开发时，在 monorepo 根目录执行：
@@ -81,7 +80,7 @@ AgentToken 和 ApiKey 的权限相互独立，调整一方的授权不会改变�
 ```bash
 wjx agent login
 wjx agent capabilities --qtypes 单选,矩阵量表
-wjx agent capabilities --guide research_spec   # 按调研需求表建卷：需求表写法与问卷星设置的对应关系、建卷流程
+wjx agent capabilities --guide research_spec   # 获取调研需求表指南；旧站点不支持 guide 时提示并改查基础能力
 wjx agent survey create --file survey.json --validate-only
 wjx agent survey create --file survey.json
 wjx agent survey copy 305186523 --title "门店服务满意度调查（11 月）"
@@ -107,6 +106,8 @@ wjx agent image generate --prompt "社区活动插图" --ratio 4:3
 wjx --yes agent survey content restore 305186523 --history-version 3 --if-match "当前的 data.editing.version"
 wjx agent survey analysis prepare 305186523
 wjx agent survey analysis get 305186523 --task-id "prepare 回包的 data.task_id"
+wjx agent survey analysis get 305186523 --download-dir ./downloads
+wjx --dry-run agent response import ./answers.csv --title "反馈问卷" --language en --introduction "Your feedback"
 wjx agent homepage create --file page.html --page-type poster
 wjx --yes agent homepage publish 305186524
 wjx agent homepage versions 305186524
@@ -138,11 +139,12 @@ wjx agent logout
 - 修改题目：先 `content get --content-format full`，`--if-match` 用回包的 `data.editing.version`；`ops.json` 是操作数组（写法见 `wjx agent survey content edit --help`）。修改前的内容存为历史版本，可用 `content restore` 撤销。改译文加 `--language <语言代码>`，`--if-match` 用带同一个 `--language` 读到的版本。
 - 查找问卷：`survey list` 分页列出自己的问卷（不带 `--status` 时只列草稿、收集中、已暂停和待确认的），按名称找问卷编号用 `--keyword`；企业主账号与有查看范围的子账号可用 `--owner all`。
 - 题目历史版本：`content get --content-format full` 的 `data.editing.history` 只有最新 20 个，更早的用 `content history` 翻页（`--before-version` 传上一页的 `data.next_before_version`），`version` 用于 `content restore`。
-- 分析数据：`analysis prepare` 准备逐题频数统计、开放题与人口学变量清单和答卷数据文件链接（不改问卷）。答卷少时本次返回 `status=ready`；答卷多时转后台，按回包的 `task_id` 用 `analysis get --task-id` 查看进度，不要重复准备。`--refresh` 只在数据不对、要最新数据时使用。
+- 分析数据：`analysis prepare` 的 `auto` 与 `async` 都立即返回。已有结果时为 `ready`，否则按回包的 `task_id` 用 `analysis get --task-id` 查看进度。默认只返回远端压缩包信息；加 `--download-dir` 保存后核对 `analysis_files.status` 和 `analysis_files.paths`。获取链接需要 `response:export`。
 - AI 主页：`homepage create --file page.html` 把完整的 HTML 页面建成草稿（访问者打不开）。还没发布过的草稿用 `homepage update` 整页替换（`--if-match` 取自 `homepage get --no-html` 或上次回包的 `data.if_match`）。`homepage publish` 对外发布，发布前有 AI 内容审核并扣 AI 点数；带 `--file` 与 `--if-match` 发布新版本，带 `--version-id` 把 `homepage versions` 列出的历史版本放回线上。审核还没出结论（`AI_REVIEW_PENDING`）时按回包的等待时间原样自动重试，接着等同一次审核、不重复扣点。
-- AI 点数：`points get` 查余额；`points usage` 按功能、问卷、操作人、日、月或来源汇总近 3 个月的消费；`points transactions` 分页查逐笔记录。
+- `points get` 查 AI 点数余额。`points transactions` 分页查交易，`points_display.summary` 含“指标”和“点数”两列。`points usage` 按功能、问卷、操作人、日期或来源汇总消费，展示用的 `points_display.rows` 含其他组的笔数。消费总点数大于零且分组与总计一致时，展示占比分配舍入尾差后合计 100%。原始数据保存在 `data`。不指定时间时默认本月，实际区间见 `data.range`。
 - 图库与多媒体素材库：`asset upload` 一律先申请直传，把文件直传到 OSS 后自动登记，返回 `asset_id`，修改题目时按它引用；登记没完成时按回包提示用 `asset complete <upload_id>` 补登记。
   - 图片（png、jpg、gif、webp，不超过 10 MB）进图库，即问卷星网页 AI 主页等页面“图库选择”里的那个图库；`asset gallery` 分页列出图库里的图片，`asset import <网址>` 按公网 https 网址导入一张图片到图库。
+  - `status: ready` 表示图片已登记。上传、补登记、导入或查询单张图片时，CLI 和本地 MCP 会尝试匿名读取默认图库域名的图片。只有 `url_status: verified` 表示本次读到了图片文件头。`unavailable` 表示返回了错误或非图片内容，`unverified` 表示未能验证（例如自定义域名或网络超时）。后两种情况请按 `asset_id` 引用，无需重新上传。图库列表不逐张核验，可用 `wjx agent asset get <asset_id>` 单独检查。
   - `--purpose video`（mp4、avi、mov、wmv）、`audio`（mp3）、`document`（pdf、doc、docx、xls、xlsx、ppt、pptx、txt）进主站的多媒体素材库，只对企业版付费用户开放、按个数计配额；视频要转码、音频文档要客服审核，`asset get` 的 `status` 为 `ready` 后才能放进题干（文档不能放进题干）。`asset media`（可带 `--kind`）列出多媒体素材库里可用的素材。
   - `--purpose experiment --survey-id <问卷编号> --experiment-type jsPsych|PsychoPy` 上传实验嵌入题的实验文件（zip，根目录要有 `index.html`，不超过 50 MB），只能用在这份问卷里；`status` 为 `processing` 时过几秒用 `asset get` 再查，`ready` 后再写进实验嵌入题。
 - 企业统一设置：`company settings get` 查看尊享企业的统一设置（提交后统一跳转与 Ajax 推送、统一数据推送、隐藏答题者来源、全局阅卷推送，只有企业主账号能用）；`company settings update --file company.json` 修改，文件只写要改的块（写法见 `--help`），先 `--validate-only` 把改动与效果告诉用户，同意后带 `--if-match <data.version>` 与 `--yes` 正式修改。

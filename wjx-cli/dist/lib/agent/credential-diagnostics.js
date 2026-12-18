@@ -1,7 +1,7 @@
 import { CliError, detectUpgradeRequirement, formatUpgradeHint } from "../errors.js";
 import { AGENT_COMMAND_BINDINGS } from "./bindings.js";
 import { executeAgentOperation, getAgentBaseUrl, getAgentTimeoutMs } from "./client.js";
-import { agentTokenSetup, personalAccessTokenProblem } from "./credentials.js";
+import { agentTokenSetup, personalAccessTokenProblem, scopeName } from "./credentials.js";
 import { agentExitCode, AGENT_EXIT_CODES } from "./envelope.js";
 import { findAgentOperation, loadBundledAgentManifest } from "./manifest.js";
 /** Validate the exact PAT supplied by the caller before trusting or saving it. */
@@ -68,9 +68,10 @@ export async function checkAgentToken(token) {
     }
     return {
         account: data.account,
+        scope_names: scopes.map(scopeName),
         scopes,
         expires_at: data.token?.expires_at ?? null,
-        missing_scopes: [...missing].map(([scope, commands]) => ({ scope, commands })),
+        missing_scopes: [...missing].map(([scope, commands]) => ({ scope, name: scopeName(scope), commands })),
     };
 }
 //# sourceMappingURL=credential-diagnostics.js.map

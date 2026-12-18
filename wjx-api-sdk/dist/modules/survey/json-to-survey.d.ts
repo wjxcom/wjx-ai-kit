@@ -168,7 +168,7 @@ export declare function validateExplicitOptionalQuestionsInJsonl(jsonl: string, 
  * 「问卷基础信息」行读取 atype，忽略顶层 POST 参数的 atype。顶层字段仍需保留作为
  * 冗余双保险，但必须同时把 atype 注入 JSONL，否则无论顶层传什么都落库为 atype=1。
  */
-export declare function injectAtypeIntoJsonl(jsonl: string, atype: number): string;
+export declare function injectAtypeIntoJsonl(jsonl: string, atype: number, title?: string): string;
 /**
  * 从问卷标题中根据关键字推断问卷类型（atype）。
  * - 含"投票" → 3（投票）

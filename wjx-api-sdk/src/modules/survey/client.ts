@@ -60,6 +60,7 @@ export async function getSurvey<T = unknown>(
   const params: Record<string, unknown> = {
     action: Action.GET_SURVEY,
     vid: input.vid,
+    ...(input.nocache === 1 ? { nocache: 1 } : {}),
     get_questions: input.get_questions ?? true,
     get_items: input.get_items ?? true,
   };
@@ -301,7 +302,8 @@ function prepareSurveyJson(input: CreateSurveyByJsonInput): Record<string, unkno
 
   // 关键修复：服务端 action 1000106 实际只读 JSONL 内的 atype，忽略顶层字段。
   // 必须把最终 atype 注入「问卷基础信息」行，否则页面落库会一律变成 atype=1。
-  const processedJsonl = injectAtypeIntoJsonl(requirInjected, atype);
+  // Some deployments use the embedded metadata in preference to the top-level title.
+  const processedJsonl = injectAtypeIntoJsonl(requirInjected, atype, input.title);
   const processedByteLength = Buffer.byteLength(processedJsonl, "utf8");
   if (processedByteLength > MAX_JSONL_SIZE) {
     throw new Error(`jsonl exceeds maximum size of ${MAX_JSONL_SIZE} bytes after preprocessing (${processedByteLength})`);

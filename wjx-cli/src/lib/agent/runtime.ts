@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Command } from "commander";
 import { getMerged } from "../command-helpers.js";
+import { resolveProfile } from "../profiles.js";
 import { getCommandMetadata, getCommandPath } from "../command-metadata.js";
 import { maskApiKey } from "../mask.js";
 import { formatOutput } from "../output.js";
@@ -28,6 +29,7 @@ import {
   personalAccessTokenProblem,
   resolveAgentToken,
   saveAgentToken,
+  scopeName,
 } from "./credentials.js";
 import { AGENT_EXIT_CODES, agentExitCode, isAgentEnvelope, localSuccess, upgradeHint, type AgentEnvelope } from "./envelope.js";
 import { confirmationHint, errorEnvelope, missingTokenEnvelope } from "./failures.js";
@@ -142,6 +144,7 @@ export async function runAgentOperationCommand(
     const result = browserFlow
       ? await runBrowserConfirmedWrite({
         operation,
+        siteBaseUrl: resolveProfile({ env, profile: globalOpts.profile }).baseUrl,
         args,
         execute: executeOptions,
         commandWords: command.split(".").join(" "),
@@ -155,6 +158,12 @@ export async function runAgentOperationCommand(
     const envelope = binding.afterResult && result.envelope.ok === true
       ? await binding.afterResult(result.envelope, values, loadBundledAgentManifest(), executeOptions)
       : result.envelope;
+    if (operation.name === "capabilities_get" && envelope.ok) {
+      const token = (envelope.data as { token?: Record<string, unknown> } | undefined)?.token;
+      if (Array.isArray(token?.scopes) && token.scopes.every(scope => typeof scope === "string")) {
+        token.scope_names = token.scopes.map(scopeName);
+      }
+    }
     const exitCode = writeAgentEnvelope(envelope);
     const upgrade = upgradeHint(envelope);
     if (upgrade) processStreams.stderr.write(`${upgrade}\n`);
@@ -183,14 +192,12 @@ export async function runAgentLogin(program: Command, actionCommand: Command, en
     const values = getMerged(actionCommand);
     let token = typeof values.token === "string" ? values.token.trim() : "";
     if (values.token === undefined && !globalOpts.dryRun && !globalOpts.nonInteractive && process.stdin.isTTY) {
-      const { createInterface } = await import("node:readline/promises");
-      const { Writable } = await import("node:stream");
-      const output = new Writable({ write(_chunk, _encoding, done) { done(); } });
-      const rl = createInterface({ input: process.stdin, output, terminal: true, historySize: 0 });
+      const { createCredentialPrompt } = await import("./credential-prompt.js");
+      const prompt = createCredentialPrompt();
       const setup = agentTokenSetup({ env, profile: globalOpts.profile });
-      process.stderr.write(`请在 ${setup.url} 创建个人访问令牌。\n粘贴个人访问令牌（输入隐藏）: `);
-      try { token = (await rl.question("")).trim(); }
-      finally { rl.close(); process.stderr.write("\n"); }
+      process.stderr.write(`请在 ${setup.url} 创建个人访问令牌。\n`);
+      try { token = await prompt.personalToken(); }
+      finally { prompt.close(); }
     }
     if (!token) throw new AgentInputError("缺少 --token 参数。" + agentTokenSetup({ env, profile: globalOpts.profile }).hint);
     const problem = personalAccessTokenProblem(token);

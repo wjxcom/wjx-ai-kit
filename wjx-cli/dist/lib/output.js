@@ -134,29 +134,32 @@ function printPretty(envelope) {
     const payload = envelope.ok === true ? envelope.data : envelope;
     process.stdout.write(`${typeof payload === "string" ? payload : JSON.stringify(payload, null, 2)}\n`);
 }
+/** Record formats consume the rows of a page, never the pagination wrapper. */
+function outputRecords(payload) {
+    if (Array.isArray(payload))
+        return payload;
+    if (payload && typeof payload === "object") {
+        const object = payload;
+        for (const key of ["rows", "answers", "items", "list", "survey_list", "activitys", "activities", "surveys", "responses"]) {
+            if (Array.isArray(object[key]))
+                return object[key];
+        }
+        for (const key of ["activitys", "activities"]) {
+            const map = object[key];
+            if (map && typeof map === "object")
+                return Object.values(map);
+        }
+    }
+    return [payload];
+}
 function printNdjson(envelope) {
-    const payload = envelope.ok === true ? envelope.data : envelope;
-    const records = Array.isArray(payload) ? payload : [payload];
+    const records = envelope.ok === true ? outputRecords(envelope.data) : [envelope];
     for (const record of records)
         process.stdout.write(`${JSON.stringify(record)}\n`);
 }
 function printCsv(envelope) {
     const payload = envelope.ok === true ? envelope.data : envelope;
-    let values;
-    if (Array.isArray(payload))
-        values = payload;
-    else if (payload && typeof payload === "object") {
-        const object = payload;
-        const listKey = ["rows", "answers", "items", "list", "survey_list"].find((key) => Array.isArray(object[key]));
-        if (listKey)
-            values = object[listKey];
-        else {
-            const mapKey = ["activitys", "activities"].find((key) => object[key] && typeof object[key] === "object" && !Array.isArray(object[key]));
-            values = mapKey ? Object.values(object[mapKey]) : [payload];
-        }
-    }
-    else
-        values = [payload];
+    const values = outputRecords(payload);
     const records = values.filter((v) => v && typeof v === "object");
     if (records.length === 0) {
         const quote = (value) => {
@@ -175,6 +178,14 @@ function printCsv(envelope) {
     for (const record of records)
         process.stdout.write(`${columns.map((key) => quote(record[key])).join(",")}\n`);
 }
+function tableRows(rows) {
+    return rows.map(row => {
+        if (!row || typeof row !== "object" || !("title" in row))
+            return row;
+        const { survey_id, vid, ...columns } = row;
+        return survey_id != null || vid != null ? { 问卷ID: survey_id ?? vid, ...columns } : row;
+    });
+}
 function printTable(data) {
     if (data === null || data === undefined) {
         console.log("(empty)");
@@ -190,15 +201,15 @@ function printTable(data) {
             console.log("(empty)");
             return;
         }
-        console.table(payload);
+        console.table(tableRows(payload));
         return;
     }
     if (typeof payload === "object" && payload !== null) {
         const record = payload;
         // If it contains a list/array field, table that
-        for (const key of ["survey_list", "list", "items", "data", "rows"]) {
+        for (const key of ["survey_list", "list", "items", "data", "rows", "activitys", "activities", "surveys"]) {
             if (Array.isArray(record[key])) {
-                console.table(record[key]);
+                console.table(tableRows(record[key]));
                 return;
             }
         }
@@ -212,7 +223,7 @@ function printTable(data) {
                         const r = item;
                         return { vid: r.vid, title: r.title, status: r.status, answers: r.answer_valid, created: r.create_date, creator: r.creater, fill_url: r.fill_url };
                     });
-                    console.table(simplified);
+                    console.table(tableRows(simplified));
                     return;
                 }
             }

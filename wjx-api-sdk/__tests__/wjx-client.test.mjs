@@ -4,8 +4,10 @@ import { createRequire } from "node:module";
 import {
   createSurveyByJson,
   updateSurveyByJson,
+  verifySurveyJsonUpdate,
   prepareSurveyDslJson,
   surveyLogicMatches,
+  validateSurveyLogicTargets,
   getSurvey,
   listSurveys,
   submitResponse,
@@ -33,6 +35,45 @@ function mockFetch(responseBody, status = 200) {
   return fetch;
 }
 
+describe("JSONL update and read-back", () => {
+  const question = { qtype: "多项填空", title: "姓名：___ 电话：___" };
+  const title = "退休人员信息更新";
+  const metadata = { qtype: "问卷基础信息", title: "原问卷标题", introduction: "请核对" };
+  const input = { vid: 42, title, jsonl: [metadata, question].map(JSON.stringify).join("\n") };
+
+  it("keeps the request header and embedded title in sync with and without an override", async () => {
+    const fetch = mockFetch({ result: true, data: { vid: 42 } });
+    for (const override of [title, undefined]) {
+      await updateSurveyByJson({ ...input, title: override }, credentials, fetch);
+      const sent = JSON.parse(fetch.captured().init.body);
+      const [header, saved] = sent.surveydatajson.split("\n").map(line => JSON.parse(line));
+      assert.equal(sent.title, override ?? metadata.title);
+      assert.equal(header.title, sent.title);
+      assert.equal(header.qtype, "问卷基础信息");
+      assert.equal(header.introduction, metadata.introduction);
+      assert.equal(saved.title, question.title);
+    }
+  });
+
+  it("verifies ordinary multi-blank prompts only when the type, title, blank count and required state agree", async () => {
+    const saved = { q_type: 6, q_subtype: 6, q_title: question.title, gap_count: 2, is_requir: true };
+    const check = async (overrides, savedTitle = title) => {
+      const fetch = mockFetch({ result: true, data: { vid: 42, status: 0, title: savedTitle,
+        description: metadata.introduction, questions: [{ ...saved, ...overrides }] } });
+      const result = await verifySurveyJsonUpdate(input, {}, credentials, fetch);
+      assert.equal(JSON.parse(fetch.captured().init.body).nocache, 1);
+      return result;
+    };
+    assert.equal((await check({})).outcome, "verified");
+    for (const change of [{ gap_count: 1 }, { gap_count: undefined }, { q_subtype: 601 }, { is_requir: false }, { q_title: "姓名：___" }]) {
+      assert.equal((await check(change)).outcome, "unknown");
+    }
+    const stale = await check({}, metadata.title);
+    assert.equal(stale.outcome, "unknown");
+    assert.match(stale.warnings.join(" "), /问卷标题/);
+  });
+});
+
 describe("DSL updates", () => {
   it("rejects title-only DSL updates and unsupported deletions before writing", async () => {
     const input = { vid: 42, dsl: { logic: 'logic { show "2"; };' } };
@@ -50,9 +91,19 @@ describe("DSL updates", () => {
       const options = [{ item_index: 1 }];
       const questions = [{ q_index: 1, q_type: 3, items: options }, { q_index: 2, q_type: 7, items: options }];
       assert.equal(surveyLogicMatches(logic, logic, questions), false);
+      assert.throws(() => validateSurveyLogicTargets(logic, questions), new RegExp(field));
       questions[1][field] = options;
+      validateSurveyLogicTargets(logic, questions);
       assert.equal(surveyLogicMatches(logic.replace("2::", "2:"), logic, questions), true);
     }
+  });
+
+  it("uses the declared child index and matching child kind for display targets", () => {
+    const questions = [{ q_index: 8, q_type: 7, items: [{ item_index: 1 }], item_columns: [{ item_index: 2 }] }];
+    validateSurveyLogicTargets('logic { show "8::1"; hide "8:itemcolumn:2"; };', questions);
+    assert.throws(() => validateSurveyLogicTargets('logic { show "8::column:1"; };', questions), /item_columns/);
+    assert.throws(() => validateSurveyLogicTargets('logic { show "8::2"; };', questions), /items/);
+    assert.throws(() => validateSurveyLogicTargets('logic { hide "8:itemrowright:1"; };', questions), /item_right_rows/);
   });
 
 });

@@ -54,7 +54,7 @@ function pendingEnvelope(preview, data, url, rerun) {
         type: "user_action",
         label: text(serverAction?.label) ?? "在问卷星确认删除",
         url,
-        hint: `请用户在已登录问卷星的浏览器打开 url，核对后点“确认删除”；用户确认后执行 ${rerun}。` +
+        hint: `请用完整 url 提供一个“确认删除”链接，不要截断或替换域名。用户在网页核对并确认后执行 ${rerun}。` +
             "不要自动重试，也不要自己打开链接代替用户确认；令牌 10 分钟内有效、只能用一次，过期后去掉 --confirm-token 重新执行以重新预演。",
     };
     return {
@@ -98,6 +98,13 @@ export async function runBrowserConfirmedWrite(options) {
         // Issued already in effect (no browser step for this caller).
         await options.confirm();
         return { ...(await executeAgentOperation(operation, tokenArgs, execute)), hinted: false };
+    }
+    // The URL carries a single-use token. Never forward it to another origin.
+    const site = options.siteBaseUrl;
+    if (site && URL.canParse(site) && URL.canParse(url) && new URL(site).origin !== new URL(url).origin) {
+        const message = `返回的确认站点 ${new URL(url).origin} 与配置的网页站点 ${new URL(site).origin} 不同。请核对账号和站点后再确认，不要改写确认链接。`;
+        output.write(message + "\n");
+        preview.envelope.warnings = [...(preview.envelope.warnings ?? []), { code: "CONFIRMATION_SITE_MISMATCH", message }];
     }
     const rerun = rerunCommand(options.commandWords, surveyId, ifMatch, token);
     if (!options.interactive) {

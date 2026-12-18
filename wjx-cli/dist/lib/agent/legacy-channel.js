@@ -15,6 +15,11 @@ export async function routeLegacyCommand(metadata, input, options, context) {
     // the OpenAPI key to the Agent endpoint or use its permissions as Agent scopes.
     const credentials = context.credentials ?? inspectApiKey(options).credentials;
     const token = credential.token;
+    const needsContentEdit = metadata.path === "survey.update" && input.jsonl === undefined &&
+        (input.removeRules !== undefined || input.title !== undefined);
+    if (needsContentEdit && !token) {
+        throw new CliError("AUTH_ERROR", "仅提交逻辑时改标题或删除规则需要 AgentToken，请先运行 wjx agent login。使用 ApiKey 改标题需要完整 JSONL。");
+    }
     if (!token) {
         if (credentials || options.dryRun) {
             const warning = replacement && process.env.WJX_SUPPRESS_DEPRECATION !== "1"
@@ -59,7 +64,8 @@ export async function routeLegacyCommand(metadata, input, options, context) {
     }
     const fallback = await executeLegacyAgent({
         command: metadata.path, input, options, streams: context.streams, token,
-        canSwitch,
+        siteBaseUrl: typeof context.profile?.baseUrl === "string" ? context.profile.baseUrl : undefined,
+        canSwitch: needsContentEdit ? async () => false : canSwitch,
         confirm: async ({ outward, afterPreview, requireFresh } = {}) => {
             await ensureConfirmation({
                 command: metadata.path,

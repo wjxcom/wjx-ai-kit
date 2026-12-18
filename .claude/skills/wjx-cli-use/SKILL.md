@@ -17,9 +17,9 @@ wjx-cli 可通过智能体 API 操作问卷和 AI 主页，也支持用企业 Ap
 
 > 通过 AI 安装并启用 wjx-cli：先执行 `npm install -g wjx-cli@latest`，成功后再执行 `wjx skill install --force`；安装后命令名是 `wjx`，请用 `wjx --version` 验证，不要运行 `wjx-cli --version`。
 
-首次使用时检查 `wjx doctor` 的个人访问令牌状态。仅有 ApiKey 时也要引导用户创建 AgentToken。优先提供 CLI 返回的当前站点令牌页，让用户在本机终端执行 `wjx agent login` 并粘贴令牌，输入不会显示。不要索取或接收聊天中的令牌。用户配置后运行 `wjx agent capabilities` 查询账号能力，再继续原任务。查询能力和 AI 点数余额（`wjx agent points get`）只需默认的 `account:read`，查询点数用量和交易明细需 `points:read`。不要用 `doctor` 或 `whoami` 的连接结果代替账号能力。
+先检查 `wjx doctor` 的凭据状态。建议主账号同时配置 AgentToken 和 ApiKey。只用智能体 API 时可仅配 AgentToken，只用 OpenAPI 时可仅配 ApiKey。子账号只能配置自己的 AgentToken。两项均未配置时两项都显示失败，引导用户按实际用途配置。需要令牌时，提供 CLI 返回的当前站点令牌页，让用户在本机终端执行 `wjx init` 或 `wjx agent login`，粘贴令牌原文，看到 `****` 后按回车。不要索取或接收聊天中的令牌或 ApiKey。配置后运行 `wjx agent capabilities` 查询账号能力。向用户展示权限时优先使用 `data.token.scope_names` 中的中文功能名，程序判断仍使用 `data.token.scopes`。查询能力和 AI 点数余额（`wjx agent points get`）只需默认的 `account:read`，查询点数用量和交易明细需 `points:read`。不要用 `doctor` 或 `whoami` 的连接结果代替账号能力。
 
-面向用户说明操作结果、影响和需要确认的事项。常规执行时省略命令参数、重试过程和内部判断，例如无需播报“正在带 --yes 暂停”。涉及确认时仍须先说明操作对象和影响，获得授权后再执行。
+面向用户说明操作结果、影响和需要确认的事项。常规执行时省略命令参数、重试过程和内部判断，不要播报内部思考、确认标志或工具调用细节。若宿主在 CLI 启动前取消请求，说明未执行并按宿主提示处理，不要改写命令规避确认。涉及确认时仍须先说明操作对象和影响，获得授权后再执行。
 
 ## AI 安装与配置任务模板
 
@@ -34,13 +34,13 @@ wjx-cli 可通过智能体 API 操作问卷和 AI 主页，也支持用企业 Ap
 
 2. Node.js >= 20 且 npm 可用后，先检查 `wjx --version`。若 wjx 已存在且版本 >= 0.4.1，跳过重复安装；若 wjx 缺失、版本过低或执行失败，才执行 `npm install -g wjx-cli@latest`。npm 包名是 `wjx-cli`，安装后的命令名是 `wjx`；npm 退出码为 0 不等于安装完成，必须刷新 PATH（如有需要）并再次运行 `wjx --version`。每个命令都要读取自身的真实退出码，不要用 `head`/`tail` 管道的退出码代替。禁止运行 `wjx-cli --version`。确认 CLI 可执行后，再执行 `wjx skill install --force`，并确认技能文件已落盘。
 
-3. 主账号和子账号都先配置自己的 AgentToken（PAT）。让我到 https://www.wjx.cn/NewWjx/manage/AgentTokens.aspx 按用途授权，私有化部署用户请使用自己的站点域名。在本机终端运行 wjx agent login 或在宿主密钥设置中配置 WJX_TOKEN。若本机没有 agent 命令组，请先升级。配置后用 wjx agent capabilities 查询账号能力。
+3. 建议主账号同时配置 AgentToken 和 ApiKey。只用智能体 API 时可仅配 AgentToken，只用 OpenAPI 时可仅配 ApiKey。子账号只能配置自己的 AgentToken。在本机终端运行 wjx init。需要 AgentToken 时请到 https://www.wjx.cn/NewWjx/manage/AgentTokens.aspx 按用途创建。私有化部署用户请换成自己的站点域名。粘贴完整令牌原文，看到 **** 后按回车。不要在回复、日志或文件中回显完整 API Key 或令牌，勿要求我把凭据发到聊天里。
 
 4. 所有账号都优先使用自己的 AgentToken。只有确认当前操作者是主账号，且智能体 API 不支持该操作或明确返回权限不足时，支持切换的命令才会自动使用该主账号已配置的 ApiKey。子账号只能使用自己的 AgentToken，不能生成、借用或切换到 ApiKey。OpenAPI 专属操作请由主账号本人执行。请勿要求我把凭据发到聊天里，也不要在回复、日志或文件中回显完整 API Key 或令牌。
 
-5. 运行 `wjx doctor` 检查目标通道。支持双凭据的 CLI 会报告已配置凭据的来源和检查结果。只有独立 agent 命令组支持 PAT 的版本，用 wjx agent capabilities 验证令牌。若连接失败，说明原因与下一步。
+5. 用 `wjx doctor` 检查已配置的凭据。两种凭据都没配置时，两项均显示失败。只配置一种时，按实际用途验证该通道。已配置令牌时用 wjx agent capabilities 查看账号能力，优先展示 token.scope_names 中的中文功能名。
 
-6. 用 wjx agent survey list 验证问卷列表。旧命令 `wjx survey list --format table` 也可供人工验收，实际通道以调用结果为准。需要判断总数、分页或填写链接时读取 JSON。
+6. 用 `wjx survey list --format table` 做人工验收。表格只供人工查看，需要判断总数、分页或填写链接时读取 JSON。
 ```
 
 OpenAPI 的默认域名是 `www.wjx.cn`。私有化部署使用同域名的 ApiKey 获取入口和 `--base-url`。智能体 API 的地址由 `WJX_AGENT_BASE_URL` 指定。
@@ -60,6 +60,22 @@ OpenAPI 的默认域名是 `www.wjx.cn`。私有化部署使用同域名的 ApiK
 - `wjx agent` 成功和失败均将 JSON 信封写到 stdout，先检查 `ok`。若 `write_state` 为 `unknown`，按 `next_actions` 核对状态，避免重复写入。删除问卷以及开启了发布验证的发布操作需要用户在网页确认。旧命令的失败信息仍看 stderr。
 
 如果 `survey create` 返回顶层 `ok:false` 且 `error.code` 为 `UPGRADE_REQUIRED`，停止重试并提示用户先升级到服务端提供的 `error.min_client_version`（若有）；服务端提供 `error.upgrade_command` 时优先使用它，不要把升级错误当作问卷内容或普通 API 失败处理。
+
+### 终端展示与交付
+
+- 查询问卷基本信息、状态和列表时，表头统一用“问卷ID”。默认只回答用户所问，不附预览、编辑、填写等快捷链接，不声称终端能在侧边栏打开页面。用户要求链接或刚建卷时，再按对应流程提供。发布成功还要看 `fillable` 和 `not_fillable_reasons`，审核中不能说已经可以填写。
+- 删除需网页确认时，展示问卷ID、标题和删除影响，提供一个“确认删除”链接。链接目标完整保留 `data.confirmation.url`，不能截断、换域名或用聊天按钮替代服务端确认。若返回站点与网页配置不符，先告知用户核对站点，不自动打开。
+- AI 主页当前版本和版本列表取 `homepage_display`，展示网页版本名；不用内部 ID 代替时间。主题列表用 `themes_display.rows`，省略基线。问卷外观读取 `--sections appearance,ai_theme`，用 `appearance_display` 逐项报告手机、电脑 Logo、封面、背景和审核状态。未返回自定义图片不等于网页无图；不提供未经验证的原图直链。
+- 需要自动加总等题目计算时，先看[计算公式指南](references/formula-helper.md)的 JS 函数部分；不要仅凭 JSONL 或 DSL 不支持就断言接口无法保存公式。
+- 读取分析结果不默认附“深度研究”快捷链接。网页报 502 时说明网页不可用，仍可用接口返回的统计数据。未下载时说明文件在服务端。用户要下载时用 `wjx agent survey analysis get <问卷ID> --download-dir <目录>`，只有 `analysis_files.status=saved` 才说下载完成，完整列出 `analysis_files.paths` 的绝对路径。失败时按实际结果说明，勿把过期签名链接当成本地文件。
+- 自定义结果页先读取 `settings get --sections custom_result`，核对 `has_page`、`versions.custom_result`，已有页面转网页编辑。首次保存用完整 `custom_result.html` 和 `if_match.custom_result` 预演，说明正式保存立即生效。给用户本地预览时，用原图生成独立副本：`node <技能目录>/references/preview-result.mjs report.html images.json preview.html`。映射示例：`{"https://example.org/banner.png":"assets/banner.png"}`，路径相对映射文件，支持 PNG/JPEG/GIF/WebP。检查输出的 `missing`，缺图须明确说明。静态副本不运行脚本，不用它覆盖线上页面。
+
+### AI 点数报表
+
+- 按 `data.range` 写明实际查询区间，未指定时间默认本月。查询范围未覆盖全年时，明确标注已覆盖的日期。不要把局部结果称为全年合计。
+- `wjx agent points transactions` 的汇总表使用 `points_display.summary`，列名为“指标”和“点数”，数值不加单位。把账号和总记录数单独列出。逐笔明细用 `data.items[].points`，保留正负号和小数。不要按当前页累加交易总额。
+- 消费分布用 `wjx agent points usage`，合计见 `data.total`。按顺序展示 `points_display.rows` 的点数、笔数和占比，保留“其他日”等汇总行。每组占比已按消费点数分配舍入尾差，直接展示。收到 `points_display.warning` 时说明数据未对齐，不强行补齐占比。
+- 若只展示部分分组，把所有未展示的行合并为“其他”，核对点数和笔数与总计一致。`data.others.count` 是接口未列出的消费笔数，`data.others.groups` 是未列出的组数。笔数未知时明确说明，避免用短横线表示。
 
 ## AI Agent 行为准则（必读）
 
@@ -84,7 +100,7 @@ AI 主页是独立的纯展示内容，与表单/问卷创建互斥：
 - 用户只要求创建 AI 主页、AI 海报或 AI PPT 时，只调用一次 `wjx survey create-ai-page`；不得再调用 `survey create`，不得额外创建、复制或关联任何表单/问卷。只有用户明确同时要求收集信息时，才另行确认表单需求。
 - 创建调用 OpenAPI `A1000107`，必须提供 `--html_content` 或 `--file`，需要立即发布时使用 `--publish`。
 - `--page_type` 可为 `0`（网页）、`1`（海报）或 `2`（PPT）。PPT 必须默认生成真正的逐页幻灯片结构：每页使用独立、固定比例的画布并提供逐页切换，首屏只展示一页；禁止将所有幻灯片拼成单个纵向长页面。
-- 修改前先调用 `wjx survey get --vid <vid>` 读取返回的 `html_content` 与 `page_type`；草稿也能直接读取，不得尝试抓取公开页。基于完整原 HTML 做局部修改，再调用 `wjx survey update-ai-page` 提交完整 HTML，不得因读取公开页失败而按主题重做整页。
+- 局部修改先使用 `wjx agent homepage get <vid>` 取得完整原文。若只有 ApiKey 且未返回 `html_content`，请向用户获取原稿。仅在明确要求整页替换且已有完整 HTML 时更新，不要根据标题重建。OpenAPI 返回 `accepted` 表示只核对了回执和元数据，需预览核对页面。结果为 `unknown` 时不要重发。
 - 更新调用 OpenAPI `A1000108`，只接受传统数字 `--vid`，不接受 `sid`。页面类型不可修改；如果用户要求在网页、海报、PPT之间转换，直接说明接口不支持，不得新建替代主页，也不得删除原主页。
 - HTML 最长 200000 字符。更新已发布主页前，按服务端要求先暂停发布状态。
 
@@ -176,6 +192,7 @@ CLI 是你（AI）在后台执行的工具，**不要**在回复中展示命令�
 - 三类地址不能混用：填写地址面向答卷人并使用服务端短 `sid`/路径；`wjx survey url --mode edit --activity <vid>` 生成后台编辑地址；`wjx survey url --mode create` 生成建卷页面地址。后两者都不是填写地址。
 - 创建成功后先从创建响应中解析填写地址及 `vid`/`sid`；只有创建响应没有可验证路径时，才按 `vid` 到 `survey list` 的分页记录中查找 `activity_domain` 与 `pc_path`/`mobile_path`。获取填写地址不需要先调用 `survey get`，也不需要探查 `survey url --help`。
 - 找不到服务端路径时才报告暂时无法取得链接；不能因为没有名为 `fill_url` 的字段就断言所有链接都不可用，也不能输出未经 API 返回和校验的链接。
+- 图库图片的 `status: ready` 只表示已登记。只有 `data.asset.url_status` 为 `verified` 时才向用户展示图片链接。图库列表中的链接可用 `wjx agent asset get <asset_id>` 单独核验。遇到 403、超时或未验证时，提供素材编号并说明可在网页“图库选择”中查看，用 `asset_id` 引用，无需重新上传。
 
 ### 规则 9：OpenAPI 问卷列表的总数和分页范围
 

@@ -173,6 +173,14 @@ function findResponseByJid(data, jid) {
     const expected = String(jid);
     return responseRows(data).find((row) => responseJid(row) === expected);
 }
+/** The write runs only after queryResponses has matched the requested jid. */
+async function modifyExistingResponse(...args) {
+    const result = await modifyResponse(...args);
+    if (result.result === false && result.errormsg?.includes("答卷无效或不存在")) {
+        return { ...result, errormsg: "写前已查到该答卷，但未查到可修改的人工判分记录。仅考试问卷（atype=6）的人工判分题可以改分，请核对题型与内部题号。接口原文：" + result.errormsg };
+    }
+    return result;
+}
 async function readResponseCount(input, credentials) {
     const result = await queryResponses({ vid: input.vid, page_index: 1, page_size: 1 }, credentials);
     ensureApiSuccess(result);
@@ -431,7 +439,7 @@ export function registerResponseCommands(program) {
         .option("--jid <n>", "答卷ID", strictInt)
         .option("--answers <s>", '分数 JSON，如 {"10000":"8"}，键为题序 × 10000，矩阵题再加行号。兼容旧版 1$8')
         .action(async (_opts, cmd) => {
-        await executeRuntimeAction(program, cmd, modifyResponse, (m) => {
+        await executeRuntimeAction(program, cmd, modifyExistingResponse, (m) => {
             requirePositiveInt(m, "vid");
             requirePositiveInt(m, "jid");
             requireField(m, "answers");
@@ -459,6 +467,18 @@ export function registerResponseCommands(program) {
                 const target = findResponseByJid(result.data, input.jid);
                 if (!target) {
                     throw new CliError("API_ERROR", `未找到答卷 jid=${String(input.jid)}，已停止修改`);
+                }
+                let atype = responseNumber(responseRecord(result.data)?.atype ?? target.atype);
+                if (atype === undefined) {
+                    // Survey metadata access is independent of the score-update permission.
+                    const survey = await getSurvey({ vid: input.vid,
+                        get_questions: false, get_items: false }, credentials).catch(() => undefined);
+                    if (survey?.result === true && surveyIdentityMatches(survey.data, input.vid)) {
+                        atype = responseNumber(survey.data?.atype);
+                    }
+                }
+                if (atype !== undefined && atype !== 6) {
+                    throw new CliError("INPUT_ERROR", `已查到答卷，但问卷类型 atype=${atype} 不支持改分。仅考试问卷（atype=6）的人工判分题可以改分。`, { atype });
                 }
                 return { target };
             },

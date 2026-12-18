@@ -8,7 +8,7 @@ const failure = (code, extra = {}) => ({ ok: false, code, message: code, request
 const update = (logic, publish = false) => ["survey", "update", "--vid", "42", "--dsl", JSON.stringify({ logic }), ...(publish ? ["--publish"] : [])];
 const prior = 'logic { if "1::1" then show "2"; if "1::2" then show "3"; };';
 const patch = 'logic { if "1::2" then show "2"; };';
-const state = (version) => success({ projection_complete: true, can_set: true, logic: prior, version });
+const state = (version) => success({ survey_id: "42", projection_complete: true, can_set: true, logic: prior, version });
 
 async function setup(t, answer) {
   const f = await startFixture({ response: ({ request, requests }) => answer(request, requests.length) });
@@ -33,6 +33,41 @@ test("legacy list translates OpenAPI filters and millisecond bounds, then get jo
   assert.deepEqual(JSON.parse(get.stdout).data, { survey: { survey_id: "42" }, content: { questions: [] } });
   assert.deepEqual(f.requests().slice(1).map(({ path }) => path),
     ["/agent/v1/surveys/42?response_format=detailed", "/agent/v1/surveys/42/content?format=create"]);
+});
+
+test("legacy survey get requests full content for page breaks and titles and joins same-version ranges", async t => {
+  const title = "人员信息";
+  const first = [{ index: 1 }, { qtype: "分页栏", page: 2 }];
+  const second = [{ index: 2 }];
+  const { f, run } = await setup(t, r => {
+    const details = { survey_id: "42", editing: { version: "v1" } };
+    if (r.path.endsWith("response_format=detailed")) return success({ survey_id: "42", title });
+    if (r.path.endsWith("questions=2-")) return success({ ...details, questions: second, has_more: false });
+    return success({ ...details, survey: { title }, questions: first, range: "1-1", has_more: true, next_questions: "2-" });
+  });
+  const result = await run(["survey", "get", "--vid", "42", "--get_page_cut", "--showtitle"]);
+  assert.equal(result.exitCode, 0, result.stderr);
+  const { data, channel } = JSON.parse(result.stdout);
+  assert.equal(channel, "agent_api");
+  assert.equal(data.title, title);
+  assert.deepEqual(data.content.questions, [...first, ...second]);
+  assert.equal(data.content.has_more, false);
+  assert.equal(data.content.next_questions, undefined);
+  assert.deepEqual(f.requests().map(r => r.path), [
+    "/agent/v1/surveys/42?response_format=detailed", "/agent/v1/surveys/42/content?format=full",
+    "/agent/v1/surveys/42/content?format=full&questions=2-",
+  ]);
+});
+
+test("legacy survey get never combines pages of different versions", async t => {
+  const { f, run } = await setup(t, (r, n) => success(n === 1 ? { survey_id: "42" } : {
+    survey_id: "42", editing: { version: n === 2 ? "v1" : "v2" },
+    questions: [{ index: n - 1 }], has_more: n === 2, next_questions: "2-",
+  }));
+  const result = await run(["survey", "get", "--vid", "42", "--get_page_cut"]);
+  assert.equal(result.exitCode, 1, result.stderr);
+  assert.match(JSON.parse(result.stderr).error.message, /版本有变化/);
+  assert.equal(f.requests().length, 3);
 });
 
 test("legacy logic sends just the requested target group, previews it and reuses its version for the write", async (t) => {

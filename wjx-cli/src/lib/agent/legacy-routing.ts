@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { basename, extname, join, win32 } from "node:path";
 import { Writable } from "node:stream";
 import { canonicalizeJsonlQtypes, EXAM_QTYPES, extractJsonlMetadata, hasVoteJsonlQtype, inferAtypeFromTitle, NON_QUESTION_QTYPE_SET, parseJsonl } from "wjx-api-sdk";
+import { prepareTitledLogicEdit, surveyLogicMatches } from "wjx-api-sdk";
+import { removalPlan } from "./rule-removal.js";
 import { getCommandMetadata } from "../command-metadata.js";
 import { CliError, detectUpgradeRequirement, formatUpgradeHint, type ErrorCode } from "../errors.js";
 import { formatOutput, type OutputOpts } from "../output.js";
@@ -74,6 +76,9 @@ export function legacyReplacement(command: string, input: Fields): string | unde
   if (command === "survey.create") {
     const type = input.atype ?? extractJsonlMetadata(String(input.jsonl)).atype;
     if (type !== undefined && !CREATE_TYPES[Number(type)]) return undefined;
+  }
+  if (command === "survey.update" && input.jsonl === undefined && (input.removeRules || input.title !== undefined)) {
+    return "wjx agent survey content edit";
   }
   if (command === "survey.update" && (!input.dsl || input.jsonl !== undefined || input.title !== undefined ||
     input.atype !== undefined || input.optionalTitles !== undefined || input.allowBreakingChanges === true || input.publish === false)) return undefined;
@@ -190,6 +195,7 @@ function legacyError(e: AgentEnvelope): CliError {
   const upgrade = code === "UPGRADE_REQUIRED" ? detectUpgradeRequirement(e.code, e.data) : undefined;
   return new CliError(code, e.message || e.code, { agent_code: e.code, channel: "agent_api", write_state: e.write_state,
     next_actions: e.next_actions, request_id: e.request_id, error_id: e.error_id, errors: e.errors, data: e.data,
+    ...(e.code === "CONFIRMATION_REQUIRED" && e.warnings?.length ? { warnings: e.warnings } : {}),
     ...(upgrade ? { upgrade_required: true, min_client_version: upgrade.minClientVersion, upgrade_command: upgrade.command, hint: formatUpgradeHint(upgrade) } : {}),
     ...(scopes?.length ? { missing_scopes: [...new Set(scopes)] } : {}),
     ...(code === "AUTH_ERROR" ? { token_url: agentTokenSetup().url } : {}) });
@@ -199,15 +205,18 @@ interface Execution {
   command: string;
   input: Fields;
   token?: string;
+  siteBaseUrl?: string;
   options: OutputOpts & { dryRun?: boolean; nonInteractive?: boolean; yes?: boolean };
   streams: RuntimeStreams;
   canSwitch: () => Promise<boolean>;
   confirm: (request?: { outward?: boolean; afterPreview?: boolean; requireFresh?: boolean }) => Promise<unknown>;
 }
 
-export async function executeLegacyAgent({ command, input, options, token, streams, confirm, canSwitch }: Execution): Promise<void | "openapi"> {
+export async function executeLegacyAgent({ command, input, options, token, siteBaseUrl, streams, confirm, canSwitch }: Execution): Promise<void | "openapi"> {
   let wrote = false;
   let readOrPreview = false;
+  let preserveRequestId = false;
+  let preservedRequestId: string | undefined;
   const dry = options.dryRun === true;
   let last: AgentEnvelope | undefined, createdId: string | undefined, step: string | undefined;
   const plans: RequestPlan[] = [];
@@ -232,7 +241,7 @@ export async function executeLegacyAgent({ command, input, options, token, strea
       }
       readOrPreview = op.method === "GET" || args.dry_run === true;
       if (name === "survey_delete") {
-        const result = await runBrowserConfirmedWrite({ operation: op, execute: opts, args, commandWords: "agent survey delete",
+        const result = await runBrowserConfirmedWrite({ operation: op, execute: opts, args, siteBaseUrl, commandWords: "agent survey delete",
           confirm: () => confirm({ outward: true }), cancelled: () => new CliError("CONFIRMATION_REQUIRED", "已取消删除"),
           interactive, input: streams.stdin, output: interactive ? streams.stderr : new Writable({ write(_chunk, _encoding, done) { done(); } }) });
         return dataOf(result.envelope);
@@ -246,13 +255,15 @@ export async function executeLegacyAgent({ command, input, options, token, strea
       if (typeof value !== "string" || !value) throw new CliError("API_ERROR", `智能体 API 未返回 ${label}，不会继续写入`);
       return value;
     };
-    const getLogicVersion = async (surveyId: string): Promise<string> => {
+    const getLogic = async (surveyId: string): Promise<Fields> => {
       const state = await call("survey_logic_get", { survey_id: surveyId });
       if (!dry && (state.projection_complete !== true || state.can_set !== true || typeof state.logic !== "string")) {
         throw new CliError("INPUT_ERROR", "当前问卷逻辑不能通过接口修改，请在网页处理后重试。", { issues: state.issues });
       }
-      return version(state.version, "version");
+      if (!dry && String(state.survey_id ?? "") !== surveyId) throw new CliError("API_ERROR", "问卷逻辑读取编号不匹配");
+      return state;
     };
+    const getLogicVersion = async (surveyId: string) => version((await getLogic(surveyId)).version, "version");
     const setLogic = async (surveyId: string, initialVersion: string): Promise<Fields> => {
       let ifMatch = initialVersion;
       for (let attempt = 0; ; attempt++) {
@@ -283,9 +294,43 @@ export async function executeLegacyAgent({ command, input, options, token, strea
     let data: Fields;
     switch (command) {
       case "survey.list": data = await call("survey_list", listArgs(input)); break;
-      case "survey.get":
-        data = { survey: await call("survey_get", { survey_id: id, response_format: "detailed" }),
-          content: await call("survey_content_get", { survey_id: id, format: "create" }) }; break;
+      case "survey.get": {
+        const survey = await call("survey_get", { survey_id: id, response_format: "detailed" });
+        const full = input.get_page_cut === true || input.showtitle === true;
+        const content = await call("survey_content_get", { survey_id: id, format: full ? "full" : "create" });
+        if (full && !dry) {
+          if ([survey, content].some(value => value.survey_id != null && String(value.survey_id) !== id))
+            throw new CliError("API_ERROR", "问卷基本信息与完整内容的编号不匹配。");
+          if (input.showtitle === true && typeof (object(content.survey).title ?? survey.title) !== "string")
+            throw new CliError("API_ERROR", "未读到问卷标题，无法满足 --showtitle。");
+          if (input.get_page_cut === true && !Array.isArray(content.questions))
+            throw new CliError("API_ERROR", "未读到完整题目结构，无法确认分页和段落说明。");
+          // Full format can split a large survey at a question boundary. Only join parts of the same version.
+          let part = content;
+          const seen = new Set<string>();
+          while (part.has_more === true) {
+            const range = part.next_questions;
+            if (typeof range !== "string" || !/^[1-9]\d*-(?:[1-9]\d*)?$/.test(range) || seen.has(range) || seen.size >= 100
+              || !Array.isArray(content.questions) || !object(content.editing).version) {
+              throw new CliError("API_ERROR", "问卷内容分页或版本信息不完整，无法读取整卷。");
+            }
+            seen.add(range);
+            part = await call("survey_content_get", { survey_id: id, format: "full", questions: range });
+            if (!Array.isArray(part.questions) || String(part.survey_id) !== id ||
+                object(part.editing).version !== object(content.editing).version) {
+              throw new CliError("API_ERROR", "问卷内容分页读取期间编号或版本有变化，请重新查询。");
+            }
+            content.questions.push(...part.questions);
+          }
+          if (seen.size) {
+            content.has_more = false;
+            delete content.next_questions;
+            delete content.range;
+          }
+        }
+        data = { survey, content, ...(input.showtitle === true ? { title: object(content.survey).title ?? survey.title } : {}) };
+        break;
+      }
       case "response.count": {
         const s = await call("survey_get", { survey_id: id });
         data = { response_count: s.response_count, response_total: s.response_total }; break;
@@ -303,13 +348,84 @@ export async function executeLegacyAgent({ command, input, options, token, strea
         }
         if (input.publish) data = { ...data, ...await call("survey_publish", { survey_id: createdId }) };
         break;
-      case "survey.update":
+      case "survey.update": {
+        if (input.removeRules || input.title !== undefined) {
+          const logic = object(input.dsl).logic as string;
+          const statements = input.removeRules as string[] | undefined;
+          let operations: Fields[];
+          try { operations = statements ? removalPlan(statements).operations : prepareTitledLogicEdit(logic, input.title as string); }
+          catch (err) { throw new CliError("INPUT_ERROR", err instanceof Error ? err.message : String(err)); }
+          const before = await getLogic(id);
+          const plan = statements ? removalPlan(statements, dry ? undefined : before) : undefined;
+          const ifMatch = version(before.version, "version");
+          const args = { survey_id: id, if_match: ifMatch, operations };
+          const preview = await call("survey_content_edit", { ...args, dry_run: true });
+          if (!dry && String(preview.survey_id ?? "") !== id)
+            throw new CliError("API_ERROR", "编辑预演返回的问卷编号不匹配，已停止修改");
+          const previewVersion = object(preview.editing).version ?? preview.version;
+          if (!dry && (typeof previewVersion !== "string" || previewVersion !== ifMatch))
+            throw new CliError("API_ERROR", "编辑预演版本与读取版本不一致，已停止修改");
+          if (!dry) {
+            if (interactive) streams.stderr.write(`编辑预演：${JSON.stringify({ changes: preview.changes, impacts: preview.impacts })}\n`);
+            await confirm({ afterPreview: true });
+          }
+          data = await call("survey_content_edit", args);
+          const writeId = last?.request_id;
+          try {
+            if (!dry && String(data.survey_id ?? "") !== id)
+              throw new CliError("API_ERROR", "编辑回包的问卷编号不匹配");
+            preserveRequestId = true;
+            preservedRequestId = writeId;
+            const after = await getLogic(id);
+            const savedVersion = object(data.editing).version ?? data.version;
+            if (!dry && (typeof savedVersion !== "string" || savedVersion !== after.version))
+              throw new CliError("API_ERROR", "编辑回包版本与问卷逻辑读回版本不一致");
+            let questions: Record<string, unknown>[] | undefined;
+            if (!dry && !plan && operations.some(operation => {
+              const set = object(operation.set);
+              return operation.op === "update" && (set.hidden === true || set.display_condition === null);
+            })) {
+              const content = await call("survey_content_get", { survey_id: id, format: "full" });
+              if (String(content.survey_id ?? "") !== id) throw new CliError("API_ERROR", "题目内容读回的问卷编号不匹配");
+              const contentVersion = object(content.editing).version;
+              if (typeof contentVersion !== "string" || contentVersion !== after.version)
+                throw new CliError("API_ERROR", "题目内容与逻辑读回版本不一致");
+              if (!Array.isArray(content.questions)) throw new CliError("API_ERROR", "题目内容未返回，无法核实显示状态");
+              questions = content.questions.map(question => ({
+                q_index: question.index,
+                q_type: 3,
+                is_hide: question.hidden === true,
+                display_condition: question.display_condition,
+              }));
+              for (const operation of operations) {
+                const set = object(operation.set);
+                if (operation.op !== "update" || (set.hidden !== true && set.hidden !== false && set.display_condition !== null)) continue;
+                const matches = content.questions.filter(question => Number(question.index) === Number(operation.index));
+                if (matches.length !== 1) throw new CliError("API_ERROR", "显示规则目标题目未能唯一读回");
+                const question = matches[0];
+                if (typeof set.hidden === "boolean" && (question.hidden === true) !== set.hidden)
+                  throw new CliError("API_ERROR", "目标题目的隐藏状态与请求不一致");
+                if (set.display_condition === null && question.display_condition != null)
+                  throw new CliError("API_ERROR", "目标题目仍有显示条件，未能核实清除结果");
+              }
+            }
+            if (!dry && (plan ? !plan.matches(after) : data.title !== String(input.title).trim() ||
+              !surveyLogicMatches(logic, after.logic, questions))) throw new CliError("API_ERROR", "编辑结果与预期不一致");
+          } catch {
+            throw new CliError("API_ERROR", "已提交问卷修改，但未能核实结果。请重新读取内容和逻辑，不要重复提交。", {
+              outcome: "unknown", request_id: writeId, survey_id: id, channel: "agent_api",
+            });
+          }
+          data = { ...data, outcome: "verified" };
+          break;
+        }
         data = await setLogic(id, await getLogicVersion(id));
         if (input.publish) {
           await confirmWrite(true);
           data = { ...data, ...await call("survey_publish", { survey_id: id }) };
         }
         break;
+      }
       case "survey.delete": data = await call("survey_delete", { survey_id: id }); break;
       case "survey.status": {
         const status = STATES[Number(input.state)];
@@ -398,7 +514,9 @@ export async function executeLegacyAgent({ command, input, options, token, strea
       default: throw new CliError("INPUT_ERROR", `该命令没有对应的智能体 API 操作：${command}`);
     }
     if (dry) formatOutput({ ...renderDryRun(plans), channel: "agent_api" }, options);
-    else formatOutput({ ok: true, channel: "agent_api", data, request_id: last?.request_id }, options);
+    else formatOutput({ ok: true, channel: "agent_api", data,
+      request_id: preserveRequestId ? preservedRequestId : last?.request_id,
+      ...(command === "survey.upload" && last?.warnings?.length ? { warnings: last.warnings } : {}) }, options);
   } catch (e) {
     // Only a specific channel limitation permits switching. Account policy,
     // confirmation, version conflicts and uncertain writes retain their original error.

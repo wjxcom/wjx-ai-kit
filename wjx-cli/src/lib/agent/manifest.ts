@@ -62,6 +62,62 @@ function stringList(value: unknown, label: string): string[] {
   return [...value] as string[];
 }
 
+/** Keep v1 documentation fixes in the client projection, never in the synced snapshot or request parameters. */
+function clarifySettingsSchemas(schemas: Record<string, unknown>): Record<string, unknown> {
+  const update = schemas.SurveySettingsUpdateInput;
+  if (!isRecord(update) || !isRecord(update.properties)) return schemas;
+  const fields = { ...update.properties };
+  for (const name of ["ai_theme", "exam_push"]) {
+    const field = fields[name];
+    if (isRecord(field) && field.type === "object" && typeof field.description === "string" && field.description.includes("传 null")) {
+      fields[name] = { ...field, type: ["object", "null"] };
+    }
+  }
+  const result: Record<string, unknown> = { ...schemas, SurveySettingsUpdateInput: { ...update, properties: fields } };
+  // Deployments without AI themes must not advertise them. The v1 writer explicitly points at sections=ai_theme.
+  const theme = fields.ai_theme;
+  if (!isRecord(theme) || typeof theme.description !== "string" || !theme.description.includes("sections=ai_theme")) return result;
+  const read = schemas.SurveySettingsGetInput;
+  if (isRecord(read) && isRecord(read.properties)) {
+    const sections = read.properties.sections;
+    if (isRecord(sections) && typeof sections.description === "string" && !sections.description.includes("ai_theme")) {
+      result.SurveySettingsGetInput = { ...read, properties: { ...read.properties, sections: {
+        ...sections, description: sections.description + "。读取 AI 外观主题用 ai_theme，页眉和背景图片用 appearance。",
+      } } };
+    }
+  }
+  const data = schemas.SurveySettingsGetResult;
+  if (isRecord(data) && isRecord(data.properties) && !Object.hasOwn(data.properties, "ai_theme")) {
+    result.SurveySettingsGetResult = { ...data, properties: { ...data.properties, ai_theme: {
+      type: ["object", "null"], description: "AI 外观主题；不适用时为 null。修改前请读取 versions.ai_theme。",
+      properties: {
+        current_appearance: { type: "string", enum: ["official", "ai_theme"] },
+        theme: { type: ["object", "null"], description: "官方主题时为 null，AI 主题包含 theme_id、name、file_name、css_url 与 editable。" },
+      },
+    } } };
+  }
+  return result;
+}
+
+/** Some v1 option examples still use text even though the editable field is title. */
+function contentEditExamples(examples: unknown[]): unknown[] {
+  const corrected = structuredClone(examples);
+  const rename = (option: unknown) => {
+    if (!isRecord(option) || typeof option.text !== "string" || Object.hasOwn(option, "title")) return;
+    option.title = option.text;
+    delete option.text;
+  };
+  for (const example of corrected) {
+    if (!isRecord(example) || !isRecord(example.request) || !Array.isArray(example.request.operations)) continue;
+    for (const operation of example.request.operations) {
+      if (!isRecord(operation)) continue;
+      if (operation.op === "update_option") rename(operation.set);
+      if (operation.op === "add_options" && Array.isArray(operation.options)) operation.options.forEach(rename);
+    }
+  }
+  return corrected;
+}
+
 /** Validate the manifest structure the CLI and MCP adapters depend on. */
 export function parseAgentManifest(value: unknown): AgentManifest {
   if (!isRecord(value)) throw new AgentManifestError("manifest must be a JSON object");
@@ -98,13 +154,14 @@ export function parseAgentManifest(value: unknown): AgentManifest {
       method,
       path: raw.path,
       params: normalized,
+      ...(name === "survey_content_edit" && Array.isArray(raw.examples) ? { examples: contentEditExamples(raw.examples) } : {}),
       annotations: isRecord(raw.annotations) ? { ...raw.annotations } : undefined,
     };
   });
   return {
     ...(value as unknown as AgentManifest),
     operations,
-    schemas: isRecord(value.schemas) ? value.schemas : {},
+    schemas: isRecord(value.schemas) ? clarifySettingsSchemas(value.schemas) : {},
   };
 }
 

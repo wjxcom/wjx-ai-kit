@@ -7,6 +7,28 @@ import { resolveProfile } from "../profiles.js";
 export const AGENT_TOKEN_ENV = "WJX_TOKEN";
 /** Optional override for the file written by `wjx agent login`. */
 export const AGENT_TOKEN_PATH_ENV = "WJX_AGENT_TOKEN_PATH";
+
+export const MAIN_ACCOUNT_SETUP = "主账号建议同时配置 AgentToken 和 ApiKey。只使用智能体 API 或 OpenAPI 时，按需配置对应的一种即可。";
+
+const SCOPE_NAMES = new Map([
+  ["account:read", "查看账号能力和 AI 点数余额"],
+  ["account:settings", "管理个人账号设置"],
+  ["points:read", "查看 AI 点数用量和交易明细"],
+  ["survey:read", "查看问卷"],
+  ["survey:write", "创建和编辑问卷"],
+  ["survey:publish", "发布和暂停问卷"],
+  ["survey:settings", "管理问卷设置"],
+  ["survey:delete", "删除问卷"],
+  ["survey:delegate", "代子账号创建问卷"],
+  ["report:read", "查看统计报表"],
+  ["response:export", "导出答卷数据"],
+  ["company:settings", "管理企业统一设置"],
+]);
+
+export function scopeName(scope: string): string {
+  return SCOPE_NAMES.get(scope) ?? scope;
+}
+
 /** Use the configured website for the user-facing link only. The API endpoint is independent. */
 export function agentTokenSetup(options: { env?: NodeJS.ProcessEnv; profile?: string; baseUrl?: string; scope?: string } = {}) {
   const site = options.baseUrl ?? resolveProfile({ env: options.env, profile: options.profile }).baseUrl;
@@ -14,9 +36,9 @@ export function agentTokenSetup(options: { env?: NodeJS.ProcessEnv; profile?: st
   const origin = parsed && ["https:", "http:"].includes(parsed.protocol) ? parsed.origin : "https://www.wjx.cn";
   const url = origin + "/NewWjx/manage/AgentTokens.aspx";
   const permission = options.scope === "account:read" ? "查询账号能力和 AI 点数余额只需默认包含的 account:read"
-    : options.scope ? `请勾选 ${options.scope}` : "按用途选择权限，账号能力和 AI 点数余额使用默认包含的 account:read，点数用量和交易明细需要 points:read";
+    : options.scope ? `请勾选“${scopeName(options.scope)}”（${options.scope}）` : "按用途选择权限，账号能力和 AI 点数余额使用默认包含的 account:read，点数用量和交易明细需要 points:read";
   const hint = `首次使用智能体 API，请在 ${url} 创建个人访问令牌（AgentToken / PAT）。${permission}。`
-    + "在本机终端运行 wjx agent login，按提示粘贴令牌，再用 wjx agent capabilities 验证。请勿将令牌发到聊天中。"
+    + "在本机终端运行 wjx agent login，粘贴令牌后按回车，再用 wjx agent capabilities 验证。请勿将令牌发到聊天中。"
     + "自动化环境可设置 WJX_TOKEN。子账号只使用自己的 AgentToken。";
   return { url, hint };
 }
