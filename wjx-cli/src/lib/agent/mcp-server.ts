@@ -14,6 +14,7 @@ import { uploadAssetFile } from "./asset-upload.js";
 import { AgentInputError, executeAgentOperation, getAgentBaseUrl, getAgentTimeoutMs } from "./client.js";
 import { agentTokenSetup, resolveAgentToken, savedTokenProblem } from "./credentials.js";
 import { envelopeText, type AgentEnvelope } from "./envelope.js";
+import { usageDisplay } from "./points-display.js";
 import { confirmationHint, errorEnvelope, missingTokenEnvelope } from "./failures.js";
 import {
   findAgentOperation,
@@ -174,6 +175,10 @@ async function callOperation(
       return await uploadAssetFile(args.file_path, request, manifest, options, uploadId);
     }
     const result = await executeAgentOperation(operation, args, options);
+    // MCP bypasses the CLI's afterResult hook. Reconcile before serializing either MCP representation.
+    if (operation.name === "ai_points_usage_summary" && result.envelope.ok) {
+      return await usageDisplay(result.envelope);
+    }
     return result.envelope;
   } catch (error) {
     return errorEnvelope(error, { isWrite });

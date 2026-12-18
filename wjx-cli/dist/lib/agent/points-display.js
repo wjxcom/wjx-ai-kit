@@ -26,7 +26,7 @@ export async function transactionDisplay(envelope) {
 }
 // Distribute the remaining tenths of a percent by largest remainder. The
 // three-decimal share supplied for each group is already rounded independently.
-function addShares(rows, total) {
+function shareUnits(rows, total) {
     const quotas = rows.map((row) => (row.点数 / total) * 1000);
     const units = quotas.map(Math.floor);
     const left = 1000 - units.reduce((sum, n) => sum + n, 0);
@@ -34,7 +34,15 @@ function addShares(rows, total) {
         .sort((a, b) => b.remainder - a.remainder);
     for (const { index } of order.slice(0, left))
         units[index]++;
-    rows.forEach((row, index) => { row.占比 = (units[index] / 10).toFixed(1) + "%"; });
+    return units;
+}
+// Some clients read only data.groups. Give them the same allocation as the
+// table, retaining the server's original fraction wherever rounding changed it.
+function withShare(group, units) {
+    const share = units / 1000;
+    if (group.share === share)
+        return group;
+    return { ...group, ...(numeric(group.share) ? { raw_share: group.share } : {}), share };
 }
 export async function usageDisplay(envelope) {
     const data = envelope.data;
@@ -67,8 +75,12 @@ export async function usageDisplay(envelope) {
     if (listedCount !== total.count || Math.abs(listedPoints - total.points) > tolerance) {
         return { ...envelope, points_display: { warning: "分组与合计未对齐，请核对查询范围、分组及其他项，暂不展示占比。" } };
     }
-    if (total.points > 0)
-        addShares(rows, total.points);
-    return { ...envelope, points_display: { rows } };
+    if (total.points === 0)
+        return { ...envelope, points_display: { rows } };
+    const units = shareUnits(rows, total.points);
+    rows.forEach((row, index) => { row.占比 = (units[index] / 10).toFixed(1) + "%"; });
+    const groups = data.groups.map((group, index) => withShare(group, units[index]));
+    const others = record(data.others) ? { others: withShare(data.others, units[groups.length]) } : {};
+    return { ...envelope, data: { ...data, groups, ...others }, points_display: { rows } };
 }
 //# sourceMappingURL=points-display.js.map

@@ -1135,6 +1135,29 @@ describe("wjx agent MCP tools", () => {
     return { client, close: async () => { await client.close(); await server.close(); } };
   }
 
+  test("MCP point usage exposes reconciled display shares", async () => {
+    const groups = [
+      { key: "AI生成背景图片", points: 62.83, count: 103, share: 0.681 },
+      { key: "洞察", points: 21.70, count: 328, share: 0.235 },
+      { key: "问卷生成", points: 7.37, count: 33, share: 0.080 },
+      { key: "AI观点分析", points: 0.20, count: 3, share: 0.002 },
+      { key: "智能生成选项", points: 0.10, count: 1, share: 0.001 },
+    ];
+    const { fetchImpl } = mockFetch(() => ({ body: envelope({ data: {
+      group_by: "feature", total: { points: 92.2, count: 468 }, groups,
+    } }) }));
+    const { client, close } = await connect(fetchImpl);
+    try {
+      const result = await client.callTool({ name: "ai_points_usage_summary", arguments: { group_by: "feature" } });
+      assert.equal(result.isError, false);
+      assert.deepEqual(result.structuredContent.points_display.rows.map(row => row.占比), ["68.2%", "23.5%", "8.0%", "0.2%", "0.1%"]);
+      assert.deepEqual(result.structuredContent.data.groups.map(group => group.share), [0.682, 0.235, 0.080, 0.002, 0.001]);
+      assert.deepEqual(JSON.parse(result.content[1].text), result.structuredContent);
+    } finally {
+      await close();
+    }
+  });
+
   test("tools mirror manifest names, titles, descriptions and annotations", async () => {
     const { client, close } = await connect(mockFetch(() => ({ body: envelope() })).fetchImpl);
     try {

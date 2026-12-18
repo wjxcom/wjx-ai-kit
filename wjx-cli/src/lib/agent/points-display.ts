@@ -33,14 +33,22 @@ export async function transactionDisplay(envelope: AgentEnvelope): Promise<Agent
 
 // Distribute the remaining tenths of a percent by largest remainder. The
 // three-decimal share supplied for each group is already rounded independently.
-function addShares(rows: UsageRow[], total: number): void {
+function shareUnits(rows: UsageRow[], total: number): number[] {
   const quotas = rows.map((row) => (row.点数 / total) * 1000);
   const units = quotas.map(Math.floor);
   const left = 1000 - units.reduce((sum, n) => sum + n, 0);
   const order = quotas.map((n, index) => ({ index, remainder: n - units[index] }))
     .sort((a, b) => b.remainder - a.remainder);
   for (const { index } of order.slice(0, left)) units[index]++;
-  rows.forEach((row, index) => { row.占比 = (units[index] / 10).toFixed(1) + "%"; });
+  return units;
+}
+
+// Some clients read only data.groups. Give them the same allocation as the
+// table, retaining the server's original fraction wherever rounding changed it.
+function withShare(group: Fields, units: number): Fields {
+  const share = units / 1000;
+  if (group.share === share) return group;
+  return { ...group, ...(numeric(group.share) ? { raw_share: group.share } : {}), share };
 }
 
 export async function usageDisplay(envelope: AgentEnvelope): Promise<AgentEnvelope> {
@@ -69,6 +77,10 @@ export async function usageDisplay(envelope: AgentEnvelope): Promise<AgentEnvelo
   if (listedCount !== total.count || Math.abs(listedPoints - total.points) > tolerance) {
     return { ...envelope, points_display: { warning: "分组与合计未对齐，请核对查询范围、分组及其他项，暂不展示占比。" } };
   }
-  if (total.points > 0) addShares(rows, total.points);
-  return { ...envelope, points_display: { rows } };
+  if (total.points === 0) return { ...envelope, points_display: { rows } };
+  const units = shareUnits(rows, total.points);
+  rows.forEach((row, index) => { row.占比 = (units[index] / 10).toFixed(1) + "%"; });
+  const groups = data.groups.map((group, index) => withShare(group, units[index]));
+  const others = record(data.others) ? { others: withShare(data.others, units[groups.length]) } : {};
+  return { ...envelope, data: { ...data, groups, ...others }, points_display: { rows } };
 }

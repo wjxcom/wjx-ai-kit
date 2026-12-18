@@ -141,7 +141,8 @@ wjx agent logout
 - 题目历史版本：`content get --content-format full` 的 `data.editing.history` 只有最新 20 个，更早的用 `content history` 翻页（`--before-version` 传上一页的 `data.next_before_version`），`version` 用于 `content restore`。
 - 分析数据：`analysis prepare` 的 `auto` 与 `async` 都立即返回。已有结果时为 `ready`，否则按回包的 `task_id` 用 `analysis get --task-id` 查看进度。默认只返回远端压缩包信息；加 `--download-dir` 保存后核对 `analysis_files.status` 和 `analysis_files.paths`。获取链接需要 `response:export`。
 - AI 主页：`homepage create --file page.html` 把完整的 HTML 页面建成草稿（访问者打不开）。还没发布过的草稿用 `homepage update` 整页替换（`--if-match` 取自 `homepage get --no-html` 或上次回包的 `data.if_match`）。`homepage publish` 对外发布，发布前有 AI 内容审核并扣 AI 点数；带 `--file` 与 `--if-match` 发布新版本，带 `--version-id` 把 `homepage versions` 列出的历史版本放回线上。审核还没出结论（`AI_REVIEW_PENDING`）时按回包的等待时间原样自动重试，接着等同一次审核、不重复扣点。
-- `points get` 查 AI 点数余额。`points transactions` 分页查交易，`points_display.summary` 含“指标”和“点数”两列。`points usage` 按功能、问卷、操作人、日期或来源汇总消费，展示用的 `points_display.rows` 含其他组的笔数。消费总点数大于零且分组与总计一致时，展示占比分配舍入尾差后合计 100%。原始数据保存在 `data`。不指定时间时默认本月，实际区间见 `data.range`。
+- `points get` 查 AI 点数余额。`points transactions` 分页查交易，`points_display.summary` 含“指标”和“点数”两列。`points usage` 按功能、问卷、操作人、日期或来源汇总消费，展示用的 `points_display.rows` 含其他组的笔数。不指定时间时默认本月，实际区间见 `data.range`。
+- 消费总点数大于零且各组点数、笔数与合计一致时，CLI 和本地 MCP 将舍入尾差分配到各组。`data.groups[].share` 和 `data.others.share`（如有）与 `points_display.rows` 一致，按一位小数显示合计 100.0%。点数和笔数保持原值；调整过的比例在同一组的 `raw_share` 中保留接口原值，仅供核对。
 - 图库与多媒体素材库：`asset upload` 一律先申请直传，把文件直传到 OSS 后自动登记，返回 `asset_id`，修改题目时按它引用；登记没完成时按回包提示用 `asset complete <upload_id>` 补登记。
   - 图片（png、jpg、gif、webp，不超过 10 MB）进图库，即问卷星网页 AI 主页等页面“图库选择”里的那个图库；`asset gallery` 分页列出图库里的图片，`asset import <网址>` 按公网 https 网址导入一张图片到图库。
   - `status: ready` 表示图片已登记。上传、补登记、导入或查询单张图片时，CLI 和本地 MCP 会尝试匿名读取默认图库域名的图片。只有 `url_status: verified` 表示本次读到了图片文件头。`unavailable` 表示返回了错误或非图片内容，`unverified` 表示未能验证（例如自定义域名或网络超时）。后两种情况请按 `asset_id` 引用，无需重新上传。图库列表不逐张核验，可用 `wjx agent asset get <asset_id>` 单独检查。
