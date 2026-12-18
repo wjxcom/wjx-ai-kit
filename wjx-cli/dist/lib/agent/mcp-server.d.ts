@@ -11,7 +11,7 @@ export declare const MCP_MANIFEST_TIMEOUT_MS = 5000;
  * internal steps of it.
  */
 export declare const LOCAL_ASSET_UPLOAD_TOOL = "asset_upload";
-/** One tool per manifest operation; names, titles, descriptions and annotations come from the manifest. */
+/** One tool per manifest operation; keep the service's schemas and annotations. */
 export declare function buildAgentMcpTools(manifest: AgentManifest): Tool[];
 /**
  * structuredContent is the envelope as-is. content mirrors the remote MCP endpoint (Wjx.AgentApi AgentMcpResult):

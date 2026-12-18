@@ -14,7 +14,8 @@ import type { RuntimeStreams } from "../runtime/streams.js";
 import type { RequestPlan } from "../runtime/types.js";
 import { assetUploadArgs, assetUploadPreview, finishAssetUpload, inspectAssetFile } from "./asset-upload.js";
 import { runBrowserConfirmedWrite } from "./browser-confirmation.js";
-import { agentTokenSetup } from "./credentials.js";
+import { agentTokenSetup, resolveAgentToken } from "./credentials.js";
+import { withPublishGuidance } from "./failures.js";
 import { AgentInputError, acceptsIdempotencyKey, buildAgentRequest, executeAgentOperation, getAgentBaseUrl, getAgentTimeoutMs, MAX_AGENT_RETRIES, toDryRunPlan } from "./client.js";
 import { AGENT_EXIT_CODES, agentExitCode, type AgentEnvelope } from "./envelope.js";
 import { findAgentOperation, loadBundledAgentManifest } from "./manifest.js";
@@ -59,6 +60,27 @@ function mapExamCorrectAnswers(question: Fields): void {
   if (!EXAM_CHOICE_TYPES.has(String(question.qtype)) || question.correctselect === undefined) return;
   const answers = Array.isArray(question.correctselect) ? question.correctselect : [question.correctselect];
   question.correctselect = answers.map((answer) => examCorrectChoice(answer, question.select, question.title));
+}
+
+/** Cross-check an explicit JSONL title after an OpenAPI write. Never replay the update. */
+export async function checkAgentSurveyTitle(surveyId: string, title: string): Promise<string | undefined> {
+  const { token } = resolveAgentToken();
+  if (!token) return;
+  const operation = findAgentOperation(loadBundledAgentManifest(), "survey_get");
+  const unconfirmed = "未能从智能体 API 核实同一问卷的标题。请稍后重新查询，勿重复提交更新。";
+  if (operation?.method !== "GET") return unconfirmed;
+  try {
+    const { envelope } = await executeAgentOperation(operation, { survey_id: surveyId }, {
+      baseUrl: getAgentBaseUrl(), token, timeoutMs: Math.min(getAgentTimeoutMs(), 5000), maxRetries: 0,
+    });
+    // OpenAPI-only users can update a survey without granting their PAT read access.
+    if (!envelope.ok && ["INSUFFICIENT_SCOPE", "PERMISSION_DENIED"].includes(envelope.code)) return;
+    const data = object(envelope.data);
+    if (!envelope.ok || String(data.survey_id) !== surveyId || typeof data.title !== "string") return unconfirmed;
+    if (data.title !== title) return "OpenAPI 读回成功，但智能体 API 的问卷标题与 --title 不一致。请核对问卷和站点，勿重复提交更新。";
+  } catch {
+    return unconfirmed;
+  }
 }
 
 /** The same eligibility predicate selects the PAT channel and the OpenAPI migration hint. */
@@ -246,7 +268,8 @@ export async function executeLegacyAgent({ command, input, options, token, siteB
           interactive, input: streams.stdin, output: interactive ? streams.stderr : new Writable({ write(_chunk, _encoding, done) { done(); } }) });
         return dataOf(result.envelope);
       }
-      const data = dataOf((await executeAgentOperation(op, args, opts)).envelope);
+      const { envelope } = await executeAgentOperation(op, args, opts);
+      const data = dataOf(withPublishGuidance(envelope, name, { baseUrl: siteBaseUrl }));
       if (!readOrPreview) wrote = true;
       return data;
     };

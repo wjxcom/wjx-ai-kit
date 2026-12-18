@@ -66,13 +66,29 @@ export async function homepageVersionsDisplay(envelope) {
             })),
         } };
 }
+export async function surveyListDisplay(envelope) {
+    const data = envelope.data;
+    if (!envelope.ok || !record(data) || !Array.isArray(data.items) || "survey_display" in envelope)
+        return envelope;
+    return { ...envelope, survey_display: {
+            rows: data.items.filter(record).map(item => ({
+                问卷ID: item.survey_id ?? "未返回",
+                ...(item.title != null ? { 标题: item.title } : {}),
+                ...(item.status != null ? { 状态: item.status } : {}),
+                ...(item.response_count != null ? { 答卷数: item.response_count } : {}),
+            })),
+        } };
+}
 export async function themesDisplay(envelope) {
     const data = envelope.data;
     if (!envelope.ok || !record(data) || !Array.isArray(data.themes) || "themes_display" in envelope)
         return envelope;
     return { ...envelope, themes_display: {
             rows: data.themes.filter(record).map(theme => ({
-                主题ID: theme.theme_id, 名称: theme.name, 所属问卷ID: theme.survey_id || "未关联", 创建时间: theme.created_at,
+                ...(theme.theme_id != null ? { 主题ID: theme.theme_id } : {}),
+                ...(theme.name != null ? { 名称: theme.name } : {}),
+                所属问卷ID: theme.survey_id || "未关联",
+                ...(theme.created_at != null ? { 创建时间: theme.created_at } : {}),
             })),
         } };
 }

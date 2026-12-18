@@ -4,6 +4,7 @@ import { startFixture } from "./fixtures/http-fixture.mjs";
 
 const keep = 'if "1::1" then show "3";';
 const jump = 'jump from "1" option "1" to "3";';
+const readBackJump = 'if "1::2" then jump from "1" option "2" to "3";';
 const ref = 'reference options from "1" to "2";';
 const random = 'random rows on "5" raw "true";';
 const block = (...rules) => "logic {\n  " + rules.join("\n  ") + "\n};";
@@ -115,9 +116,21 @@ test("deleting the exact jump, reference and random rules clears only their asso
   assert.equal(f.writes(),1);
 });
 
+test("deleting the exact option jump copied from Agent logic get clears only that option", async t => {
+  const f = await setup(t, block(keep, readBackJump), block(keep));
+  const result = await f.run(deletion(readBackJump));
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(JSON.parse(f.calls()[2].body).operations, [
+    { op: "update_option", index: 1, option: 2, set: { jump: null } },
+  ]);
+  assert.equal(f.writes(), 1);
+  assert.deepEqual(f.calls().filter(r => r.path.endsWith("/logic")).map(r => r.method), ["GET", "GET"]);
+});
+
 test("stale, unsupported, mixed or duplicate removals and untranslatable title changes never write", async t => {
   const f = await setup(t,block(keep),block());
   for (const logic of [deletion(jump),deletion(jump,jump),block("delete "+jump, keep),
+    deletion('if "1::2" then jump from "1" option "3" to "3";'),
     deletion('reference answer from "1" to "2";'),block("delete all;")]) {
     assert.equal((await f.run(logic)).exitCode,2);
   }

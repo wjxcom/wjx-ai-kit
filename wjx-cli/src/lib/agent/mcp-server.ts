@@ -12,11 +12,10 @@ import { isAbsolute } from "node:path";
 import { CLI_CLIENT_NAME, CLI_CLIENT_VERSION } from "../client-info.js";
 import { uploadAssetFile } from "./asset-upload.js";
 import { AgentInputError, executeAgentOperation, getAgentBaseUrl, getAgentTimeoutMs } from "./client.js";
-import { agentTokenSetup, resolveAgentToken, savedTokenProblem } from "./credentials.js";
+import { agentTokenSetup, resolveAgentToken, savedTokenProblem, SUB_ACCOUNT_LOGIN_HINT } from "./credentials.js";
 import { envelopeText, type AgentEnvelope } from "./envelope.js";
-import { usageDisplay } from "./points-display.js";
-import { appearanceDisplay, homepageVersionsDisplay } from "./survey-display.js";
-import { confirmationHint, errorEnvelope, missingTokenEnvelope } from "./failures.js";
+import { AGENT_COMMAND_BINDINGS } from "./bindings.js";
+import { confirmationHint, errorEnvelope, missingTokenEnvelope, withPublishGuidance } from "./failures.js";
 import {
   findAgentOperation,
   operationInputSchema,
@@ -75,17 +74,22 @@ const LOCAL_ASSET_UPLOAD_SCHEMA = {
   },
 };
 
-/** One tool per manifest operation; names, titles, descriptions and annotations come from the manifest. */
+function toolDescription(operation: AgentOperation): string {
+  if (operation.name === LOCAL_ASSET_UPLOAD_TOOL) return LOCAL_ASSET_UPLOAD_DESCRIPTION;
+  if (operation.name === "gallery_image_list") {
+    return "分页列出当前账号的图库图片，按 asset_id 引用。链接未逐张验证，先调用 asset_get，只有 url_status 为 verified 时才展示链接。";
+  }
+  const text = operation.description ?? operation.title ?? operation.name;
+  return operation.name === "survey_create" ? `代建时 survey.owner 填子账号登录名。${SUB_ACCOUNT_LOGIN_HINT}\n${text}` : text;
+}
+
+/** One tool per manifest operation; keep the service's schemas and annotations. */
 export function buildAgentMcpTools(manifest: AgentManifest): Tool[] {
   return manifest.operations
     .map((operation) => ({
       name: operation.name,
       ...(operation.title ? { title: operation.title } : {}),
-      description: operation.name === LOCAL_ASSET_UPLOAD_TOOL
-        ? LOCAL_ASSET_UPLOAD_DESCRIPTION
-        : operation.name === "gallery_image_list"
-          ? "分页列出当前账号的图库图片，按 asset_id 引用。链接未逐张验证，先调用 asset_get，只有 url_status 为 verified 时才展示链接。"
-          : operation.description ?? operation.title ?? operation.name,
+      description: toolDescription(operation),
       inputSchema: (operation.name === LOCAL_ASSET_UPLOAD_TOOL
         ? LOCAL_ASSET_UPLOAD_SCHEMA
         : operationInputSchema(operation, manifest)) as Tool["inputSchema"],
@@ -179,13 +183,13 @@ async function callOperation(
       return await uploadAssetFile(args.file_path, request, manifest, options, uploadId);
     }
     const result = await executeAgentOperation(operation, args, options);
-    // MCP bypasses the CLI's afterResult hook. Format before serializing either MCP representation.
-    if (result.envelope.ok) {
-      if (operation.name === "ai_points_usage_summary") return await usageDisplay(result.envelope);
-      if (operation.name === "ai_homepage_versions") return await homepageVersionsDisplay(result.envelope);
-      if (operation.name === "survey_settings_get") return await appearanceDisplay(result.envelope);
-    }
-    return result.envelope;
+    // Use the same presentation as the CLI, without forwarding local-only options
+    // such as downloadDir. The homepage label lookup needs the original survey ID.
+    if (!result.envelope.ok) return withPublishGuidance(result.envelope, operation.name, { env });
+    const binding = AGENT_COMMAND_BINDINGS.find(item => item.operation === operation.name);
+    return binding?.afterResult
+      ? await binding.afterResult(result.envelope, { survey_id: args.survey_id }, manifest, options)
+      : result.envelope;
   } catch (error) {
     return errorEnvelope(error, { isWrite });
   }

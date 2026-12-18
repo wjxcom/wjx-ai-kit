@@ -180,11 +180,52 @@ test("file updates override the JSONL title and verify a multi-blank prompt thro
   await writeFile(file, [
     { qtype: "问卷基础信息", title: "文件中的标题" }, { qtype: "多项填空", title: "姓名：___ 电话：___" },
   ].map(JSON.stringify).join("\n"));
-  const result = await fixture.run(["--yes", "survey", "update", "--vid", "42", "--file", file, "--title", "命令覆盖标题", "--allow-breaking-changes"]);
+  const result = await fixture.run(["--yes", "survey", "update", "--vid", "42", "--file", file, "--title", "命令覆盖标题", "--allow-breaking-changes", "--no-publish"]);
   assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(JSON.parse(result.stdout).data.outcome, "verified");
   assert.equal(survey.title, "命令覆盖标题");
+  const update = JSON.parse(fixture.requests()[1].body);
+  assert.equal(update.title, "命令覆盖标题");
+  assert.equal(JSON.parse(update.surveydatajson.split("\n")[0]).title, update.title);
+  assert.equal(update.publish, false);
   assert.deepEqual(fixture.requests().map(r => JSON.parse(r.body).action), ["1000001", "1000109", "1000001"]);
+});
+
+test("a JSONL title override is not verified when OpenAPI and Agent read back different titles", async t => {
+  const original = "QA原始标题", requested = "QA命令标题";
+  const survey = { vid: 42, status: 0, atype: 1, title: original, questions: [
+    { q_type: 6, q_subtype: 6, q_title: "姓名：___ 电话：___", gap_count: 2, is_requir: true },
+  ] };
+  let displayTitle = original;
+  const fixture = await startFixture({
+    env: { WJX_TOKEN: "test-pat", WJX_API_KEY: "test-api" },
+    response: ({ request }) => {
+      if (request.path === "/agent/v1/capabilities") return { ok: true, code: "OK", data: {
+        account: { is_sub_account: false }, token: { scopes: ["account:read", "survey:read"] },
+      } };
+      if (request.path === "/agent/v1/surveys/42") return { ok: true, code: "OK", data: { survey_id: "42", title: displayTitle } };
+      const body = JSON.parse(request.body);
+      if (body.action === "1000001") return { result: true, data: survey };
+      survey.title = JSON.parse(body.surveydatajson.split("\n")[0]).title;
+      return { result: true, data: { status: "Success", hasChanges: true } };
+    },
+  });
+  t.after(() => fixture.close());
+  const file = resolve(fixture.tempDir, "control.jsonl");
+  await writeFile(file, [{ qtype: "问卷基础信息", title: "QA文件标题" },
+    { qtype: "多项填空", title: survey.questions[0].q_title }].map(JSON.stringify).join("\n"));
+  const args = ["--yes", "survey", "update", "--vid", "42", "--allow-breaking-changes", "--no-publish", "--file", file, "--title", requested];
+  const mismatch = await fixture.run(args);
+  assert.equal(mismatch.exitCode, 1, mismatch.stdout);
+  const problem = JSON.parse(mismatch.stderr).error;
+  assert.equal(problem.outcome, "unknown");
+  assert.match(problem.warnings.join(" "), /标题与 --title 不一致/);
+  assert.equal(fixture.requests().filter(r => r.body && JSON.parse(r.body).action === "1000109").length, 1);
+  assert.equal(fixture.requests().at(-1).headers.authorization, "Bearer test-pat");
+  displayTitle = requested;
+  const matches = await fixture.run(args);
+  assert.equal(matches.exitCode, 0, matches.stderr);
+  assert.equal(JSON.parse(matches.stdout).data.outcome, "verified");
 });
 
 test("logic-only updates stop before a write if the selected matrix child is missing", async () => {

@@ -1,5 +1,11 @@
 import { type AgentTokenResolution } from "./credentials.js";
 import { type AgentEnvelope } from "./envelope.js";
+/** Preserve the server's diagnosis: changing a PAT cannot grant an account management rights. */
+export declare function withPublishGuidance(envelope: AgentEnvelope, operation: string, options?: {
+    env?: NodeJS.ProcessEnv;
+    profile?: string;
+    baseUrl?: string;
+}): AgentEnvelope;
 /** No usable Agent API token; the OpenAPI ApiKey is deliberately not a fallback. */
 export declare function missingTokenEnvelope(credential: AgentTokenResolution, isWrite: boolean, scope?: string, env?: NodeJS.ProcessEnv, profile?: string): AgentEnvelope;
 export interface ErrorEnvelopeOptions {

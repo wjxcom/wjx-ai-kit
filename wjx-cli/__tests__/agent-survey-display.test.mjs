@@ -77,6 +77,14 @@ test("appearance omits empty and unconfirmed items, keeps real reviews and inher
   assert.equal(requests().length, 2);
 });
 
+test("survey list labels IDs and keeps zero counts without publishing shortcut links in the display", async t => {
+  const data = { items: [{ survey_id: "42", title: "标题", status: "draft", response_count: 0, links: { activity_url: "https://example.invalid" } }], has_more: true };
+  const { run } = await fixtureFor(t, () => data);
+  const reply = await run("survey", "list");
+  assert.deepEqual(reply.data, data);
+  assert.deepEqual(reply.survey_display.rows, [{ 问卷ID: "42", 标题: "标题", 状态: "draft", 答卷数: 0 }]);
+});
+
 test("official appearance with a PC logo does not imply anything about absent mobile or background images", async t => {
   const data = {
     survey_id: "225514", ai_theme: { current_appearance: "official", theme: null },

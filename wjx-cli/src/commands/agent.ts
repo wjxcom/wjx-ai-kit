@@ -2,7 +2,7 @@ import type { Command, CommanderError } from "commander";
 import { CliErrorHandled } from "../lib/errors.js";
 import { findAgentCommandBinding, type AgentCommandBinding } from "../lib/agent/bindings.js";
 import { AgentInputError, AGENT_BASE_URL_ENV, DEFAULT_AGENT_BASE_URL } from "../lib/agent/client.js";
-import { AGENT_TOKEN_ENV } from "../lib/agent/credentials.js";
+import { AGENT_TOKEN_ENV, SUB_ACCOUNT_LOGIN_HINT } from "../lib/agent/credentials.js";
 import { errorEnvelope } from "../lib/agent/failures.js";
 import { findAgentOperation, loadBundledAgentManifest } from "../lib/agent/manifest.js";
 import {
@@ -23,7 +23,7 @@ const AGENT_HELP = `
   结果信封以 JSON 写到 stdout，失败时同样写到 stdout（其他 wjx 命令把失败写到 stderr）。
   信封字段：ok、code、message、write_state、retryable、retry_after_seconds、data、
   previews、errors、warnings、next_actions、request_id、error_id（服务端记了错误日志时的编号，联系客服时提供）；空字段不输出。
-  wjx agent mcp 的 stdout 只用于 MCP 协议，启动失败信息写到 stderr。
+  wjx agent mcp 的 stdout 只用于 MCP 协议，启动失败信息写到 stderr；加 --cursor-config 只输出 Cursor 配置。
 
 退出码（仅 wjx agent 命令组）：
   0 成功；2 需修正输入；3 需重新授权；4 可重试（自动重试已用尽）；
@@ -197,6 +197,7 @@ function surveyCreateHelp(): string {
   全部题目一次提交；survey.type 取 survey、assessment、vote、exam、form、democratic_review 或 checkin，缺省 survey。
   活动签到 checkin 的 questions 写 []，题目由签到设置生成。企业主账号代子账号建卷时填写 survey.owner
   （子账号登录名，需 survey:delegate 权限），给自己建卷时省略。
+  ${SUB_ACCOUNT_LOGIN_HINT}例如 "owner": "qw$demo¤1234"。
 
 直接创建即可，不需要先 --validate-only 或 capabilities：校验不通过时不会创建任何问卷，
 并一次列出全部问题（path 定位、fix 给改法、example 是正确写法），改完重新提交一次即可。
@@ -278,6 +279,7 @@ export function registerAgentCommands(program: Command): void {
     .option("--confirm-token <token>", "开启了发布验证时：上次回包（CONFIRMATION_REQUIRED）的 data.confirm_token，用户在网页确认后带上（见下方）")
     .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
     .addHelpText("after", PUBLISH_CONFIRM_HELP)
+    .addHelpText("after", "代建权限不等于发布权限。发布需要 survey:publish 和该问卷的管理权限。若当前账号无权管理，请按 next_actions 由问卷所属账号配置自己的 AgentToken。")
     .action(async (surveyId: string, _opts, cmd: Command) => {
       await runAgentOperationCommand(program, cmd, publish, { survey_id: surveyId });
     });
@@ -396,6 +398,28 @@ export function registerAgentCommands(program: Command): void {
     .option("--file <path>", "包含本次 logic { ... }; 模块的 DSL 文件")
     .option("--if-match <version>", "logic get 返回的当前 version")
     .option("--validate-only", "仅预演并列出变化，确认后用相同 DSL 和版本正式提交"), "agent.survey.logic.set", "survey_id");
+  const source = survey.command("source").description("自定义来源、协作员与密码分发");
+  bind(source.command("list").description("查询来源、答卷数及权限")
+    .option("--page <n>", "页码，从 1 开始")
+    .option("--page-size <n>", "每页 1–500 条，默认 100"), "agent.survey.source.list", "survey_id");
+  bind(source.command("create").description("添加来源，重名时先请用户决定新名称")
+    .option("--file <path>", "JSON 对象：{\"names\":[\"教师\",\"学生\"]}")
+    .option("--validate-only", "仅预演，不写入"), "agent.survey.source.create", "survey_id");
+  bind(source.command("delete").description("删除未收到答卷的来源，不可撤销；先预演，经确认后再提交")
+    .option("--file <path>", "JSON 对象：{\"source_ids\":[1,2]}，一次最多 200 个")
+    .option("--validate-only", "仅预演，不写入"), "agent.survey.source.delete", "survey_id");
+  bind(source.command("handler-set").description("修改协作员权限；先预演，经确认后再提交")
+    .option("--file <path>", "JSON 对象：仅含 view_stat、view_summary、modify_answer、modify_remarks 中要变更的布尔值")
+    .option("--validate-only", "仅预演，不写入"), "agent.survey.source.handler-set", "survey_id");
+  bind(source.command("password-set").description("设置来源结果查看密码和权限；先预演，经确认后再提交")
+    .option("--file <path>", "JSON 对象：passwords 为含 source_id、password 的数组；generate 及查看和修改权限为布尔值。密码只写入本地文件")
+    .option("--validate-only", "仅预演，不写入"), "agent.survey.source.password-set", "survey_id");
+  bind(source.command("features-set").description("设置来源链接限制及标题显示；先预演，经确认后再提交")
+    .option("--file <path>", "JSON 对象：仅含 only_from_source_link、source_name_in_title 中要变更的布尔值")
+    .option("--validate-only", "仅预演，不写入"), "agent.survey.source.features-set", "survey_id");
+  const predefine = survey.command("predefine-params").description("预填问卷的链接参数");
+  bind(predefine.command("get").description("查询预定义参数，先检查 available 是否可用"),
+    "agent.survey.predefine-params.get", "survey_id");
   bind(quota.command("get").description("读取问卷配额和版本"), "agent.survey.quota.get", "survey_id");
   bind(quota.command("set").description("替换整份配额规则，空数组删除全部配额")
     .option("--file <path>", "含 quotas 数组的 JSON 文件")
@@ -403,7 +427,7 @@ export function registerAgentCommands(program: Command): void {
     .option("--validate-only", "校验并预演，不写入"), "agent.survey.quota.set", "survey_id");
   bind(report.command("get").description("查询逐题统计或交叉分析")
     .option("--kind <kind>", "statistics 或 cross")
-    .option("--topic <n>", "逐题统计的题号")
+    .option("--topic <n>", "指定 --kind statistics 时必填，每次返回一道题的统计结果")
     .option("--x-questions <list>", "自变量题号，逗号分隔")
     .option("--group-by <dimension>", "交叉分析的系统分组，与 --x-questions 二选一")
     .option("--y-questions <list>", "因变量题号，逗号分隔")
@@ -749,6 +773,7 @@ export function registerAgentCommands(program: Command): void {
   agent
     .command("mcp")
     .description("启动本地 stdio MCP 服务器：每个智能体 API 操作对应一个工具")
+    .option("--cursor-config", "输出不含凭据的 Cursor mcp.json 配置。合并到 mcpServers 后启用 wjx-cli，自动读取已保存的 AgentToken")
     .action(async (_opts, cmd: Command) => {
       await runAgentMcp(program, cmd);
     });

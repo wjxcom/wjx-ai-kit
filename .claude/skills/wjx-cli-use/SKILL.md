@@ -53,6 +53,14 @@ OpenAPI 的默认域名是 `www.wjx.cn`。私有化部署使用同域名的 ApiK
 
 用 `wjx agent capabilities` 查看当前账号与令牌的可用能力。AgentToken 和 ApiKey 的权限相互独立，调整一方的授权不会改变另一方的权限，也不能从一方的授权推断另一方能否执行操作。身份不明时先核实操作者身份，不要根据本地存在 ApiKey 或已选 `--profile` 判断账号类型。写入超时、断线或结果不确定时，先查询实际状态，不要换凭据重复提交。根据[快速路由](#快速路由)选择操作，题型或字段不明确时查看对应命令的 `--help`。
 
+Cursor 首次配置本地 MCP：保存 AgentToken 后，运行 `wjx agent mcp --cursor-config`，把输出中的 `wjx-cli` 合并到用户级 `~/.cursor/mcp.json` 或项目级 `.cursor/mcp.json` 的 `mcpServers`。自定义站点先设置 `WJX_AGENT_BASE_URL` 和 `WJX_BASE_URL`。在 Cursor 中启用或重载 `wjx-cli`，调用 `capabilities_get` 核验；宿主会启动本机服务并读取已保存的 AgentToken。不要将令牌写入配置，ApiKey 不能替代 AgentToken。
+
+若 Cursor 的某个 MCP 入口显示 `Authenticating` 或 `Skipped authentication`，先核对所选入口和认证方式。用户要求实时查询时，可用同一站点、同一账号的本地 `wjx-cli` MCP 或 `wjx agent` 命令重新执行只读请求。不能把历史对话当作本次结果；无法查询时说明实际失败原因。写入结果未知时先核对状态，不要自动重发。
+
+子账号完整登录名里的 `qw$` 是企业微信等账号的前缀，`¤数字` 是企业编号后缀，不是登录密码。用户提供完整登录名时原样传给 `survey.owner` 或 `--creater`，PowerShell 参数用单引号。即使列表只显示短名，也不要自行拆分、推断或索取密码。企业主账号代建需要 `survey:delegate`，问卷归子账号。
+
+代建不等于有权发布。发布失败时按实际错误和 `next_actions` 说明原因，不要断言所有主账号都只能发布自己的问卷。找不到问卷时先核对编号、站点和账号。若当前账号无权管理子账号的问卷，换同一账号的令牌不能扩大管理权限。请所属子账号本人打开返回的令牌页，新建勾选“发布和暂停问卷”（`survey:publish`）的 AgentToken，在自己的终端执行 `wjx agent login`，再用 `wjx agent capabilities` 核对账号和权限。令牌过期或缺少发布权限时由有权账号按上述步骤更新。不要代换凭据、生成 SSO 链接或自动重发发布请求。
+
 需要自动选择凭据时，优先使用对应的 `wjx survey` 或 `wjx response count` 命令。查看 JSON 的 `channel`，`agent_api` 表示使用 AgentToken，`openapi` 表示已切换到 ApiKey。显式 `wjx agent` 命令使用智能体 API，`wjx api` 指定 OpenAPI。
 
 - 用 `wjx agent survey create --file survey.json` 提交一个 JSON 对象，传入 `survey` 和 `questions`。创建或复制问卷、创建 AI 主页都得到草稿。用户明确要求发布时再执行相应的 `publish`。返回链接取自服务端的 `links` 或 `previews`。

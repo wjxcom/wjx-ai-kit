@@ -1561,7 +1561,7 @@
       "risk": "write_draft",
       "idempotency": "survey_job",
       "supports_dry_run": false,
-      "description": "用户要分析某份问卷的答卷数据时调用：准备逐题频数统计、开放题与人口学变量清单，并生成整份答卷的 CSV 下载链接（24 小时有效；下载链接另需 response:export 权限，没有时回包不带它）。准备在后台进行，本次请求不等待：数据已可用时直接返回 status=ready；否则返回 status=preparing 与 task_id（概况与逐题统计通常已可读取），按 next_actions 的 after_seconds 调用 survey_analysis_get 查看进度，不要重复调用本操作。重复调用是安全的：数据可用时直接返回已有结果，有任务在跑时复用它。refresh=true 只在用户说数据不对、要最新数据时使用。不改问卷、不影响答题者；版本需支持深度研究，至少 5 份有效答卷。",
+      "description": "用户要分析某份问卷的答卷数据时调用：准备逐题频数统计、开放题与人口学变量清单，并生成整份答卷的 CSV 下载链接（24 小时有效；下载链接另需 response:export 权限，没有时回包不带它）。准备在后台进行，本次请求不等待：数据已可用时直接返回 status=ready；否则返回 status=preparing 与 task_id（概况与逐题统计通常已可读取），按 next_actions 的 after_seconds 调用 survey_analysis_get 查看进度，不要重复调用本操作。重复调用是安全的：数据可用时直接返回已有结果，有任务在跑时复用它。refresh=true 只在用户说数据不对、要最新数据时使用。不改问卷、不影响答题者；至少 5 份有效答卷。",
       "params": {
         "path": [
           "survey_id"
@@ -1598,7 +1598,6 @@
         "REQUEST_INVALID",
         "SURVEY_NOT_FOUND",
         "PERMISSION_DENIED",
-        "PLAN_UPGRADE_REQUIRED",
         "SURVEY_STATE_CONFLICT",
         "OPERATION_REJECTED",
         "OPERATION_IN_PROGRESS",
@@ -2364,6 +2363,358 @@
         "RATE_LIMITED",
         "SERVICE_UNAVAILABLE",
         "WRITE_OUTCOME_UNKNOWN",
+        "INTERNAL_ERROR"
+      ]
+    },
+    {
+      "name": "survey_source_list",
+      "title": "查询问卷的自定义来源",
+      "method": "GET",
+      "path": "/agent/v1/surveys/{survey_id}/sources",
+      "scope": "survey:read",
+      "risk": "read",
+      "idempotency": "none",
+      "supports_dry_run": false,
+      "description": "读取问卷的自定义来源（网页“发送问卷 › 自定义来源和调研员”）。每个来源有编号 source_id、名称 name、专属填写链接 link、按来源看的统计页 report_url，以及已收到的有效答卷数 answer_count。用户要把同一份问卷按人群或渠道分开发放、分开统计时用；添加用 survey_source_create，删除用 survey_source_delete。有效答卷超过 10 万，或问卷用了密码列表、短信验证时不统计各来源答卷数（answer_count_available 为 false，items 里没有 answer_count，同网页）。按编号从小到大分页，page_size 最大 500。handler_permissions 是协作员（调研员）的权限与已指派协作员的来源数，修改用 survey_source_handler_set。password_share 是密码分发（按来源凭密码查看结果，不是答题密码）的查看权限、已设密码的来源数与登录地址 share_url，各来源有没有密码见 password_set；不返回密码本身，设置、清除或生成密码用 survey_source_password_set。features 是来源列表下方两个勾选的当前值（只允许从自定义来源链接访问、自定义来源名称显示在问卷标题中），修改用 survey_source_features_set。",
+      "params": {
+        "path": [
+          "survey_id"
+        ],
+        "query": [
+          "page",
+          "page_size"
+        ]
+      },
+      "input_schema": {
+        "$ref": "#/schemas/SurveySourceListInput"
+      },
+      "output_schema": {
+        "$ref": "#/schemas/Envelope"
+      },
+      "data_schema": {
+        "$ref": "#/schemas/SurveySourceListResult"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "errors": [
+        "REQUEST_INVALID",
+        "SURVEY_NOT_FOUND",
+        "PERMISSION_DENIED",
+        "AUTH_REQUIRED",
+        "TOKEN_EXPIRED",
+        "INSUFFICIENT_SCOPE",
+        "ACCOUNT_UNAVAILABLE",
+        "RATE_LIMITED",
+        "SERVICE_UNAVAILABLE",
+        "INTERNAL_ERROR"
+      ]
+    },
+    {
+      "name": "survey_source_create",
+      "title": "添加自定义来源",
+      "method": "POST",
+      "path": "/agent/v1/surveys/{survey_id}/sources",
+      "scope": "survey:write",
+      "risk": "write_draft",
+      "idempotency": "survey_claim",
+      "supports_dry_run": true,
+      "description": "给问卷添加自定义来源（同网页“添加来源”“批量添加”）：names 写一个或多个来源名称，每个来源得到一条专属填写链接，答卷按来源分开统计。名称不超过 30 个字符，不能含英文小括号；本次请求里重复的名称只添加一次，列在 data.skipped。和已有来源重名（不区分大小写）时整批不添加，回 OPERATION_REJECTED（同网页“此名称已经存在，不能再添加”）：把重名的名称告诉用户、由用户决定换成什么名称，不要自行加数字或后缀改名。问卷所属账号是企业版才能添加；不是尊享版时来源总数有上限（默认 100 个），超出时整批不添加。只新增来源，不改题目和设置，不影响已有链接。要只允许从来源链接访问、把来源名称显示在问卷标题中，用 survey_source_features_set。结果未知时先用 survey_source_list 核对，只重新提交还没添加上的名称（已添加的再提交会因重名被拒）。",
+      "params": {
+        "path": [
+          "survey_id"
+        ],
+        "body": [
+          "names",
+          "dry_run"
+        ]
+      },
+      "input_schema": {
+        "$ref": "#/schemas/SurveySourceCreateInput"
+      },
+      "output_schema": {
+        "$ref": "#/schemas/Envelope"
+      },
+      "data_schema": {
+        "$ref": "#/schemas/SurveySourceCreateResult"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "errors": [
+        "REQUEST_INVALID",
+        "SURVEY_NOT_FOUND",
+        "PERMISSION_DENIED",
+        "PLAN_UPGRADE_REQUIRED",
+        "OPERATION_REJECTED",
+        "OPERATION_IN_PROGRESS",
+        "AUTH_REQUIRED",
+        "TOKEN_EXPIRED",
+        "INSUFFICIENT_SCOPE",
+        "ACCOUNT_UNAVAILABLE",
+        "RATE_LIMITED",
+        "SERVICE_UNAVAILABLE",
+        "WRITE_OUTCOME_UNKNOWN",
+        "INTERNAL_ERROR"
+      ]
+    },
+    {
+      "name": "survey_source_delete",
+      "title": "删除自定义来源",
+      "method": "POST",
+      "path": "/agent/v1/surveys/{survey_id}/sources/delete",
+      "scope": "survey:write",
+      "risk": "destructive",
+      "idempotency": "survey_claim",
+      "supports_dry_run": true,
+      "description": "删除问卷的一个或多个自定义来源（同网页来源列表的“删除”）：source_ids 写来源编号数组（取自 survey_source_list 的 source_id），一次最多 200 个。要删多个来源时放进同一次调用，用户只需确认一次，不要逐个调用；超过 200 个时分批。已经收到答卷的来源不能删除（网页同样不允许）：要删的里面有已收到答卷的，整批不删，回包逐个列出，去掉后再提交。这份问卷已经没有的编号跳过、不报错。删除不能撤销：再添加同名来源会得到新的编号和新链接，已发出去的旧链接不再对应这个来源。先 dry_run=true 确认要删的来源，告诉用户后等用户明确确认再用同样的 source_ids 正式提交，不要在同一回合自动删除。",
+      "params": {
+        "path": [
+          "survey_id"
+        ],
+        "body": [
+          "source_ids",
+          "dry_run"
+        ]
+      },
+      "input_schema": {
+        "$ref": "#/schemas/SurveySourceDeleteInput"
+      },
+      "output_schema": {
+        "$ref": "#/schemas/Envelope"
+      },
+      "data_schema": {
+        "$ref": "#/schemas/SurveySourceDeleteResult"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "errors": [
+        "REQUEST_INVALID",
+        "SURVEY_NOT_FOUND",
+        "PERMISSION_DENIED",
+        "OPERATION_REJECTED",
+        "OPERATION_IN_PROGRESS",
+        "AUTH_REQUIRED",
+        "TOKEN_EXPIRED",
+        "INSUFFICIENT_SCOPE",
+        "ACCOUNT_UNAVAILABLE",
+        "RATE_LIMITED",
+        "SERVICE_UNAVAILABLE",
+        "WRITE_OUTCOME_UNKNOWN",
+        "INTERNAL_ERROR"
+      ]
+    },
+    {
+      "name": "survey_source_handler_set",
+      "title": "设置协作员（调研员）权限",
+      "method": "PATCH",
+      "path": "/agent/v1/surveys/{survey_id}/sources/handler-permissions",
+      "scope": "survey:write",
+      "risk": "destructive",
+      "idempotency": "survey_claim",
+      "supports_dry_run": true,
+      "description": "设置协作员（网页“自定义来源和调研员 › 分发给调研员 › 协作员分发”，也叫调研员）的权限：view_stat 查看统计结果、view_summary 查看详细结果、modify_answer 修改答卷（只对尊享版开放）、modify_remarks 修改备注和星标。权限对这份问卷所有被指派到来源的协作员生效，每人只能看、改自己那个来源的答卷。只写要改的项，没写的保持不变；从没设置过时没写的项按网页默认（允许查看统计结果和详细结果，不允许修改）。不允许查看详细结果时，修改答卷、修改备注和星标一并取消（同网页）；打开查看详细结果不会连带打开这两项，要开得写出。问卷所属账号要是企业版。这里不指派协作员（要在问卷星网页上操作）；当前权限与已指派协作员的来源数见 survey_source_list 的 handler_permissions。凭来源密码查看结果（网页“分发给调研员 › 密码分发”）是另一套权限，用 survey_source_password_set。先 dry_run=true 把改动告诉用户，等用户明确确认后再正式提交，不要在同一回合自动提交。保存后其他服务器最长约 1 分钟生效（同网页）。",
+      "params": {
+        "path": [
+          "survey_id"
+        ],
+        "body": [
+          "view_stat",
+          "view_summary",
+          "modify_answer",
+          "modify_remarks",
+          "dry_run"
+        ]
+      },
+      "input_schema": {
+        "$ref": "#/schemas/SurveySourceHandlerSetInput"
+      },
+      "output_schema": {
+        "$ref": "#/schemas/Envelope"
+      },
+      "data_schema": {
+        "$ref": "#/schemas/SurveySourceHandlerSetResult"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "errors": [
+        "REQUEST_INVALID",
+        "SURVEY_NOT_FOUND",
+        "PERMISSION_DENIED",
+        "PLAN_UPGRADE_REQUIRED",
+        "OPERATION_IN_PROGRESS",
+        "AUTH_REQUIRED",
+        "TOKEN_EXPIRED",
+        "INSUFFICIENT_SCOPE",
+        "ACCOUNT_UNAVAILABLE",
+        "RATE_LIMITED",
+        "SERVICE_UNAVAILABLE",
+        "WRITE_OUTCOME_UNKNOWN",
+        "INTERNAL_ERROR"
+      ]
+    },
+    {
+      "name": "survey_source_password_set",
+      "title": "设置自定义来源的结果查看密码（密码分发）",
+      "method": "PATCH",
+      "path": "/agent/v1/surveys/{survey_id}/sources/password-share",
+      "scope": "survey:write",
+      "risk": "destructive",
+      "idempotency": "survey_claim",
+      "supports_dry_run": true,
+      "description": "设置自定义来源的结果查看密码（网页“自定义来源和调研员 › 分发给调研员 › 密码分发”）：把 share_url 和某个来源的密码发给对应的人，对方凭密码登录后只能看这个来源的答卷。这不是答题密码（答题密码在 survey_settings_update 的 password 设置块）。passwords 逐个来源设置或清除（password 写空字符串为清除）；generate=true 时由服务端给其余还没有密码的来源生成 8 位随机密码，不覆盖已有密码。密码 1–20 个字符，每个来源的密码要不同。view_stat 查看统计结果、view_summary 查看详细结果、modify_answer 修改答卷（只对尊享版开放）、modify_remarks 修改备注和星标是凭密码登录的人的权限，所有来源共用，只写要改的项；从没设置过时没写的项按网页默认（允许查看统计结果和详细结果，不允许修改）保存，没有这项设置时有密码也不能查看。不允许查看详细结果时两项修改一并取消（同网页）；打开查看详细结果不会连带打开修改，要开得写出。问卷所属账号要是企业版。正式提交成功后 data.passwords 带本次设置或生成的密码，请完整转告用户；预演不带密码，survey_source_list 也只给各来源有没有密码（password_set）与当前权限（password_share），不返回密码。没拿到正式提交的回包时不要原样重试 generate（已生成的不会再给出）：先用 survey_source_list 核对，已有密码但不知道的来源在 passwords 里写新密码重设。先 dry_run=true 把改动告诉用户，等用户明确确认后再正式提交，不要在同一回合自动提交。新密码在结果登录页最长约 30 分钟后才能登录（同网页），改掉或清除的旧密码立即不能再查看。",
+      "params": {
+        "path": [
+          "survey_id"
+        ],
+        "body": [
+          "passwords",
+          "generate",
+          "view_stat",
+          "view_summary",
+          "modify_answer",
+          "modify_remarks",
+          "dry_run"
+        ]
+      },
+      "input_schema": {
+        "$ref": "#/schemas/SurveySourcePasswordSetInput"
+      },
+      "output_schema": {
+        "$ref": "#/schemas/Envelope"
+      },
+      "data_schema": {
+        "$ref": "#/schemas/SurveySourcePasswordSetResult"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "errors": [
+        "REQUEST_INVALID",
+        "SURVEY_NOT_FOUND",
+        "PERMISSION_DENIED",
+        "PLAN_UPGRADE_REQUIRED",
+        "OPERATION_IN_PROGRESS",
+        "AUTH_REQUIRED",
+        "TOKEN_EXPIRED",
+        "INSUFFICIENT_SCOPE",
+        "ACCOUNT_UNAVAILABLE",
+        "RATE_LIMITED",
+        "SERVICE_UNAVAILABLE",
+        "WRITE_OUTCOME_UNKNOWN",
+        "INTERNAL_ERROR"
+      ]
+    },
+    {
+      "name": "survey_source_features_set",
+      "title": "设置自定义来源的访问限制与标题显示",
+      "method": "PATCH",
+      "path": "/agent/v1/surveys/{survey_id}/sources/features",
+      "scope": "survey:write",
+      "risk": "destructive",
+      "idempotency": "survey_claim",
+      "supports_dry_run": true,
+      "description": "设置自定义来源的两项功能（网页“发送问卷 › 自定义来源和调研员”来源列表下方的两个勾选，问卷有来源时才显示）：only_from_source_link 只允许从自定义来源链接访问，开启后不带来源、也不带自定义链接参数的普通链接打不开问卷；source_name_in_title 自定义来源名称显示在问卷标题中，开启时在问卷名称前加“【来源名称】 ”，填写页把它换成来源名称，关闭时去掉。问卷名称本身会带着这几个字，问卷列表、统计报告里照原样显示（同网页）。只写要改的项，当前值见 survey_source_list 的 features。问卷所属账号要是企业版，问卷要先有来源（survey_source_create）；问卷限制了只允许从系统发送的邮件和短信中的链接访问（features.only_mail_sms）时不能改 only_from_source_link（同网页）。only_from_source_link 只管这份问卷自己的开关（同网页这个勾选）；所属企业统一开启的限制、给这份问卷设例外，用 survey_settings_update 的 url_params.only_from_link。先 dry_run=true 把改动告诉用户，等用户明确确认后再正式提交，不要在同一回合自动提交。结果未知时先用 survey_source_list 核对，再决定是否重新提交。",
+      "params": {
+        "path": [
+          "survey_id"
+        ],
+        "body": [
+          "only_from_source_link",
+          "source_name_in_title",
+          "dry_run"
+        ]
+      },
+      "input_schema": {
+        "$ref": "#/schemas/SurveySourceFeaturesSetInput"
+      },
+      "output_schema": {
+        "$ref": "#/schemas/Envelope"
+      },
+      "data_schema": {
+        "$ref": "#/schemas/SurveySourceFeaturesSetResult"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "errors": [
+        "REQUEST_INVALID",
+        "SURVEY_NOT_FOUND",
+        "PERMISSION_DENIED",
+        "PLAN_UPGRADE_REQUIRED",
+        "OPERATION_IN_PROGRESS",
+        "AUTH_REQUIRED",
+        "TOKEN_EXPIRED",
+        "INSUFFICIENT_SCOPE",
+        "ACCOUNT_UNAVAILABLE",
+        "RATE_LIMITED",
+        "SERVICE_UNAVAILABLE",
+        "WRITE_OUTCOME_UNKNOWN",
+        "INTERNAL_ERROR"
+      ]
+    },
+    {
+      "name": "survey_predefine_params_get",
+      "title": "查询可预填的链接参数（预定义参数）",
+      "method": "GET",
+      "path": "/agent/v1/surveys/{survey_id}/predefine-params",
+      "scope": "survey:read",
+      "risk": "read",
+      "idempotency": "none",
+      "supports_dry_run": false,
+      "description": "列出可以用填写链接参数预先填好答案的题目（网页“自定义链接 › 预定义参数”），常用来把用户 ID、员工编号等带进问卷。用法：在 fill_link 后加 ?参数名=值，多个用 & 连接，值要 URL 编码；打开链接时作答页会预先填好这些题。参数名 param：普通题 qN（N 是题号），矩阵填空的一行 qN_M（M 是行号）。值：单选、多选写选项文字（choices 里的原文）或选项序号（从 1 开始），多选的多个值用 | 分隔；填空（kind 为 text）写文字；省市区写“省-市-区”；城市、多级下拉、国家及地区写作答页选择器里的文字。只有问卷所属企业是尊享版时作答页才按参数预填：available 为 false 时链接参数不起作用（同网页），要先告诉用户。服务端不保存这些链接，生成链接不需要写入。",
+      "params": {
+        "path": [
+          "survey_id"
+        ],
+        "query": []
+      },
+      "input_schema": {
+        "$ref": "#/schemas/SurveyPredefineParamsGetInput"
+      },
+      "output_schema": {
+        "$ref": "#/schemas/Envelope"
+      },
+      "data_schema": {
+        "$ref": "#/schemas/SurveyPredefineParamsGetResult"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "errors": [
+        "REQUEST_INVALID",
+        "SURVEY_NOT_FOUND",
+        "PERMISSION_DENIED",
+        "SURVEY_STATE_CONFLICT",
+        "AUTH_REQUIRED",
+        "TOKEN_EXPIRED",
+        "INSUFFICIENT_SCOPE",
+        "ACCOUNT_UNAVAILABLE",
+        "RATE_LIMITED",
+        "SERVICE_UNAVAILABLE",
         "INTERNAL_ERROR"
       ]
     },
@@ -3162,6 +3513,743 @@
         }
       }
     },
+    "SurveySourceListInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "survey_id"
+      ],
+      "properties": {
+        "survey_id": {
+          "type": "string",
+          "description": "问卷id"
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000,
+          "default": 1,
+          "description": "页码，从 1 开始"
+        },
+        "page_size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500,
+          "default": 100,
+          "description": "每页条数"
+        }
+      }
+    },
+    "SurveySourceItem": {
+      "type": "object",
+      "required": [
+        "source_id",
+        "name",
+        "link"
+      ],
+      "properties": {
+        "source_id": {
+          "type": "integer",
+          "description": "来源编号"
+        },
+        "name": {
+          "type": "string",
+          "description": "来源名称"
+        },
+        "link": {
+          "type": "string",
+          "description": "这个来源的专属填写链接（填写链接加 ?udsid=来源编号），发给对应的人群或渠道"
+        },
+        "report_url": {
+          "type": "string",
+          "description": "只看这个来源答卷的统计结果页（问卷所有者登录后查看）"
+        },
+        "answer_count": {
+          "type": "integer",
+          "description": "这个来源已收到的有效答卷数；不统计时没有这个字段"
+        },
+        "password_set": {
+          "type": "boolean",
+          "description": "这个来源设了结果查看密码没有（密码分发，不是答题密码）；不返回密码本身"
+        }
+      }
+    },
+    "SurveySourceListResult": {
+      "type": "object",
+      "required": [
+        "survey_id",
+        "total",
+        "page",
+        "page_size",
+        "has_more",
+        "answer_count_available",
+        "items"
+      ],
+      "properties": {
+        "survey_id": {
+          "type": "string"
+        },
+        "total": {
+          "type": "integer",
+          "description": "来源总数"
+        },
+        "page": {
+          "type": "integer"
+        },
+        "page_size": {
+          "type": "integer"
+        },
+        "has_more": {
+          "type": "boolean"
+        },
+        "answer_count_available": {
+          "type": "boolean",
+          "description": "是否统计了各来源的答卷数：有效答卷超过 10 万或用了密码列表、短信验证时为 false（同网页）"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/schemas/SurveySourceItem"
+          },
+          "description": "按来源编号从小到大"
+        },
+        "handler_permissions": {
+          "type": "object",
+          "description": "协作员（调研员）的权限；修改用 survey_source_handler_set",
+          "required": [
+            "configured",
+            "view_stat",
+            "view_summary",
+            "modify_answer",
+            "modify_remarks",
+            "assigned_source_count"
+          ],
+          "properties": {
+            "configured": {
+              "type": "boolean",
+              "description": "设置过没有；没设置过时协作员没有任何权限（四项都为 false）"
+            },
+            "view_stat": {
+              "type": "boolean",
+              "description": "查看统计结果"
+            },
+            "view_summary": {
+              "type": "boolean",
+              "description": "查看详细结果"
+            },
+            "modify_answer": {
+              "type": "boolean",
+              "description": "修改答卷"
+            },
+            "modify_remarks": {
+              "type": "boolean",
+              "description": "修改备注和星标"
+            },
+            "assigned_source_count": {
+              "type": "integer",
+              "description": "已指派了协作员的来源数；为 0 时权限不作用到任何人"
+            }
+          }
+        },
+        "password_share": {
+          "type": "object",
+          "description": "密码分发：凭某个来源的密码在 share_url 登录后只看这个来源的答卷（不是答题密码）；修改用 survey_source_password_set",
+          "required": [
+            "configured",
+            "view_stat",
+            "view_summary",
+            "modify_answer",
+            "modify_remarks",
+            "password_source_count",
+            "share_url"
+          ],
+          "properties": {
+            "configured": {
+              "type": "boolean",
+              "description": "设置过没有；没设置过时有密码也不能查看（四项都为 false）"
+            },
+            "view_stat": {
+              "type": "boolean",
+              "description": "查看统计结果"
+            },
+            "view_summary": {
+              "type": "boolean",
+              "description": "查看详细结果"
+            },
+            "modify_answer": {
+              "type": "boolean",
+              "description": "修改答卷"
+            },
+            "modify_remarks": {
+              "type": "boolean",
+              "description": "修改备注和星标"
+            },
+            "password_source_count": {
+              "type": "integer",
+              "description": "设了密码的来源数；各来源见 items 的 password_set"
+            },
+            "share_url": {
+              "type": "string",
+              "description": "结果登录页，和来源密码一起发给对应的人"
+            }
+          }
+        },
+        "features": {
+          "$ref": "#/schemas/SurveySourceFeatures",
+          "description": "来源列表下方两个勾选的当前值（同网页显示）；修改用 survey_source_features_set"
+        }
+      }
+    },
+    "SurveySourceCreateInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "survey_id",
+        "names"
+      ],
+      "properties": {
+        "survey_id": {
+          "type": "string",
+          "description": "问卷id"
+        },
+        "names": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 30
+          },
+          "description": "要添加的来源名称，如 [\"教师\",\"学生\"]；不超过 30 个字符，不能含英文小括号"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "default": false,
+          "description": "true 时只校验并返回会添加和会跳过的名称，不写入"
+        }
+      }
+    },
+    "SurveySourceCreateResult": {
+      "type": "object",
+      "properties": {
+        "survey_id": {
+          "type": "string"
+        },
+        "to_create": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "预演给出：会添加的名称"
+        },
+        "total_after": {
+          "type": "integer",
+          "description": "预演给出：添加后的来源总数"
+        },
+        "created": {
+          "type": "array",
+          "items": {
+            "$ref": "#/schemas/SurveySourceItem"
+          },
+          "description": "正式添加后：新来源及各自的专属链接"
+        },
+        "skipped": {
+          "type": "array",
+          "description": "本次请求里重复、只添加一次的名称（和已有来源重名时整批拒绝，不在这里）",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "duplicate_in_request"
+                ]
+              }
+            }
+          }
+        },
+        "total": {
+          "type": "integer",
+          "description": "正式添加后：来源总数"
+        }
+      }
+    },
+    "SurveySourceDeleteInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "survey_id",
+        "source_ids"
+      ],
+      "properties": {
+        "survey_id": {
+          "type": "string",
+          "description": "问卷id"
+        },
+        "source_ids": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "description": "要删除的来源编号（survey_source_list 返回的 source_id），一次最多 200 个；要删多个时放进同一次调用，重复的只删一次"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "default": false,
+          "description": "true 时只确认要删的来源与能否删除，不写入；正式删除前先预演并请用户确认"
+        }
+      }
+    },
+    "SurveySourceDeleteResult": {
+      "type": "object",
+      "required": [
+        "survey_id",
+        "sources",
+        "not_found"
+      ],
+      "properties": {
+        "survey_id": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "description": "要删除（预演）或已删除的来源，按 source_ids 的顺序",
+          "items": {
+            "type": "object",
+            "required": [
+              "source_id",
+              "name"
+            ],
+            "properties": {
+              "source_id": {
+                "type": "integer"
+              },
+              "name": {
+                "type": "string",
+                "description": "来源名称"
+              }
+            }
+          }
+        },
+        "not_found": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "description": "这份问卷已经没有的编号（可能已经删除），跳过、没有改动"
+        }
+      }
+    },
+    "SurveySourceHandlerPermissions": {
+      "type": "object",
+      "required": [
+        "view_stat",
+        "view_summary",
+        "modify_answer",
+        "modify_remarks"
+      ],
+      "properties": {
+        "view_stat": {
+          "type": "boolean",
+          "description": "查看统计结果"
+        },
+        "view_summary": {
+          "type": "boolean",
+          "description": "查看详细结果"
+        },
+        "modify_answer": {
+          "type": "boolean",
+          "description": "修改答卷"
+        },
+        "modify_remarks": {
+          "type": "boolean",
+          "description": "修改备注和星标"
+        }
+      }
+    },
+    "SurveySourceHandlerSetInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "survey_id"
+      ],
+      "properties": {
+        "survey_id": {
+          "type": "string",
+          "description": "问卷id"
+        },
+        "view_stat": {
+          "type": "boolean",
+          "description": "允许协作员查看统计结果；不写保持不变"
+        },
+        "view_summary": {
+          "type": "boolean",
+          "description": "允许协作员查看详细结果；不写保持不变。设为 false 时修改答卷、修改备注和星标一并取消"
+        },
+        "modify_answer": {
+          "type": "boolean",
+          "description": "允许协作员修改答卷（只对尊享版开放，要同时允许查看详细结果）；不写保持不变"
+        },
+        "modify_remarks": {
+          "type": "boolean",
+          "description": "允许协作员修改备注和星标（要同时允许查看详细结果）；不写保持不变"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "default": false,
+          "description": "true 时只校验并返回保存后的权限，不写入"
+        }
+      }
+    },
+    "SurveySourceHandlerSetResult": {
+      "type": "object",
+      "required": [
+        "survey_id"
+      ],
+      "properties": {
+        "survey_id": {
+          "type": "string"
+        },
+        "configured_before": {
+          "type": "boolean",
+          "description": "改动前设置过没有；没设置过时协作员没有任何权限"
+        },
+        "before": {
+          "$ref": "#/schemas/SurveySourceHandlerPermissions",
+          "description": "改动前的权限；没设置过时没有这个字段"
+        },
+        "permissions": {
+          "$ref": "#/schemas/SurveySourceHandlerPermissions",
+          "description": "保存后（预演时为将保存）的权限"
+        },
+        "changed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "会变或已变的项"
+        },
+        "assigned_source_count": {
+          "type": "integer",
+          "description": "已指派了协作员的来源数；为 0 时权限不作用到任何人"
+        }
+      }
+    },
+    "SurveySourcePasswordSetInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "survey_id"
+      ],
+      "properties": {
+        "survey_id": {
+          "type": "string",
+          "description": "问卷id"
+        },
+        "passwords": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source_id",
+              "password"
+            ],
+            "properties": {
+              "source_id": {
+                "type": "integer",
+                "description": "来源编号（survey_source_list 的 source_id）"
+              },
+              "password": {
+                "type": "string",
+                "maxLength": 20,
+                "description": "新密码，1–20 个字符（去掉首尾空白），不能和别的来源重复；空字符串为清除这个来源的密码"
+              }
+            }
+          },
+          "description": "逐个来源设置或清除密码，没写的来源不变，如 [{\"source_id\": 925119, \"password\": \"a8k3m2\"}]"
+        },
+        "generate": {
+          "type": "boolean",
+          "default": false,
+          "description": "true 时由服务端给其余还没有密码的来源生成 8 位随机密码（同网页“生成密码”，不覆盖已有密码）"
+        },
+        "view_stat": {
+          "type": "boolean",
+          "description": "凭密码可以查看统计结果；不写保持不变"
+        },
+        "view_summary": {
+          "type": "boolean",
+          "description": "凭密码可以查看详细结果；不写保持不变。设为 false 时修改答卷、修改备注和星标一并取消"
+        },
+        "modify_answer": {
+          "type": "boolean",
+          "description": "凭密码可以修改答卷（只对尊享版开放，要同时允许查看详细结果）；不写保持不变"
+        },
+        "modify_remarks": {
+          "type": "boolean",
+          "description": "凭密码可以修改备注和星标（要同时允许查看详细结果）；不写保持不变"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "default": false,
+          "description": "true 时只校验并返回会改的来源与保存后的权限，不写入，也不生成密码"
+        }
+      }
+    },
+    "SurveySourcePasswordSetResult": {
+      "type": "object",
+      "required": [
+        "survey_id"
+      ],
+      "properties": {
+        "survey_id": {
+          "type": "string"
+        },
+        "configured_before": {
+          "type": "boolean",
+          "description": "改动前设置过查看权限没有；没设置过时有密码也不能查看"
+        },
+        "before": {
+          "$ref": "#/schemas/SurveySourceHandlerPermissions",
+          "description": "改动前凭密码查看的权限；没设置过时没有这个字段"
+        },
+        "permissions": {
+          "$ref": "#/schemas/SurveySourceHandlerPermissions",
+          "description": "保存后（预演时为将保存）凭密码查看的权限"
+        },
+        "changed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "会变或已变的权限项"
+        },
+        "passwords": {
+          "type": "array",
+          "description": "密码有变化的来源；和现在相同的不列出",
+          "items": {
+            "type": "object",
+            "required": [
+              "source_id",
+              "name",
+              "action"
+            ],
+            "properties": {
+              "source_id": {
+                "type": "integer"
+              },
+              "name": {
+                "type": "string",
+                "description": "来源名称"
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "set",
+                  "generated",
+                  "cleared"
+                ],
+                "description": "set 设了新密码，generated 服务端生成（预演时为将生成），cleared 清除"
+              },
+              "password": {
+                "type": "string",
+                "description": "只在正式保存后给出：本次设置或生成的密码，请完整转告用户；之后读取不会再返回"
+              }
+            }
+          }
+        },
+        "password_source_count": {
+          "type": "integer",
+          "description": "保存后（预演时为将保存后）设了密码的来源数"
+        },
+        "share_url": {
+          "type": "string",
+          "description": "结果登录页，和来源密码一起发给对应的人"
+        }
+      }
+    },
+    "SurveySourceFeatures": {
+      "type": "object",
+      "required": [
+        "only_from_source_link",
+        "source_name_in_title",
+        "only_mail_sms"
+      ],
+      "properties": {
+        "only_from_source_link": {
+          "type": "boolean",
+          "description": "只允许从自定义来源链接访问（问卷自己的开关，同网页勾选；only_mail_sms 为 true 时不生效，为 false）。企业统一开启的限制见 survey_settings_get 的 url_params.only_from_link_by"
+        },
+        "source_name_in_title": {
+          "type": "boolean",
+          "description": "自定义来源名称显示在问卷标题中：问卷名称里有“【来源名称】”"
+        },
+        "only_mail_sms": {
+          "type": "boolean",
+          "description": "问卷限制了只允许从系统发送的邮件和短信中的链接访问；这时 only_from_source_link 不能修改（同网页）"
+        }
+      }
+    },
+    "SurveySourceFeaturesSetInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "survey_id"
+      ],
+      "properties": {
+        "survey_id": {
+          "type": "string",
+          "description": "问卷id"
+        },
+        "only_from_source_link": {
+          "type": "boolean",
+          "description": "只允许从自定义来源链接访问；不写保持不变。开启后普通填写链接打不开问卷"
+        },
+        "source_name_in_title": {
+          "type": "boolean",
+          "description": "自定义来源名称显示在问卷标题中：true 在问卷名称前加“【来源名称】 ”，false 去掉；不写保持不变"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "default": false,
+          "description": "true 时只校验并返回会改成的值，不写入"
+        }
+      }
+    },
+    "SurveySourceFeaturesSetResult": {
+      "type": "object",
+      "required": [
+        "survey_id"
+      ],
+      "properties": {
+        "survey_id": {
+          "type": "string"
+        },
+        "before": {
+          "$ref": "#/schemas/SurveySourceFeatures",
+          "description": "改动前"
+        },
+        "features": {
+          "$ref": "#/schemas/SurveySourceFeatures",
+          "description": "保存后（预演时为将保存）"
+        },
+        "changed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "会变或已变的项"
+        },
+        "title": {
+          "type": "string",
+          "description": "保存后（预演时为将保存）的问卷名称"
+        }
+      }
+    },
+    "SurveyPredefineParamsGetInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "survey_id"
+      ],
+      "properties": {
+        "survey_id": {
+          "type": "string",
+          "description": "问卷id"
+        }
+      }
+    },
+    "SurveyPredefineParam": {
+      "type": "object",
+      "required": [
+        "param",
+        "question",
+        "title",
+        "kind"
+      ],
+      "properties": {
+        "param": {
+          "type": "string",
+          "description": "链接参数名：qN，矩阵填空的一行为 qN_M"
+        },
+        "question": {
+          "type": "integer",
+          "description": "题号"
+        },
+        "row": {
+          "type": "integer",
+          "description": "矩阵填空的行号（从 1 开始）"
+        },
+        "title": {
+          "type": "string",
+          "description": "题目或行的标题（去掉了 HTML 标签）"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "choice",
+            "text",
+            "province_city_district",
+            "city",
+            "multi_level",
+            "country"
+          ],
+          "description": "值的写法：choice 写选项文字或序号；text 写文字；province_city_district 写“省-市-区”；city、multi_level、country 写作答页选择器里的文字"
+        },
+        "multiple": {
+          "type": "boolean",
+          "description": "多选题：多个值用 | 分隔"
+        },
+        "choices": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "选择题的选项文字，按选项序号排列"
+        }
+      }
+    },
+    "SurveyPredefineParamsGetResult": {
+      "type": "object",
+      "required": [
+        "survey_id",
+        "available",
+        "fill_link",
+        "total",
+        "params"
+      ],
+      "properties": {
+        "survey_id": {
+          "type": "string"
+        },
+        "available": {
+          "type": "boolean",
+          "description": "作答页会不会按链接参数预填：问卷所属企业是尊享版时为 true（同网页）"
+        },
+        "fill_link": {
+          "type": "string",
+          "description": "填写链接，在后面加 ?参数名=值（多个用 & 连接，值要 URL 编码）"
+        },
+        "total": {
+          "type": "integer",
+          "description": "参数个数"
+        },
+        "params": {
+          "type": "array",
+          "items": {
+            "$ref": "#/schemas/SurveyPredefineParam"
+          },
+          "description": "按题目顺序"
+        }
+      }
+    },
     "SurveyLogicGetResult": {
       "type": "object",
       "required": [
@@ -3450,7 +4538,7 @@
         },
         "url_params": {
           "type": "object",
-          "description": "自定义链接 › 参数设置（要求企业版）。可写：key_param（\"sojumpparm\" 或已添加的 \"qN\"、\"qN_M\"）；per_link（{\"max\": 1–5, \"period\": \"total\" | \"daily\"}、{\"max\":1,\"period\":\"total\",\"counted_on\":\"open\"} 或 null 不限）；only_from_link；verify_signature、generated_link_expire_seconds（秒，null 不加）、allow_query_result（尊享版；开启查询必须带 if_match）、allow_edit_answer、query_hides_basic_info；over_limit_redirect（{\"url\"} 只写，或 null 清除）；applies 只能传 \"company\"（删除这份问卷自己的设置、改用企业统一设置，不能同时改其他字段）；apply_to_company: true（只写，同网页“应用到全局”）把这份问卷改后的 per_link、only_from_link、verify_signature、generated_link_expire_seconds、allow_query_result、allow_edit_answer、query_hides_basic_info 存成企业统一设置（只有尊享企业主账号能写，影响企业里所有没有单独设置的问卷，必须带 if_match；不能同时改 key_param 与 over_limit_redirect；不传它时整块传回只改这份问卷）。超出次数提示在 answer_limits.repeat_message"
+          "description": "自定义链接 › 参数设置（要求企业版）。可写：key_param（\"sojumpparm\" 或已添加的 \"qN\"、\"qN_M\"）；per_link（{\"max\": 1–5, \"period\": \"total\" | \"daily\"}、{\"max\":1,\"period\":\"total\",\"counted_on\":\"open\"} 或 null 不限）；only_from_link；verify_signature、generated_link_expire_seconds（秒，null 不加）、allow_query_result（尊享版；开启查询必须带 if_match）、allow_edit_answer、query_hides_basic_info；over_limit_redirect（{\"url\"} 只写，或 null 清除；要限了 per_link，开了 allow_query_result 时照样保存但不生效，超出次数先跳到查询页）；applies 只能传 \"company\"（删除这份问卷自己的设置、改用企业统一设置，不能同时改其他字段）；apply_to_company: true（只写，同网页“应用到全局”）把这份问卷改后的 per_link、only_from_link、verify_signature、generated_link_expire_seconds、allow_query_result、allow_edit_answer、query_hides_basic_info 存成企业统一设置（只有尊享企业主账号能写，影响企业里所有没有单独设置的问卷，必须带 if_match；不能同时改 key_param 与 over_limit_redirect；不传它时整块传回只改这份问卷）。over_limit_message（超出次数提示）只读，与 answer_limits.repeat_message 同一个值，要修改写在那里"
         },
         "rewards": {
           "type": "object",
@@ -5885,11 +6973,11 @@
         },
         "links": {
           "type": "object",
-          "description": "网页设置入口：settings_url 是问卷设置页；本次读写涉及、且适用于这份问卷的块在网页有专门设置页的，另给 {块名}_url（如 wechat_url、appearance_url；签到、考试时间在手机上给手机页，其余只有电脑页）。没开启签到时也给 checkin_url（网页在那里开启）",
+          "description": "网页设置入口：settings_url 是问卷设置页；本次读写涉及、且适用于这份问卷的块在网页有专门设置页的，另给 {块名}_url（如 wechat_url、appearance_url；手机上有对应页面的给手机页，没有的不给）。没开启签到时也给 checkin_url（网页在那里开启）。手机上没有网页可设置的块（如对外查询、考试模式）会在 warnings 里给 MOBILE_PAGE_UNAVAILABLE：这时请用户在电脑上打开问卷星网页设置，不要把 settings_url 当作这些设置的入口",
           "properties": {
             "settings_url": {
               "type": "string",
-              "description": "问卷设置页；按终端用户的设备给电脑页或手机页（设备看请求头 X-Wjx-Client-User-Agent，即调用方转发的终端用户浏览器 UA；没带时看请求自己的 User-Agent）"
+              "description": "问卷设置页；按终端用户的设备给电脑页或手机页（设备看请求头 X-Wjx-Client-User-Agent，即调用方转发的终端用户浏览器 UA；没带时看请求自己的 User-Agent）。手机页只有部分设置，没有的见 warnings 的 MOBILE_PAGE_UNAVAILABLE"
             }
           },
           "additionalProperties": {
@@ -9241,6 +10329,52 @@
               "type": "string",
               "description": "关键参数名：按它判定次数、签名与查询；sojumpparm，或题目参数 qN、矩阵行 qN_M"
             },
+            "params": {
+              "type": "array",
+              "description": "自定义链接的参数列表（同网页“参数列表”，顺序相同；只读，添加或删除参数在网页上操作）；is_key 为 true 的是关键参数（即 key_param）",
+              "items": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "title",
+                  "kind",
+                  "is_key"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "链接里的参数名：sojumpparm，或题目参数 qN、矩阵行 qN_M"
+                  },
+                  "title": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "接收参数值的题目或矩阵行标题（去掉 HTML）；sojumpparm、题目已不在可选范围（如已删除）或题目数据读不出时为 null"
+                  },
+                  "kind": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "choice",
+                      "text",
+                      "province_city_district",
+                      "city",
+                      "multi_level",
+                      "country",
+                      null
+                    ],
+                    "description": "值的类型（同网页“字段类型”，取值同 survey_predefine_params_get 的 kind）；sojumpparm 为 text，题目数据读不出时为 null"
+                  },
+                  "is_key": {
+                    "type": "boolean",
+                    "description": "是不是关键参数"
+                  }
+                }
+              }
+            },
             "per_link": {
               "$ref": "#/schemas/SettingsLimit",
               "description": "每个关键参数值的作答次数；所属账号不是企业版时 enforced 为 false"
@@ -9285,15 +10419,30 @@
                 "boolean",
                 "null"
               ],
-              "description": "查询页隐藏答卷基础信息；allow_query_result 为 false 时为 null"
+              "description": "查询页隐藏答卷基础信息；allow_query_result 为 false 时为 null。同网页自定义链接页的勾选：取问卷自己的设置，没有时取企业统一设置，没有设置过时为 true（开启查询或保存这些设置时同网页按隐藏保存）"
+            },
+            "over_limit_message": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "超出次数提示（网页参数设置页的“超出提示”，与 answer_limits.repeat_message 同一个值，纯文本）；每个参数值不限次数或没设提示时为 null。只读，修改写 answer_limits.repeat_message"
             },
             "over_limit_redirect": {
               "type": [
                 "object",
                 "null"
               ],
-              "description": "超出次数后跳转的地址（只给来源，企业版且未开查询时生效）；null 为不跳转",
+              "description": "超出次数后跳转的地址（只给来源）；每个参数值不限次数或没设时为 null。enforced 为 false 时地址存着但不生效（问卷所属账号不是企业版，或开了凭链接查询、超出次数先跳到查询页）",
               "properties": {
+                "enforced": {
+                  "type": "boolean",
+                  "description": "只在不生效时给出，为 false"
+                },
+                "note": {
+                  "type": "string",
+                  "description": "不生效的原因"
+                },
                 "origin": {
                   "type": [
                     "string",
@@ -10256,7 +11405,7 @@
         },
         "include": {
           "type": "string",
-          "description": "回包要带的部分，逗号分隔：summary（概况）、files（答卷数据文件链接）、questions（逐题频数统计，分页）、survey_text（问卷题目文本）；默认 summary,files"
+          "description": "回包要带的部分，逗号分隔：summary（概况）、files（答卷数据文件链接）、questions（逐题频数统计，分页）、survey_text（问卷题目文本，同 survey_content_get 的 text 格式第一段）；默认 summary,files"
         }
       }
     },
@@ -10944,7 +12093,7 @@
         },
         "include": {
           "type": "string",
-          "description": "回包要带的部分，逗号分隔：summary、files、questions、survey_text；默认 summary,questions,files"
+          "description": "回包要带的部分，逗号分隔：summary、files、questions、survey_text（问卷题目文本，同 survey_content_get 的 text 格式第一段）；默认 summary,questions,files"
         },
         "q_offset": {
           "type": "integer",
@@ -11277,12 +12426,22 @@
         },
         "survey_text": {
           "type": "object",
+          "description": "问卷题目文本，即 survey_content_get（format=text，不带 questions）的第一段（多语言问卷不列语言版本）；问卷较长时只给前面一段",
           "properties": {
             "text": {
               "type": "string"
             },
             "truncated": {
-              "type": "boolean"
+              "type": "boolean",
+              "description": "true 表示没有给全，后面的题目按 next_questions 用 survey_content_get（format=text）继续读取"
+            },
+            "range": {
+              "type": "string",
+              "description": "text 覆盖的题目编号范围，如 1-20；问卷没有题目时不给"
+            },
+            "next_questions": {
+              "type": "string",
+              "description": "truncated 为 true 时给出：survey_content_get 的 questions 参数，如 21-"
             }
           }
         }

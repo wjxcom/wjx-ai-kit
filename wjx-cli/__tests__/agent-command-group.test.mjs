@@ -586,9 +586,10 @@ describe("wjx agent manifest", () => {
       "capabilities_get", "company_settings_get", "company_settings_update", "gallery_image_list", "image_generate", "media_library_list",
       "survey_analysis_get", "survey_analysis_prepare", "survey_content_edit", "survey_content_get",
       "survey_content_history", "survey_content_restore", "survey_copy", "survey_create",
-      "survey_delete", "survey_get", "survey_list", "survey_logic_get", "survey_logic_set", "survey_pause", "survey_publish",
+      "survey_delete", "survey_get", "survey_list", "survey_logic_get", "survey_logic_set", "survey_pause", "survey_predefine_params_get", "survey_publish",
       "survey_quota_get", "survey_quota_set", "survey_report_get", "survey_response_annotate", "survey_response_notes_get",
-      "survey_responses_import", "survey_settings_get", "survey_settings_update", "user_ai_themes_list",
+      "survey_responses_import", "survey_settings_get", "survey_settings_update", "survey_source_create", "survey_source_delete",
+      "survey_source_features_set", "survey_source_handler_set", "survey_source_list", "survey_source_password_set", "user_ai_themes_list",
     ]);
     for (const item of manifest.operations) {
       const schema = operationInputSchema(item, manifest);
@@ -672,8 +673,11 @@ describe("wjx agent command and manifest consistency", () => {
       "agent.survey.content", "agent.survey.content.edit", "agent.survey.content.get", "agent.survey.content.history",
       "agent.survey.content.restore", "agent.survey.copy", "agent.survey.create", "agent.survey.delete", "agent.survey.get",
       "agent.survey.list", "agent.survey.logic", "agent.survey.logic.get", "agent.survey.logic.set", "agent.survey.pause",
-      "agent.survey.publish", "agent.survey.quota", "agent.survey.quota.get", "agent.survey.quota.set", "agent.survey.report",
-      "agent.survey.report.get", "agent.survey.settings", "agent.survey.settings.get", "agent.survey.settings.update", "agent.user", "agent.user.ai-themes",
+      "agent.survey.predefine-params", "agent.survey.predefine-params.get", "agent.survey.publish",
+      "agent.survey.quota", "agent.survey.quota.get", "agent.survey.quota.set", "agent.survey.report",
+      "agent.survey.report.get", "agent.survey.settings", "agent.survey.settings.get", "agent.survey.settings.update",
+      "agent.survey.source", "agent.survey.source.create", "agent.survey.source.delete", "agent.survey.source.features-set",
+      "agent.survey.source.handler-set", "agent.survey.source.list", "agent.survey.source.password-set", "agent.user", "agent.user.ai-themes",
     ]);
   });
 
@@ -721,11 +725,22 @@ describe("wjx agent command and manifest consistency", () => {
       const values = { file, validateOnly: true, qtypes: "单选", title: "副本", detailed: true, ifMatch: "v1", sections: "time", survey_id: "305186523",
         contentFormat: "full", questions: "1-3", language: "en", historyVersion: "2", upload_id: "0".repeat(32), asset_id: "img_1", pageSize: "5",
         url: "https://example.com/a.csv", name: "a.csv", kind: "video", before: "img_9", targetAccount: "sub1", copySettings: true, copyWorkflow: false };
+      const sourceFiles = {};
+      for (const [key, body] of Object.entries({
+        survey_source_create: { names: ["教师"] }, survey_source_delete: { source_ids: [1] },
+        survey_source_handler_set: { view_stat: true }, survey_source_password_set: { generate: true },
+        survey_source_features_set: { source_name_in_title: false },
+      })) {
+        const file = join(dirname(quotaFile), key + ".json");
+        await writeFile(file, JSON.stringify(body));
+        sourceFiles[key] = { file };
+      }
       for (const binding of AGENT_COMMAND_BINDINGS) {
         const params = new Set([...binding.params.path, ...binding.params.query, ...binding.params.body]);
         const fileFor = binding.operation === "survey_settings_update" ? settingsFile : binding.operation === "survey_content_edit" ? opsFile
           : binding.operation === "asset_upload" ? imageFile : binding.operation === "company_settings_update" ? companyFile : file;
         const overrides = {
+          ...sourceFiles,
           survey_logic_set: { file: logicFile }, survey_quota_set: { file: quotaFile },
           survey_responses_import: { file: undefined, title: "导入表单", type: "form" },
           survey_response_notes_get: { indexes: "1-3" }, survey_response_annotate: { file: notesFile },
@@ -1152,6 +1167,68 @@ describe("wjx agent MCP tools", () => {
     return { client, close: async () => { await client.close(); await server.close(); } };
   }
 
+  test("MCP shows permission names, transaction totals and themes in both result formats", async () => {
+    const account = { token: { scopes: ["survey:read", "future:read"] }, account: { can_create: false } };
+    const transactions = { items: [{ points: -1 }], summary: { consumed: 8, credited: 0, debited: 8 }, has_more: true };
+    const themes = { themes: [{ theme_id: "a", name: "夏", base: "legacy" }] };
+    const responses = [account, transactions, themes, { token: { scopes: null } }];
+    const { client, close } = await connect(mockFetch((_, i) => ({ body: envelope({ data: responses[i - 1] }) })).fetchImpl);
+    try {
+      const call = async name => {
+        const reply = await client.callTool({ name, arguments: {} });
+        assert.equal(reply.isError, false);
+        assert.deepEqual(JSON.parse(reply.content[1].text), reply.structuredContent);
+        return reply.structuredContent;
+      };
+      const caps = await call("capabilities_get");
+      assert.deepEqual(caps.data.token.scope_names, ["查看问卷", "future:read"]);
+      assert.deepEqual(caps.data.token.scopes, account.token.scopes);
+      assert.equal(caps.data.account.can_create, false);
+      const points = await call("ai_points_transaction_list");
+      assert.deepEqual(points.data, transactions);
+      assert.deepEqual(points.points_display.summary.map(row => row.点数), [8, 0, 8]);
+      const list = await call("user_ai_themes_list");
+      assert.deepEqual(list.data, themes);
+      assert.equal(list.themes_display.rows[0].名称, "夏");
+      assert.doesNotMatch(JSON.stringify(list.themes_display), /base|legacy|基线/);
+      assert.deepEqual((await call("capabilities_get")).data, responses[3]);
+    } finally { await close(); }
+  });
+
+  test("MCP homepage resolves the current label separately from a selected historical version", async () => {
+    const data = { survey_id: "42", current_version_id: "new", version: { label: "旧版本", is_current: false } };
+    const versions = [{ version_id: "new", label: "2026.11.01 11:35:01", is_current: true }];
+    const { calls, fetchImpl } = mockFetch(({ url }) => ({ body: envelope({
+      data: url.endsWith("/versions") ? { ...data, versions } : data,
+    }) }));
+    const { client, close } = await connect(fetchImpl);
+    try {
+      const reply = await client.callTool({ name: "ai_homepage_get", arguments: { survey_id: "42", version_id: "old" } });
+      assert.deepEqual(reply.structuredContent.data, data);
+      assert.deepEqual(reply.structuredContent.homepage_display, { 当前版本: versions[0].label, 本次读取版本: "旧版本" });
+      assert.deepEqual(JSON.parse(reply.content[1].text), reply.structuredContent);
+      assert.equal(calls.length, 2);
+      assert.equal(new URL(calls[1].url).pathname, "/agent/v1/ai-homepages/42/versions");
+    } finally { await close(); }
+  });
+
+  for (const name of ["survey_analysis_prepare", "survey_analysis_get"]) {
+    test(name + " reports remote files and leaves local download to the CLI", async () => {
+      const data = { survey_id: "42", status: "ready", files: { format: "csv_zip", answers_text_url: "https://example.invalid/a.zip" } };
+      const previews = [{ kind: "deep_research", url: "https://example.invalid/research" }];
+      const { calls, fetchImpl } = mockFetch(() => ({ body: envelope({ data, previews }) }));
+      const { client, close } = await connect(fetchImpl);
+      try {
+        const reply = await client.callTool({ name, arguments: { survey_id: "42" } });
+        assert.equal(reply.structuredContent.analysis_files.status, "remote");
+        assert.deepEqual(reply.structuredContent.analysis_files.paths, []);
+        assert.equal(reply.structuredContent.previews[0].url_status, "unverified");
+        assert.deepEqual(JSON.parse(reply.content[1].text), reply.structuredContent);
+        assert.equal(calls.length, 1);
+      } finally { await close(); }
+    });
+  }
+
   test("homepage version lists show the page size in both MCP representations", async () => {
     const data = { survey_id: "227083", versions: [{ label: "2026.12.17 15:11:49", html_length: 9738 }] };
     const { client, close } = await connect(mockFetch(() => ({ body: envelope({ data }) })).fetchImpl);
@@ -1228,6 +1305,10 @@ describe("wjx agent MCP tools", () => {
           continue;
         }
         if (source.name === "gallery_image_list") assert.match(tool.description, /asset_get.*verified/);
+        else if (source.name === "survey_create") {
+          assert.match(tool.description, /survey.owner.*¤企业编号.*不是密码/);
+          assert.ok(tool.description.endsWith(source.description));
+        }
         else assert.equal(tool.description, source.description);
         assert.deepEqual(tool.inputSchema, operationInputSchema(source, manifest));
       }
@@ -1317,6 +1398,32 @@ describe("wjx agent MCP tools", () => {
     } finally {
       await close();
     }
+  });
+
+  test("delegated creation preserves the full login and publish denial guides the owner without retrying", async () => {
+    const owner = "qw$demo¤1234";
+    const denied = failure("PERMISSION_DENIED", {
+      write_state: "not_written", message: "当前账号只能管理本账号创建的问卷。",
+      next_actions: [{ type: "stop", hint: "请勿重试" }],
+    });
+    const { fetchImpl, calls } = mockFetch((_, n) => n === 1 ? { body: envelope() } : { status: 403, body: denied });
+    const { client, close } = await connect(fetchImpl, {
+      WJX_TOKEN: PAT, WJX_AGENT_BASE_URL: "https://agent.test", WJX_BASE_URL: "https://site.test",
+    });
+    try {
+      await client.callTool({ name: "survey_create", arguments: {
+        survey: { title: "基础考试", type: "exam", owner }, questions: [], dry_run: true,
+      } });
+      assert.equal(JSON.parse(calls[0].body).survey.owner, owner);
+      const result = await client.callTool({ name: "survey_publish", arguments: { survey_id: "42" } });
+      assert.equal(result.isError, true);
+      assert.equal(result.structuredContent.message, denied.message);
+      assert.deepEqual(result.structuredContent.next_actions[0], denied.next_actions[0]);
+      assert.equal(result.structuredContent.next_actions.at(-1).url, "https://site.test/NewWjx/manage/AgentTokens.aspx");
+      assert.match(result.content[0].text, /所属账号.*survey:publish.*wjx agent login.*wjx agent capabilities/);
+      assert.ok(!JSON.stringify(result).includes(PAT));
+      assert.equal(calls.length, 2);
+    } finally { await close(); }
   });
 
   test("failed envelopes are isError results and are not retried", async () => {
@@ -1644,6 +1751,47 @@ describe("wjx agent CLI", () => {
     });
   });
 
+  test("source management keeps explicit false flags, separates survey ID from file and confirms before writes", async () => {
+    await withAgentFixture(envelope(), async ({ fixture, runAgent }) => {
+      const file = join(fixture.tempDir, "source.json");
+      const run = (action, ...flags) => runAgent(["agent", "survey", "source", action, "42", "--file", file, ...flags]);
+      const read = await runAgent(["agent", "survey", "source", "list", "42", "--page", "2", "--page-size", "500"]);
+      assert.equal(read.exitCode, 0, read.stderr);
+      assert.equal(fixture.requests()[0].path, "/agent/v1/surveys/42/sources?page=2&page_size=500");
+      assert.equal((await runAgent(["agent", "survey", "predefine-params", "get", "42"])).exitCode, 0);
+      assert.equal(fixture.requests()[1].path, "/agent/v1/surveys/42/predefine-params");
+      for (const [action, suffix, data] of [
+        ["create", "", { names: ["教师", "学生"] }],
+        ["delete", "/delete", { source_ids: [3, 9] }],
+        ["handler-set", "/handler-permissions", { view_stat: false }],
+        ["features-set", "/features", { source_name_in_title: false, only_from_source_link: true }],
+        ["password-set", "/password-share", { passwords: [{ source_id: 1, password: "fixture-only" }], generate: false }],
+      ]) {
+        await writeFile(file, JSON.stringify(data));
+        const before = fixture.requests().length;
+        if (action !== "create") {
+          const refused = await run(action, "--non-interactive");
+          assert.equal(JSON.parse(refused.stdout).code, "CONFIRMATION_REQUIRED");
+          assert.equal(fixture.requests().length, before);
+        }
+        const preview = await run(action, "--dry-run");
+        assert.equal(preview.exitCode, 0);
+        assert.doesNotMatch(preview.stdout + preview.stderr, /fixture-only/);
+        const result = await run(action, "--validate-only");
+        assert.equal(result.exitCode, 0, result.stderr);
+        const request = fixture.requests().at(-1);
+        assert.equal(request.path, "/agent/v1/surveys/42/sources" + suffix);
+        assert.deepEqual(JSON.parse(request.body), { ...data, dry_run: true });
+        assert.equal(fixture.requests().length, before + 1);
+      }
+      for (const invalid of [{}, { survey_id: "99", names: ["A"] }, { names: ["A"], dry_run: false }, { names: [] }]) {
+        await writeFile(file, JSON.stringify(invalid));
+        assert.equal((await run("create", "--validate-only")).exitCode, 2);
+      }
+      assert.equal(fixture.requests().length, 7);
+    });
+  });
+
   test("new command arguments bind to the published paths, body fields and query names", async () => {
     await withAgentFixture(envelope(), async ({ fixture, runAgent }) => {
       const quotas = [], items = [{ response_index: 1, note: "核实" }];
@@ -1762,6 +1910,31 @@ describe("wjx agent CLI", () => {
       assert.match(result.stderr, /Idempotency-Key: [0-9a-f-]{36}（自动生成）/);
       assert.doesNotMatch(result.stderr, /不要换新键/);
     });
+  });
+
+  test("publish separates expired PAT, management denial, inaccessible survey and unknown write", async () => {
+    for (const [code, expected, guidance] of [
+      ["TOKEN_EXPIRED", 3, /新建 AgentToken/],
+      ["INSUFFICIENT_SCOPE", 3, /survey:publish/],
+      ["PERMISSION_DENIED", 1, /所属账号本人/],
+      ["SURVEY_NOT_FOUND", 1, /先核对问卷编号/],
+      ["WRITE_OUTCOME_UNKNOWN", 5, undefined],
+    ]) {
+      const body = failure(code, { write_state: expected === 5 ? "unknown" : "not_written" });
+      await withAgentFixture(body, async ({ runAgent, fixture }) => {
+        const result = await runAgent(["--yes", "agent", "survey", "publish", "42"]);
+        assert.equal(result.exitCode, expected, result.stdout);
+        const output = parseStdout(result);
+        if (!guidance) assert.deepEqual(output, body);
+        else {
+          const action = output.next_actions.at(-1);
+          assert.match(action.hint, guidance);
+          assert.match(action.hint, /wjx agent login/);
+          assert.equal(action.url, fixture.baseUrl + "/NewWjx/manage/AgentTokens.aspx");
+        }
+        assert.equal(fixture.requests().length, 1);
+      });
+    }
   });
 
   test("exit codes 2 and 3 come from the server envelope", async () => {
@@ -2139,23 +2312,31 @@ describe("wjx agent CLI", () => {
       assert.match(help.stdout, /"questions": \[\{"qtype": "单选"/);
       assert.match(help.stdout, /不需要先 --validate-only 或 capabilities/);
       assert.match(help.stdout, /题型速查/);
+      assert.match(help.stdout, /qw\$.*¤企业编号.*不是密码/);
       assert.match(help.stdout, /单选、多选、下拉框.* → select\*/);
       assert.match(help.stdout, /考试（survey\.type 必须是 exam）/);
       assert.equal(fixture.requests().length, 0, "help never calls the API");
     });
   });
 
-  test("wjx agent mcp serves tools from the live manifest over stdio", async () => {
+  test("Cursor config starts the installed stdio server and repeated reads use the current saved PAT", async () => {
     const remote = structuredClone(manifest);
     remote.operations.find((item) => item.name === "survey_get").title = "读取问卷状态（远程）";
     const response = ({ request }) => request.path === "/agent/v1/manifest"
       ? remote
       : envelope({ data: { survey_id: "1", status: "draft" } });
-    await withAgentFixture(response, async ({ fixture, env }) => {
+    await withAgentFixture(response, async ({ fixture, env, runAgent }) => {
+      const result = await runAgent(["agent", "mcp", "--cursor-config"], { env: { WJX_BASE_URL: "https://site.example" } });
+      assert.equal(result.exitCode, 0, result.stderr);
+      const config = parseStdout(result).mcpServers["wjx-cli"];
+      assert.deepEqual(config.env, { WJX_AGENT_BASE_URL: fixture.baseUrl, WJX_BASE_URL: "https://site.example" });
+      assert.ok(!result.stdout.includes(PAT) && !result.stdout.includes(env.WJX_API_KEY));
+      assert.equal(fixture.requests().length, 0);
+      saveAgentToken(PAT, env);
       const transport = new StdioClientTransport({
-        command: process.execPath,
-        args: [CLI, "agent", "mcp"],
-        env: { ...fixture.env, ...env },
+        ...config,
+        cwd: fixture.tempDir,
+        env: { ...fixture.env, ...config.env, WJX_AGENT_TOKEN_PATH: env.WJX_AGENT_TOKEN_PATH, WJX_TOKEN: "" },
         stderr: "pipe",
       });
       const client = new Client({ name: "agent-stdio-test", version: "1.0.0" });
@@ -2166,11 +2347,16 @@ describe("wjx agent CLI", () => {
         const result = await client.callTool({ name: "survey_get", arguments: { survey_id: "1", response_format: "detailed" } });
         assert.equal(result.isError, false);
         assert.equal(result.structuredContent.data.status, "draft");
+        const updated = makePat("RefreshedToken");
+        saveAgentToken(updated, env);
+        const again = await client.callTool({ name: "survey_get", arguments: { survey_id: "1" } });
+        assert.equal(again.isError, false);
         const requests = fixture.requests();
         assert.equal(requests[0].path, "/agent/v1/manifest");
         assert.equal(requests[0].headers.authorization, undefined);
         assert.equal(requests[1].path, "/agent/v1/surveys/1?response_format=detailed");
         assert.equal(requests[1].headers.authorization, `Bearer ${PAT}`);
+        assert.equal(requests[2].headers.authorization, `Bearer ${updated}`);
       } finally {
         await client.close();
       }

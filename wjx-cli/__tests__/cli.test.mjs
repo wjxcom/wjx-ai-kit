@@ -1617,6 +1617,14 @@ describe("reference", () => {
     assert.match(out, /qtype/);
     assert.match(out, /不要填写旧接口的 q_type/);
     assert.match(out, /考试/);
+    const [creatable, nonCreatable] = parseResultData(out).split("以下题型不能通过 JSONL 创建：");
+    assert.match(creatable, /单选/);
+    for (const name of JSONL_READ_ONLY_OR_WEB_EDITOR_QTYPES) {
+      assert.ok(!creatable.includes(name), name);
+      assert.ok(nonCreatable.includes(name), name);
+    }
+    assert.match(nonCreatable, /答卷摄像：.*音视频设置/);
+    assert.match(nonCreatable, /循环评价：.*子题目/);
   });
 
   it("reference survey outputs survey commands", () => {

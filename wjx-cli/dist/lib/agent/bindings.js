@@ -3,9 +3,10 @@ import { COMMAND_METADATA } from "../command-metadata.js";
 import { randomUUID } from "node:crypto";
 import { assetUploadArgs, assetUploadPreview, finishAssetUpload, inspectAssetFile, uploadAssetFile } from "./asset-upload.js";
 import { AgentInputError } from "./client.js";
+import { scopeName } from "./credentials.js";
 import { transactionDisplay, usageDisplay } from "./points-display.js";
 import { analysisFilesDisplay } from "./analysis-files.js";
-import { appearanceDisplay, homepageDisplay, homepageVersionsDisplay, themesDisplay } from "./survey-display.js";
+import { appearanceDisplay, homepageDisplay, homepageVersionsDisplay, surveyListDisplay, themesDisplay } from "./survey-display.js";
 import { findAgentOperation } from "./manifest.js";
 function optionalString(value, flag) {
     if (value === undefined || value === null)
@@ -97,6 +98,9 @@ function readJsonObjectFile(value, what, shape) {
         parsed = JSON.parse(text.replace(/^\uFEFF/, ""));
     }
     catch (error) {
+        // SyntaxError may quote the source text, including passwords.
+        if (what === "自定义来源")
+            throw new AgentInputError("--file 不是合法的 JSON，请检查来源设置文件");
         throw new AgentInputError(`--file 不是合法的 JSON：${error instanceof Error ? error.message : String(error)}`);
     }
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -235,10 +239,55 @@ export function readCompanySettingsFile(value) {
     }
     return body;
 }
+/** Source updates are partial. Omitted flags must not be sent as false. */
+function sourceWrite(action, fields) {
+    return {
+        command: "agent.survey.source." + action,
+        operation: "survey_source_" + action.replaceAll("-", "_"),
+        params: { path: ["survey_id"], query: [], body: [...fields, "dry_run"] },
+        sources: { survey_id: "<survey_id>", dry_run: "--validate-only", ...Object.fromEntries(fields.map(k => [k, "--file"])) },
+        idempotencyKey: false,
+        buildArgs: values => {
+            const body = readJsonObjectFile(values.file, "自定义来源", fields.join("、"));
+            if (!Object.keys(body).length || Object.keys(body).some(key => !fields.includes(key))) {
+                throw new AgentInputError("文件须包含要提交的来源设置，仅允许：" + fields.join("、"));
+            }
+            for (const [key, value] of Object.entries(body)) {
+                if (key === "names") {
+                    if (!Array.isArray(value) || !value.length || value.some(name => typeof name !== "string" || !name.trim() || name.length > 30 || /[()]/.test(name)))
+                        throw new AgentInputError("names 必须为非空来源名称数组，每项 1–30 个字符，不能含英文小括号");
+                }
+                else if (key === "source_ids") {
+                    if (!Array.isArray(value) || !value.length || value.length > 200 || value.some(id => !Number.isSafeInteger(id) || id <= 0))
+                        throw new AgentInputError("source_ids 必须是 1–200 个正整数的数组");
+                }
+                else if (key === "passwords") {
+                    if (!Array.isArray(value) || value.some(p => !Number.isSafeInteger(p?.source_id) || p.source_id <= 0 ||
+                        typeof p.password !== "string" || p.password.trim().length > 20 || Object.keys(p).length !== 2))
+                        throw new AgentInputError("passwords 每项只含正整数 source_id 和最多 20 字符的 password；空字符串清除密码");
+                }
+                else if (typeof value !== "boolean") {
+                    throw new AgentInputError(key + " 必须为 true 或 false");
+                }
+            }
+            return compact({ survey_id: requiredId(values.survey_id), ...body, dry_run: flag(values.validateOnly) });
+        },
+        previewArgs: args => Array.isArray(args.passwords)
+            ? { ...args, passwords: args.passwords.map(entry => ({ source_id: entry.source_id, password: "****" })) }
+            : args,
+    };
+}
 export const AGENT_COMMAND_BINDINGS = Object.freeze([
     {
         command: "agent.capabilities",
         operation: "capabilities_get",
+        afterResult: async (envelope) => {
+            const data = envelope.data;
+            const token = data?.token;
+            if (!Array.isArray(token?.scopes) || !token.scopes.every(scope => typeof scope === "string"))
+                return envelope;
+            return { ...envelope, data: { ...data, token: { ...token, scope_names: token.scopes.map(scopeName) } } };
+        },
         params: { path: [], query: ["qtypes", "guide"], body: [] },
         sources: { qtypes: "--qtypes", guide: "--guide" },
         idempotencyKey: false,
@@ -291,6 +340,7 @@ export const AGENT_COMMAND_BINDINGS = Object.freeze([
     {
         command: "agent.survey.list",
         operation: "survey_list",
+        afterResult: surveyListDisplay,
         params: {
             path: [],
             query: ["keyword", "survey_id", "type", "status", "review_status", "owner", "folder", "starred", "time_field", "from", "to", "sort", "page", "page_size"],
@@ -758,6 +808,28 @@ export const AGENT_COMMAND_BINDINGS = Object.freeze([
             return compact({ survey_id: requiredId(values.survey_id), logic,
                 if_match: requiredString(values.ifMatch, "--if-match", "survey logic get 返回的 version"), dry_run: flag(values.validateOnly) });
         },
+    },
+    {
+        command: "agent.survey.source.list",
+        operation: "survey_source_list",
+        params: { path: ["survey_id"], query: ["page", "page_size"], body: [] },
+        sources: { survey_id: "<survey_id>", page: "--page", page_size: "--page-size" },
+        idempotencyKey: false,
+        buildArgs: values => compact({ survey_id: requiredId(values.survey_id), page: optionalString(values.page, "--page"),
+            page_size: optionalString(values.pageSize, "--page-size") }),
+    },
+    sourceWrite("create", ["names"]),
+    sourceWrite("delete", ["source_ids"]),
+    sourceWrite("handler-set", ["view_stat", "view_summary", "modify_answer", "modify_remarks"]),
+    sourceWrite("password-set", ["passwords", "generate", "view_stat", "view_summary", "modify_answer", "modify_remarks"]),
+    sourceWrite("features-set", ["only_from_source_link", "source_name_in_title"]),
+    {
+        command: "agent.survey.predefine-params.get",
+        operation: "survey_predefine_params_get",
+        params: { path: ["survey_id"], query: [], body: [] },
+        sources: { survey_id: "<survey_id>" },
+        idempotencyKey: false,
+        buildArgs: values => ({ survey_id: requiredId(values.survey_id) }),
     },
     {
         command: "agent.survey.quota.get",

@@ -9,9 +9,9 @@ import { renderDryRun } from "../runtime/dry-run.js";
 import { processStreams } from "../runtime/streams.js";
 import { runBrowserConfirmedWrite } from "./browser-confirmation.js";
 import { AgentInputError, MAX_AGENT_RETRIES, buildAgentRequest, executeAgentOperation, getAgentBaseUrl, getAgentTimeoutMs, isValidClientRequestId, isValidIdempotencyKey, toDryRunPlan, } from "./client.js";
-import { AGENT_TOKEN_ENV, agentTokenSetup, deleteAgentToken, getAgentTokenPath, personalAccessTokenProblem, resolveAgentToken, saveAgentToken, scopeName, } from "./credentials.js";
+import { AGENT_TOKEN_ENV, agentTokenSetup, deleteAgentToken, getAgentTokenPath, personalAccessTokenProblem, resolveAgentToken, saveAgentToken, } from "./credentials.js";
 import { AGENT_EXIT_CODES, agentExitCode, isAgentEnvelope, localSuccess, upgradeHint } from "./envelope.js";
-import { confirmationHint, errorEnvelope, missingTokenEnvelope } from "./failures.js";
+import { confirmationHint, errorEnvelope, missingTokenEnvelope, withPublishGuidance } from "./failures.js";
 import { AGENT_MANIFEST_PATH, findAgentOperation, loadBundledAgentManifest } from "./manifest.js";
 /**
  * `wjx agent` output contract: every result (success or failure) is the
@@ -126,13 +126,7 @@ export async function runAgentOperationCommand(program, actionCommand, binding, 
             : { ...(await executeAgentOperation(operation, prepared, executeOptions)), hinted: false };
         const envelope = binding.afterResult && result.envelope.ok === true
             ? await binding.afterResult(result.envelope, values, loadBundledAgentManifest(), executeOptions)
-            : result.envelope;
-        if (operation.name === "capabilities_get" && envelope.ok) {
-            const token = envelope.data?.token;
-            if (Array.isArray(token?.scopes) && token.scopes.every(scope => typeof scope === "string")) {
-                token.scope_names = token.scopes.map(scopeName);
-            }
-        }
+            : withPublishGuidance(result.envelope, operation.name, { env, profile: globalOpts.profile });
         const exitCode = writeAgentEnvelope(envelope);
         const upgrade = upgradeHint(envelope);
         if (upgrade)
@@ -218,8 +212,24 @@ export async function runAgentLogout(program, actionCommand, env = process.env) 
 export async function runAgentMcp(program, actionCommand, env = process.env) {
     try {
         const globalOpts = program.opts();
-        getMerged(actionCommand);
+        const options = getMerged(actionCommand);
         const baseUrl = getAgentBaseUrl(env);
+        if (options.cursorConfig === true) {
+            assertJsonFormat(globalOpts.format);
+            const agentUrl = new URL(baseUrl);
+            if (agentUrl.username || agentUrl.password)
+                throw new AgentInputError("智能体 API 地址不能包含登录信息");
+            // GUI hosts may have a different PATH. Use the running installation and
+            // only the two endpoints; the stdio server resolves the PAT at call time.
+            const site = new URL(agentTokenSetup({ env, profile: globalOpts.profile }).url).origin;
+            const config = { mcpServers: { "wjx-cli": {
+                        command: process.execPath,
+                        args: [process.argv[1], "agent", "mcp"],
+                        env: { WJX_AGENT_BASE_URL: baseUrl, WJX_BASE_URL: site },
+                    } } };
+            processStreams.stdout.write(`${JSON.stringify(config, null, 2)}\n`);
+            return;
+        }
         if (globalOpts.dryRun) {
             assertJsonFormat(globalOpts.format);
             dryRunOutput({

@@ -5,6 +5,36 @@ import { localEnvelope, type AgentEnvelope } from "./envelope.js";
 
 const NOT_SENT = "本次请求未发送";
 
+/** Preserve the server's diagnosis: changing a PAT cannot grant an account management rights. */
+export function withPublishGuidance(
+  envelope: AgentEnvelope, operation: string,
+  options: { env?: NodeJS.ProcessEnv; profile?: string; baseUrl?: string } = {},
+): AgentEnvelope {
+  if (operation !== "survey_publish" || envelope.ok ||
+      (envelope.write_state && envelope.write_state !== "not_written")) return envelope;
+  const actions = envelope.next_actions ?? [];
+  const denied = envelope.code === "PERMISSION_DENIED";
+  const missing = envelope.code === "SURVEY_NOT_FOUND";
+  const auth = ["AUTH_REQUIRED", "TOKEN_EXPIRED", "INSUFFICIENT_SCOPE"].includes(envelope.code);
+  if (!denied && !missing && !auth) return envelope;
+  if (envelope.code === "INSUFFICIENT_SCOPE" && actions.some(a => a.type === "stop")) return envelope;
+
+  const { url } = agentTokenSetup(options);
+  const reason = missing
+    ? "先核对问卷编号、站点和当前账号；找不到问卷也可能是当前账号不可见。仅在确认问卷归其他账号且需切换时，"
+    : denied
+      ? "请先核对当前账号对该问卷的管理权限。更换同一账号的令牌不能扩大管理范围。若问卷归子账号且当前账号无权管理，"
+      : "";
+  const who = auth ? "请有权管理该问卷的账号" : "请问卷所属账号本人";
+  const hint = reason + who + `登录 ${url}，新建 AgentToken，勾选“发布和暂停问卷”（survey:publish）。`
+    + "在本人本机终端运行 wjx agent login 保存，再用 wjx agent capabilities 核对账号和权限。"
+    + ((options.env ?? process.env).WJX_TOKEN?.trim() ? "当前 WJX_TOKEN 优先于登录文件，请同步更新或取消该环境变量。" : "")
+    + "不要在聊天中发送令牌，不要自动重试发布。";
+  return { ...envelope, next_actions: [...actions, {
+    type: missing ? "ask_user" : "user_action", hint, url,
+  }] };
+}
+
 /** No usable Agent API token; the OpenAPI ApiKey is deliberately not a fallback. */
 export function missingTokenEnvelope(credential: AgentTokenResolution, isWrite: boolean, scope?: string, env?: NodeJS.ProcessEnv, profile?: string): AgentEnvelope {
   const problem = savedTokenProblem(credential);

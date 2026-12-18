@@ -77,6 +77,10 @@ AgentToken 和 ApiKey 的权限相互独立，调整一方的授权不会改变�
 
 ### 创建问卷
 
+子账号完整登录名里的 `qw$` 是企业微信等账号的前缀，`¤数字` 是企业编号后缀，不是登录密码。用户提供完整登录名时原样传给 `survey.owner` 或 `--creater`，PowerShell 参数用单引号。即使列表只显示短名，也不要自行拆分、推断或索取密码。企业主账号代建需要 `survey:delegate`，问卷归子账号。
+
+代建不等于有权发布。发布失败时按实际错误和 `next_actions` 说明原因，不要断言所有主账号都只能发布自己的问卷。找不到问卷时先核对编号、站点和账号。若当前账号无权管理子账号的问卷，换同一账号的令牌不能扩大管理权限。请所属子账号本人打开返回的令牌页，新建勾选“发布和暂停问卷”（`survey:publish`）的 AgentToken，在自己的终端执行 `wjx agent login`，再用 `wjx agent capabilities` 核对账号和权限。令牌过期或缺少发布权限时由有权账号按上述步骤更新。不要代换凭据、生成 SSO 链接或自动重发发布请求。
+
 智能体 API 接收含 `survey` 和 `questions` 的 JSON。创建成功后按回包中的问卷编号和链接交付草稿，需要核对时运行 `wjx agent survey get <survey_id>`。用户明确要求发布时才调用 `wjx agent survey publish`。修改逻辑先读取当前版本，用同一显示目标的完整关联条件预演，用户确认后提交。
 
 OpenAPI 使用 JSONL，创建前可用 `--dry-run` 预览请求，创建后用 `wjx survey get --vid N` 验证。编辑链接用 `wjx survey url --mode edit --activity N`。预览链接优先使用服务端返回的填写路径，或用返回的 `sid` 运行 `wjx survey preview-url --sid <sid>`。旧脚本按 `--vid` 推导的预览地址须标明未经服务端验证。

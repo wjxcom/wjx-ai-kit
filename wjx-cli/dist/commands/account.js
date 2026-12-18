@@ -2,12 +2,13 @@ import { executeRuntimeAction } from "../lib/runtime/executor.js";
 import { querySubAccounts, addSubAccount, modifySubAccount, deleteSubAccount, restoreSubAccount, } from "wjx-api-sdk";
 import { strictInt, requireField, requireEnum, requirePositiveInt } from "../lib/command-helpers.js";
 import { CliError } from "../lib/errors.js";
+import { SUB_ACCOUNT_LOGIN_HINT } from "../lib/agent/credentials.js";
 export function registerAccountCommands(program) {
     const account = program.command("account").description("子账号管理");
     // --- list ---
     account
         .command("list")
-        .description("查询子账号")
+        .description("查询子账号。" + SUB_ACCOUNT_LOGIN_HINT)
         .option("--subuser <s>", "子账号用户名")
         .option("--name_like <s>", "名称模糊搜索")
         .option("--status <bool>", "true 查正常账号，false 查已删除账号；仅按角色或分组查询时默认 true")

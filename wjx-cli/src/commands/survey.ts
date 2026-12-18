@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { parseRuleRemovals } from "../lib/agent/rule-removal.js";
+import { SUB_ACCOUNT_LOGIN_HINT } from "../lib/agent/credentials.js";
 import { Command } from "commander";
 import {
   createSurveyByJson,
@@ -554,7 +555,7 @@ export function registerSurveyCommands(program: Command): void {
     .option("--type <n>", "问卷类型：1=调查, 2=测评, 3=投票, 6=考试, 7=表单, 10=量表（需 ApiKey）, 11=民主评议", strictInt)
     .option("--optional_titles <json>", "允许设为选填的题目标题 JSON 数组")
     .option("--publish", "创建后发布；智能体 API 默认建草稿，OpenAPI 普通题型默认发布")
-    .option("--creater <s>", "创建者子账号")
+    .option("--creater <s>", "创建者子账号。" + SUB_ACCOUNT_LOGIN_HINT + "PowerShell 中用单引号包住登录名。")
     .action(async (_opts, cmd) => {
       await executeRuntimeAction(program, cmd, createSurveyByJson, (merged) => {
         // Resolve JSONL text: --jsonl > --file > stdin.jsonl
@@ -714,8 +715,18 @@ export function registerSurveyCommands(program: Command): void {
           return current.data;
         },
         requiredVerification: ["structure", "status"],
-        postVerify: (_result, input, credentials, before) => verifySurveyJsonUpdate(
-          input as unknown as Parameters<typeof updateSurveyByJson>[0], before as Record<string, unknown>, credentials),
+        postVerify: async (_result, input, credentials, before) => {
+          const checked = await verifySurveyJsonUpdate(
+            input as unknown as Parameters<typeof updateSurveyByJson>[0], before as Record<string, unknown>, credentials);
+          if (checked.outcome !== "verified" || input.jsonl === undefined || typeof input.title !== "string") return checked;
+          // OpenAPI verifies the questionnaire content. Agent shows the survey's
+          // display name, which can still differ from the title in that content.
+          const { checkAgentSurveyTitle } = await import("../lib/agent/legacy-routing.js");
+          const warning = await checkAgentSurveyTitle(String(input.vid), input.title);
+          if (!warning) return checked;
+          return { ...checked, outcome: "unknown", verification: { ...checked.verification, structure: false },
+            warnings: [...checked.warnings, warning] };
+        },
       });
     });
 

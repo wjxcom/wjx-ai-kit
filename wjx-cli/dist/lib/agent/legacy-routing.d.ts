@@ -1,6 +1,8 @@
 import { type OutputOpts } from "../output.js";
 import type { RuntimeStreams } from "../runtime/streams.js";
 type Fields = Record<string, unknown>;
+/** Cross-check an explicit JSONL title after an OpenAPI write. Never replay the update. */
+export declare function checkAgentSurveyTitle(surveyId: string, title: string): Promise<string | undefined>;
 /** The same eligibility predicate selects the PAT channel and the OpenAPI migration hint. */
 export declare function legacyReplacement(command: string, input: Fields): string | undefined;
 interface Execution {

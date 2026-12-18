@@ -138,6 +138,8 @@ wjx agent logout
   - 令牌 10 分钟内有效、只能用一次。带了 `--confirm-token` 但用户还没确认时返回 `CONFIRMATION_REQUIRED`：请用户确认后原样重新执行，不要自动重试，也不要自己打开链接代替用户确认。令牌失效（`errors[0].code` 为 `CONFIRMATION_INVALID`）时去掉 `--confirm-token` 重新执行，重新预演。`--yes` 只是本地确认，不能代替网页确认。`--validate-only` 只预演，同样返回确认链接与令牌。
 - 修改题目：先 `content get --content-format full`，`--if-match` 用回包的 `data.editing.version`；`ops.json` 是操作数组（写法见 `wjx agent survey content edit --help`）。修改前的内容存为历史版本，可用 `content restore` 撤销。改译文加 `--language <语言代码>`，`--if-match` 用带同一个 `--language` 读到的版本。
 - 当前外观：`wjx agent survey settings get <问卷ID> --sections appearance,ai_theme`。CLI 与本地 MCP 在 `appearance_display` 中概述主题、页眉开关及已确认的图片配置。空字段不代表答题页无图。说明页开关与手机封面来源不同；当前接口未提供开关时，摘要省略说明页头图，已保存的字段仍可在 `data.appearance` 中核对。
+- 自定义来源：`wjx agent survey source list <问卷ID>` 读取来源、答卷数和权限。企业版可用 `source create` 新增来源；`delete`、`handler-set`、`password-set`、`features-set` 分别删除来源、设置协作员权限、设置结果查看密码及权限、设置来源访问限制。写入时在问卷 ID 后加 `--file <JSON文件> --validate-only` 预演，按各命令帮助填写。删除不可撤销；用户确认后去掉预演参数并按提示确认。来源结果查看密码与答题密码独立，切勿复制到聊天、日志或验收报告中。
+- 链接预填：`wjx agent survey predefine-params get <问卷ID>` 返回题目及参数名。仅在 `available=true` 时按返回的链接和参数生成预填链接。
 - 查找问卷：`survey list` 分页列出自己的问卷（不带 `--status` 时只列草稿、收集中、已暂停和待确认的），按名称找问卷编号用 `--keyword`；企业主账号与有查看范围的子账号可用 `--owner all`。
 - 题目历史版本：`content get --content-format full` 的 `data.editing.history` 只有最新 20 个，更早的用 `content history` 翻页（`--before-version` 传上一页的 `data.next_before_version`），`version` 用于 `content restore`。
 - 分析数据：`analysis prepare` 的 `auto` 与 `async` 都立即返回。已有结果时为 `ready`，否则按回包的 `task_id` 用 `analysis get --task-id` 查看进度。默认只返回远端压缩包信息；加 `--download-dir` 保存后核对 `analysis_files.status` 和 `analysis_files.paths`。获取链接需要 `response:export`。
@@ -167,7 +169,21 @@ wjx agent logout
 | 5 | 写入结果未知：先按 `next_actions` 确认结果，不要直接重试 |
 | 1 | 其他，包括需要用户确认的发布、暂停、删除和修改设置，以及需要用户在问卷星网页确认的删除与发布（`CONFIRMATION_REQUIRED`） |
 
+### 代子账号建卷与发布
+
+企业主账号代建需要 `survey:delegate`。将完整子账号登录名写入 `survey.owner`，或在 PowerShell 中使用 `--creater 'qw$demo¤1234'`。`¤1234` 是企业编号后缀，属于登录名。
+
+发布需要 `survey:publish`，且当前账号有权管理该问卷。令牌过期或缺少权限时，请有管理权限的账号在返回的站点链接新建 AgentToken，勾选“发布和暂停问卷”，运行 `wjx agent login` 保存，再运行 `wjx agent capabilities` 核对。若主账号无权管理，请问卷所属子账号本人在自己的环境中配置。找不到问卷时先核对编号、站点和账号。
+
 ### 本地 MCP（`wjx agent mcp`）
+
+Cursor 可以自动启动本机的 `wjx agent mcp`，并通过已保存的 AgentToken 调用智能体 API。首次配置：
+
+1. 自定义站点先设置 `WJX_AGENT_BASE_URL`（智能体 API）和 `WJX_BASE_URL`（网页管理站）。用 `wjx agent login` 保存 AgentToken，已保存的直接运行 `wjx agent capabilities` 核验。OpenAPI ApiKey 不能代替 AgentToken。
+2. 运行 `wjx agent mcp --cursor-config`。将输出的 `mcpServers` 中的 `wjx-cli` 条目合并到项目的 `.cursor/mcp.json` 或用户的 `~/.cursor/mcp.json`，保留其他服务。命令使用本机 Node、CLI 的绝对路径和当前站点地址，不包含令牌，也不会修改配置文件。
+3. 在 Cursor 的 MCP 设置中启用或重载 `wjx-cli`，调用 `capabilities_get` 验证。之后由 Cursor 拉起服务，不必单独开终端启动。默认读取当前用户的 `~/.wjx-agent-token`；若 Cursor 设置了 `WJX_TOKEN`，则它优先于文件。
+
+若某个入口（例如 `user-wjx-agent`）停在 “Authenticating” 或显示 “Skipped authentication”，先核对 Cursor 中该服务的启动命令或 URL。独立远程服务的认证由宿主处理。已配置本地入口时，选用 `wjx-cli` 重新发起只读查询；写入结果未知时先读回核对，不要重复提交。
 
 `wjx agent mcp` 启动 stdio MCP 服务器，每个智能体 API 操作对应一个同名工具。工具的名称、标题、说明、参数结构和注解来自服务端的操作清单；启动时读取一次最新清单，读取失败时使用随 CLI 发布的清单（`capabilities_get`、`survey_create`、`survey_copy`、`survey_publish`、`survey_get`、`survey_content_get`、`survey_content_edit`、`survey_content_restore`、`survey_settings_get`、`survey_settings_update`、`survey_pause`、`survey_delete`、`asset_upload`、`asset_import_url`、`asset_get`、`gallery_image_list`、`media_library_list`、`company_settings_get`、`company_settings_update` 等）。`asset_upload` 是本地工具：`file_path` 写本机文件的绝对路径，由本机读文件直传到 OSS 后自动登记；图片进图库，视频、音频、文档写 `purpose` 进多媒体素材库，实验文件写 `purpose=experiment`、`survey_id` 与 `experiment_type`；直传后登记没完成时，按回包提示只写 `upload_id` 再调一次完成登记。工具结果的 `structuredContent` 是结果信封，文字内容是信封的 `message` 与下一步提示，预览链接以资源链接给出，`isError` 表示失败。本地 MCP 不生成幂等键：宿主重发同一请求时，建卷、复制由服务端按内容去重；发布、暂停、删除、修改设置按问卷占位，重发会重新执行（已在目标状态时直接返回成功，修改设置以重发时的内容为准）。本地 MCP 不做确认：写操作是否先请用户审批由宿主按工具注解（`destructiveHint` 等）决定，服务端另有预演（`dry_run`）与版本核对（`if_match`，正式删除必须带）。删除还要带预演回包的 `confirm_token`：`data.confirmation.in_browser` 为 `true` 时先请用户在浏览器打开 `data.confirmation.url` 确认，还没确认时返回 `CONFIRMATION_REQUIRED`（不要自动重试、不要代替用户确认），令牌失效时重新 `dry_run` 预演。
 
@@ -176,8 +192,7 @@ wjx agent logout
   "mcpServers": {
     "wjx-cli": {
       "command": "wjx",
-      "args": ["agent", "mcp"],
-      "env": { "WJX_TOKEN": "你的个人访问令牌" }
+      "args": ["agent", "mcp"]
     }
   }
 }

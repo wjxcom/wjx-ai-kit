@@ -209,6 +209,12 @@ function transportEnvelope(operation, request, args, failure, maybeReachedEarlie
                 ? [{ type: "call", operation: "survey_get", args: { survey_id: surveyId }, hint: "先核对答卷数，不要再次导入同一文件。" }]
                 : [{ type: "call", operation: "survey_list", hint: "先查询是否已新建问卷，不要重复导入。" }];
         }
+        else if (operation.name.startsWith("survey_source_") && surveyId) {
+            nextActions = [{
+                    type: "call", operation: "survey_source_list", args: { survey_id: surveyId },
+                    hint: "先用 survey_source_list 核对来源及权限，不要直接重复提交。列表仅显示是否已设置密码，无法取回已生成的密码。",
+                }];
+        }
         else if (operation.name === "survey_settings_update" && surveyId) {
             // survey_get does not show settings blocks: read back the requested ones, like the API's own unknown outcome.
             nextActions = [{

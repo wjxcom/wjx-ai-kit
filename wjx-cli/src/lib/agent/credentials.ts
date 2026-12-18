@@ -10,6 +10,8 @@ export const AGENT_TOKEN_PATH_ENV = "WJX_AGENT_TOKEN_PATH";
 
 export const MAIN_ACCOUNT_SETUP = "主账号建议同时配置 AgentToken 和 ApiKey。只使用智能体 API 或 OpenAPI 时，按需配置对应的一种即可。";
 
+export const SUB_ACCOUNT_LOGIN_HINT = "子账号完整登录名可含 qw$ 前缀和 ¤企业编号 后缀。后缀是企业编号，不是密码；请原样保留完整登录名。";
+
 const SCOPE_NAMES = new Map([
   ["account:read", "查看账号能力和 AI 点数余额"],
   ["account:settings", "管理个人账号设置"],

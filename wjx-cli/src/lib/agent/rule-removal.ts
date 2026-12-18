@@ -4,8 +4,12 @@ type Fields = Record<string, unknown>;
 
 // 只接受完整且能通过内容编辑接口精确清除的规则。不会把 delete 发送给 DSL 接口。
 function removal(statement: string): Fields {
-  const jump = /^(?:jump|branch) from "([1-9]\d*)"(?: (?:option|item) "(?:\1::(?:item:)?)?([1-9]\d*)")? to "(?:[1-9]\d*|END)"(?: raw "-1")?;$/.exec(statement);
-  if (jump) {
+  // Agent logic reads normalize an option jump into an "if ... then jump"
+  // row. Accept that exact round-tripped form and clear only the same option.
+  const condition = /^if "([1-9]\d*)::([1-9]\d*)" then /.exec(statement);
+  const action = condition ? statement.slice(condition[0].length) : statement;
+  const jump = /^(?:jump|branch) from "([1-9]\d*)"(?: (?:option|item) "(?:\1::(?:item:)?)?([1-9]\d*)")? to "(?:[1-9]\d*|END)"(?: raw "-1")?;$/.exec(action);
+  if (jump && (!condition || (condition[1] === jump[1] && condition[2] === jump[2]))) {
     const index = Number(jump[1]);
     return jump[2] ? { op: "update_option", index, option: Number(jump[2]), set: { jump: null } }
       : { op: "update", index, set: { jump: null } };
