@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { fork, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -36,6 +37,29 @@ test("result preview embeds mapped CSS and img sources relative to the map and k
   assert.doesNotMatch(preview, /example\.invalid|<script|onerror|srcset/);
   assert.notEqual(run("input.html").status, 0);
   assert.equal(read("input.html"), html);
+});
+
+test("browser preview serves only the static snapshot and never reads other local files", { timeout: 12000 }, async t => {
+  const { dir, read } = prepare(t, '<h1>报告预览</h1><script>alert(1)</script>', {});
+  const child = fork(script, [join(dir, "input.html"), join(dir, "images/map.json"), join(dir, "预览.html"), "--serve-child"],
+    { silent: true, windowsHide: true });
+  const exited = once(child, "exit");
+  try {
+    const [reply] = await once(child, "message", { signal: AbortSignal.timeout(5000) });
+    child.disconnect();
+    assert.match(reply.preview_url, /^http:\/\/127\.0\.0\.1:\d+\/[a-f0-9-]+$/);
+    assert.ok(Date.parse(reply.expires_at) > Date.now());
+    const page = await fetch(reply.preview_url);
+    assert.equal(page.status, 200);
+    assert.match(page.headers.get("content-type"), /^text\/html; charset=utf-8/);
+    assert.match(page.headers.get("content-security-policy"), /sandbox/);
+    assert.equal(await page.text(), read("预览.html"));
+    assert.equal((await fetch(new URL("/input.html", reply.preview_url))).status, 404);
+    assert.equal((await fetch(reply.preview_url, { method: "POST" })).status, 404);
+  } finally {
+    child.kill();
+    await exited;
+  }
 });
 
 test("unmapped images are reported without signed query values; a URL cannot be used as a local file", t => {

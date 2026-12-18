@@ -29,7 +29,10 @@ test("homepage current version uses the matching web label, not updated_at or a 
   assert.deepEqual(reply.data, page);
   assert.equal(reply.homepage_display.当前版本, current.label);
   assert.deepEqual(requests().map(r => r.path), ["/agent/v1/ai-homepages/42?include_html=false", "/agent/v1/ai-homepages/42/versions"]);
-  const { homepage_display: display } = await run("homepage", "versions", "42");
+  const { homepage_display: display, data } = await run("homepage", "versions", "42");
+  assert.equal(data.versions[0].html_length, 9738);
+  assert.equal(display.rows[0].页面大小, 9738);
+  assert.equal(Object.hasOwn(display.rows[0], "页面长度（字符）"), false);
   assert.deepEqual(display.rows.map(r => r.版本), [current.label, "2026.12.02 00:02:03"]);
   assert.equal(display.rows[0].状态, "当前线上版本");
   assert.equal(display.rows[1].状态, "历史版本");
@@ -50,7 +53,7 @@ test("a changed homepage index never labels the original page; drafts need no ex
   assert.equal(requests().length, 3);
 });
 
-test("appearance separates missing custom images, inherited covers, reviews and unverified URLs; themes omit base", async t => {
+test("appearance omits empty and unconfirmed items, keeps real reviews and inherited covers; themes omit base", async t => {
   const appearance = {
     mobile_header_logo: null, pc_header_logo: "https://example.invalid/private.png", cover_image: null,
     cover_source: "theme", background_image: null, cover_head_image_pc: "https://example.invalid/image.png",
@@ -63,17 +66,53 @@ test("appearance separates missing custom images, inherited covers, reviews and 
   const display = reply.appearance_display;
   assert.doesNotMatch(JSON.stringify(display), /https:/);
   const row = name => display.rows.find(item => item.项目 === name);
-  assert.match(row("手机页眉 Logo").设置, /未返回/);
-  assert.match(row("背景图").设置, /未返回/);
+  assert.deepEqual(display.rows.map(item => item.项目), ["电脑页眉 Logo", "手机封面"]);
   assert.equal(row("手机封面").设置, "使用主题封面");
   assert.equal(row("电脑页眉 Logo").审核状态, "无审核记录");
-  assert.equal(row("说明页电脑头图").审核状态, "已通过");
-  assert.match(display.说明, /企业统一设置.*未经验证/);
+  assert.equal(display.说明, "企业统一设置");
   const themes = await run("user", "ai-themes");
   assert.deepEqual(themes.data.themes, [theme]);
   assert.doesNotMatch(JSON.stringify(themes.themes_display), /base|legacy|基线/);
   assert.equal(themes.themes_display.rows[0].名称, theme.name);
   assert.equal(requests().length, 2);
+});
+
+test("official appearance with a PC logo does not imply anything about absent mobile or background images", async t => {
+  const data = {
+    survey_id: "225514", ai_theme: { current_appearance: "official", theme: null },
+    appearance: { show_header_logo: true, mobile_header_logo: null, pc_header_logo: "https://example.invalid/logo.jpg",
+      cover_source: "none", cover_image: null, background_image: " ", cover_head_image_mobile: null, cover_head_image_pc: null,
+      review: { pc_header_logo: "approved" } },
+  };
+  const { run, requests } = await fixtureFor(t, () => data);
+  const reply = await run("survey", "settings", "get", "225514", "--sections", "appearance,ai_theme");
+  assert.deepEqual(reply.data, data);
+  assert.equal(reply.appearance_display.当前主题, "官方主题");
+  assert.equal(reply.appearance_display.显示页眉Logo, "开启");
+  assert.deepEqual(reply.appearance_display.rows, [{ 项目: "电脑页眉 Logo", 设置: "已配置图片", 审核状态: "已通过" }]);
+  assert.equal(requests().length, 1);
+});
+
+test("intro head images require an enabled device and cannot be inferred from a mobile cover or saved images", async t => {
+  const appearance = { show_header_logo: false, pc_header_logo: "old.png", cover_source: "none",
+    cover_head_image_mobile: "mobile.png", cover_head_image_pc: "pc.png", review: { cover_head_image_mobile: "approved" } };
+  const { run } = await fixtureFor(t, () => ({
+    ai_theme: { current_appearance: "ai_theme", theme: { name: "暖阳" } }, appearance,
+  }));
+  for (const [mode, expected] of [
+    [undefined, []], [0, []], [1, ["说明页手机头图", "说明页电脑头图"]], [2, ["说明页手机头图"]], [3, ["说明页电脑头图"]],
+  ]) {
+    appearance.cover_switch = mode;
+    const { appearance_display: display } = await run("survey", "settings", "get", "42", "--sections", "appearance,ai_theme");
+    assert.equal(display.当前主题, "AI 主题「暖阳」");
+    assert.equal(display.显示页眉Logo, "关闭");
+    assert.deepEqual(display.rows.map(row => row.项目), expected);
+    if (mode === 1) assert.equal(display.rows[0].审核状态, "已通过");
+  }
+  appearance.cover_switch = 2;
+  appearance.cover_head_image_mobile = null;
+  const reply = await run("survey", "settings", "get", "42", "--sections", "appearance");
+  assert.deepEqual(reply.appearance_display.rows, []);
 });
 
 test("a denied image URL overrides an optimistic server message without changing asset registration", async () => {

@@ -63,7 +63,7 @@ const ASSET_UPLOAD_HELP = `
   --scene ai_theme_css --survey-id <问卷ID>：非空 .css 文件，不超过 200 KB，不传 --purpose。
     将 data.asset.file_name 填入同一问卷的 ai_theme.file_name，不能同时提交 css。
   图片 png、jpg、jpeg、gif、webp，不超过 10 MB，按文件头判断类型。上传后在网页“图库选择”中查看。
-  ready 表示已登记。仅当 url_status 为 verified 时才展示图片链接，其他情况请用 asset_id 引用，无需重新上传。
+  ready 表示已登记。上传成功后只需告知素材编号。用户需要直链时再核对 url_status，仅 verified 时提供链接。
   --purpose video（mp4、avi、mov、wmv）、audio（mp3）、document（pdf、doc、docx、xls、xlsx、ppt、pptx、txt）：进多媒体素材库，
     只对企业版付费用户开放、按个数计配额；视频要转码、音频文档要客服审核，asset get 的 status 为 ready 后才能放进题干（文档不能放进题干）。
   --purpose experiment --survey-id <问卷编号> --experiment-type jsPsych|PsychoPy：实验嵌入题的实验文件（zip，根目录要有 index.html，
@@ -96,6 +96,7 @@ const SETTINGS_UPDATE_HELP = `
   ai_theme 设置外观主题。custom_result 首次生成自定义答卷结果页：先读取 has_page 和 versions.custom_result。
   has_page=false 时写 custom_result.html（完整 HTML，最多 200000 字符），带 if_match.custom_result 预演；
   正式保存会立即对提交者生效。已有页面只能到网页设计器修改。--validate-only 不保存。
+  自定义结果页草稿预览：用 wjx-cli-use 的 references/preview-result.mjs 加 --serve，返回 preview_url 供本机浏览器打开。
   会把答卷发到外部、公开结果、动用奖品资金或不可撤销的修改必须带 if_match
   （块名 → 版本，取自 settings get 或 --validate-only 回包的 data.versions）。
   先 --validate-only 查看 data.changes 与 data.effects，再带 --yes 正式修改。
@@ -436,7 +437,7 @@ export function registerAgentCommands(program: Command): void {
     .command("get")
     .description("读取问卷设置块与发布、审核状态，回包的 versions 是修改设置、暂停、删除时的 if_match")
     .argument("<survey_id>", "问卷编号")
-    .option("--sections <list>", "要读取的块，逗号分隔。签到用 checkin；外观用 appearance,ai_theme；自定义结果页用 custom_result。其他块有 publish_status、review_status、time、password、after_submit、answer_limits、submit_control、share_query、wechat、url_params 等")
+    .option("--sections <list>", "要读取的块，逗号分隔。签到用 checkin；外观用 appearance,ai_theme（摘要见 appearance_display，空字段不代表网页无图）；自定义结果页用 custom_result。其他块有 publish_status、review_status、time、password、after_submit、answer_limits、submit_control、share_query、wechat、url_params 等")
     .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
     .action(async (surveyId: string, _opts, cmd: Command) => {
       await runAgentOperationCommand(program, cmd, settingsGet, { survey_id: surveyId });
@@ -572,7 +573,7 @@ export function registerAgentCommands(program: Command): void {
   const homepageVersions = bindingFor("agent.homepage.versions");
   homepage
     .command("versions")
-    .description("列出 AI 主页发布过的版本（最近 5 个，新的在前），标出当前线上的版本")
+    .description("列出 AI 主页发布过的版本（最近 5 个，新的在前），展示版本、发布时间、状态和页面大小")
     .argument("<survey_id>", "AI 主页的编号")
     .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
     .action(async (surveyId: string, _opts, cmd: Command) => {

@@ -65,10 +65,14 @@ OpenAPI 的默认域名是 `www.wjx.cn`。私有化部署使用同域名的 ApiK
 
 - 查询问卷基本信息、状态和列表时，表头统一用“问卷ID”。默认只回答用户所问，不附预览、编辑、填写等快捷链接，不声称终端能在侧边栏打开页面。用户要求链接或刚建卷时，再按对应流程提供。发布成功还要看 `fillable` 和 `not_fillable_reasons`，审核中不能说已经可以填写。
 - 删除需网页确认时，展示问卷ID、标题和删除影响，提供一个“确认删除”链接。链接目标完整保留 `data.confirmation.url`，不能截断、换域名或用聊天按钮替代服务端确认。若返回站点与网页配置不符，先告知用户核对站点，不自动打开。
-- AI 主页当前版本和版本列表取 `homepage_display`，展示网页版本名；不用内部 ID 代替时间。主题列表用 `themes_display.rows`，省略基线。问卷外观读取 `--sections appearance,ai_theme`，用 `appearance_display` 逐项报告手机、电脑 Logo、封面、背景和审核状态。未返回自定义图片不等于网页无图；不提供未经验证的原图直链。
+- AI 主页当前版本和版本列表取 `homepage_display`，展示网页版本名；不用内部 ID 代替时间。版本表头用“版本、发布时间、状态、页面大小”，页面大小沿用 HTML 字符数，不换算成字节。主题列表用 `themes_display.rows`，省略基线。
+- 查询“当前用的外观”时，读取 `--sections appearance,ai_theme`，按 `appearance_display` 回答。先说当前主题，`official` 只表示官方主题，不等于所有样式均为默认值。仅在明确返回时说明页眉开关；图片只列 `rows` 中的项目和对应审核状态，空表省略。不要从原始字段的空值或 `cover_source: none` 推断网页上“无图”“未设置”，也不猜图片来源或提供未经验证的原图直链。
+- 手机封面和说明页头图是不同设置。默认只展示已确认开启且有图的设备，不能按报名活动、存有旧图或手机封面推断说明页开关。用户单独询问头图时，可说明已保存的图片信息；若未返回开关，说明需在问卷封面设置中核实是否启用。
 - 需要自动加总等题目计算时，先看[计算公式指南](references/formula-helper.md)的 JS 函数部分；不要仅凭 JSONL 或 DSL 不支持就断言接口无法保存公式。
 - 读取分析结果不默认附“深度研究”快捷链接。网页报 502 时说明网页不可用，仍可用接口返回的统计数据。未下载时说明文件在服务端。用户要下载时用 `wjx agent survey analysis get <问卷ID> --download-dir <目录>`，只有 `analysis_files.status=saved` 才说下载完成，完整列出 `analysis_files.paths` 的绝对路径。失败时按实际结果说明，勿把过期签名链接当成本地文件。
-- 自定义结果页先读取 `settings get --sections custom_result`，核对 `has_page`、`versions.custom_result`，已有页面转网页编辑。首次保存用完整 `custom_result.html` 和 `if_match.custom_result` 预演，说明正式保存立即生效。给用户本地预览时，用原图生成独立副本：`node <技能目录>/references/preview-result.mjs report.html images.json preview.html`。映射示例：`{"https://example.org/banner.png":"assets/banner.png"}`，路径相对映射文件，支持 PNG/JPEG/GIF/WebP。检查输出的 `missing`，缺图须明确说明。静态副本不运行脚本，不用它覆盖线上页面。
+- 自定义结果页先读取 `settings get --sections custom_result`，核对 `has_page`、`versions.custom_result`，已有页面转网页编辑。首次保存用完整 `custom_result.html` 和 `if_match.custom_result` 预演，说明正式保存立即生效。网页设计器链接不能预览尚未写入的草稿。
+- 设计好自定义结果页后，用原图生成浏览器预览：`node <技能目录>/references/preview-result.mjs report.html images.json preview.html --serve`。映射示例：`{"https://example.org/banner.png":"assets/banner.png"}`，路径相对映射文件，支持 PNG/JPEG/GIF/WebP；图片已内嵌时用 `{}`。检查输出的 `missing`，缺图须明确说明。静态副本不运行脚本，不用它覆盖线上页面。
+- 用返回的完整 `preview_url` 给用户一个可点击的“预览报告”链接，注明仅本机可用、15 分钟有效，说明是否已写入问卷。不要用编辑器打开 HTML、展示源码或 Base64，也不要声称预览已打开。若有 `notice` 或本地服务不可用，提示在浏览器地址栏粘贴文件网址或用浏览器打开 `path` 指向的离线副本。
 
 ### AI 点数报表
 
@@ -192,7 +196,7 @@ CLI 是你（AI）在后台执行的工具，**不要**在回复中展示命令�
 - 三类地址不能混用：填写地址面向答卷人并使用服务端短 `sid`/路径；`wjx survey url --mode edit --activity <vid>` 生成后台编辑地址；`wjx survey url --mode create` 生成建卷页面地址。后两者都不是填写地址。
 - 创建成功后先从创建响应中解析填写地址及 `vid`/`sid`；只有创建响应没有可验证路径时，才按 `vid` 到 `survey list` 的分页记录中查找 `activity_domain` 与 `pc_path`/`mobile_path`。获取填写地址不需要先调用 `survey get`，也不需要探查 `survey url --help`。
 - 找不到服务端路径时才报告暂时无法取得链接；不能因为没有名为 `fill_url` 的字段就断言所有链接都不可用，也不能输出未经 API 返回和校验的链接。
-- 图库图片的 `status: ready` 只表示已登记。只有 `data.asset.url_status` 为 `verified` 时才向用户展示图片链接。图库列表中的链接可用 `wjx agent asset get <asset_id>` 单独核验。遇到 403、超时或未验证时，提供素材编号并说明可在网页“图库选择”中查看，用 `asset_id` 引用，无需重新上传。
+- 上传或导入图片到图库成功后，默认只说明已保存、素材编号和查看方式（网页“图库选择”）。不附直链或直链核验提示，不播报 HTTP 状态。只有用户询问链接时才用 `wjx agent asset get <asset_id>` 核验，`data.asset.url_status` 为 `verified` 才提供链接。上传或登记本身失败、未完成时须明确说明。
 
 ### 规则 9：OpenAPI 问卷列表的总数和分页范围
 

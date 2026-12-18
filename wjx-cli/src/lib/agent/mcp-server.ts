@@ -15,6 +15,7 @@ import { AgentInputError, executeAgentOperation, getAgentBaseUrl, getAgentTimeou
 import { agentTokenSetup, resolveAgentToken, savedTokenProblem } from "./credentials.js";
 import { envelopeText, type AgentEnvelope } from "./envelope.js";
 import { usageDisplay } from "./points-display.js";
+import { appearanceDisplay, homepageVersionsDisplay } from "./survey-display.js";
 import { confirmationHint, errorEnvelope, missingTokenEnvelope } from "./failures.js";
 import {
   findAgentOperation,
@@ -38,7 +39,7 @@ export const LOCAL_ASSET_UPLOAD_TOOL = "asset_upload";
 
 const LOCAL_ASSET_UPLOAD_DESCRIPTION =
   "上传本机的一个文件，直传到 OSS 后自动登记，返回 asset_id；之后在 survey_content_edit 里按 asset_id 引用。" +
-  "图片（png、jpg、gif、webp，不超过 10 MB，purpose 不写或 image）进当前账号的图库。仅在 url_status 为 verified 时展示图片链接，其他情况请用 asset_id，无需重新上传。" +
+  "图片（png、jpg、gif、webp，不超过 10 MB，purpose 不写或 image）进当前账号的图库。成功后只报告素材编号和查看方式。用户询问直链时，仅在 url_status 为 verified 时展示链接。" +
   "题干、段落说明写 media，选项与矩阵行写 image。" +
   "视频（mp4、avi、mov、wmv）、音频（mp3）、文档（pdf、doc、docx、xls、xlsx、ppt、pptx、txt）写 purpose 为 video、audio 或 document，进多媒体素材库" +
   "（只对企业版付费用户开放、按个数计配额），视频要转码、音频文档要客服审核，status 为 ready 后视频音频才能放进题干（文档不能放进题干）。" +
@@ -114,6 +115,9 @@ function bodyText(envelope: AgentEnvelope, operationName?: string): string {
     || !data || typeof data !== "object" || Array.isArray(data)) {
     return JSON.stringify(envelope);
   }
+  if (operationName === "survey_settings_get" && envelope.appearance_display) {
+    return JSON.stringify({ ...data, appearance_display: envelope.appearance_display });
+  }
   const text = (data as Record<string, unknown>).text;
   return typeof text === "string" ? text : JSON.stringify(data);
 }
@@ -175,9 +179,11 @@ async function callOperation(
       return await uploadAssetFile(args.file_path, request, manifest, options, uploadId);
     }
     const result = await executeAgentOperation(operation, args, options);
-    // MCP bypasses the CLI's afterResult hook. Reconcile before serializing either MCP representation.
-    if (operation.name === "ai_points_usage_summary" && result.envelope.ok) {
-      return await usageDisplay(result.envelope);
+    // MCP bypasses the CLI's afterResult hook. Format before serializing either MCP representation.
+    if (result.envelope.ok) {
+      if (operation.name === "ai_points_usage_summary") return await usageDisplay(result.envelope);
+      if (operation.name === "ai_homepage_versions") return await homepageVersionsDisplay(result.envelope);
+      if (operation.name === "survey_settings_get") return await appearanceDisplay(result.envelope);
     }
     return result.envelope;
   } catch (error) {

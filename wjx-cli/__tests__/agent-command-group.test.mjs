@@ -217,7 +217,7 @@ describe("wjx agent asset upload", () => {
       : { body: envelope({ data: { asset } }) }));
   }
 
-  test("a gallery 403 after registration preserves the upload and never replays a write", async () => {
+  test("a gallery 403 after registration stays in asset metadata without a user warning or a second write", async () => {
     const url = "https://pubnew.paperol.cn/gallery/u/cover.png";
     const asset = { asset_id: "img_2", kind: "image", status: "ready", url };
     const requests = [];
@@ -235,12 +235,29 @@ describe("wjx agent asset upload", () => {
     assert.equal(result.ok, true);
     assert.equal(result.write_state, "written");
     assert.deepEqual(result.data.asset, { ...asset, url_status: "unavailable", url_http_status: 403 });
-    assert.deepEqual(result.warnings.map(w => w.code), ["ORIGINAL", "GALLERY_URL_UNAVAILABLE"]);
-    assert.match(result.message, /403.*无需重新上传/);
+    assert.deepEqual(result.warnings, [{ code: "ORIGINAL" }]);
+    assert.match(result.message, /图库.*img_2/);
+    assert.doesNotMatch(result.message, /403|链接|https?:/);
     const mcp = envelopeToToolResult(result, "asset_upload");
     assert.equal(mcp.isError, false);
-    assert.match(mcp.content[0].text, /403/);
+    assert.equal(mcp.content[0].text, result.message);
     assert.equal(mcp.structuredContent.data.asset.url_status, "unavailable");
+  });
+
+  test("gallery import confirms registration without advertising an unchecked URL, but preserves import failures", async () => {
+    const args = { url: "https://example.org/source.png" };
+    const asset = { asset_id: "img_8", kind: "image", status: "ready", url: "https://example.org/unchecked.png" };
+    const imported = envelope({ data: { asset }, message: "图片链接可直接打开：" + asset.url });
+    const denied = failure("ASSET_URL_FORBIDDEN", { message: "无法下载原图（HTTP 403）。" });
+    const { fetchImpl, calls } = mockFetch((_, n) => ({ body: n === 1 ? imported : denied }));
+    const run = () => executeAgentOperation(operation("asset_import_url"), args, options(fetchImpl));
+    const { envelope: result } = await run();
+    assert.equal(result.data.asset.url_status, "unverified");
+    assert.match(result.message, /图库.*img_8/);
+    assert.doesNotMatch(result.message, /链接|未验证|https?:/);
+    assert.equal(result.warnings, undefined);
+    assert.deepEqual((await run()).envelope, denied);
+    assert.equal(calls.length, 2);
   });
 
   test("single-image checks accept image bytes, flag HTML and avoid non-gallery URLs", async () => {
@@ -1134,6 +1151,35 @@ describe("wjx agent MCP tools", () => {
     await client.connect(clientTransport);
     return { client, close: async () => { await client.close(); await server.close(); } };
   }
+
+  test("homepage version lists show the page size in both MCP representations", async () => {
+    const data = { survey_id: "227083", versions: [{ label: "2026.12.17 15:11:49", html_length: 9738 }] };
+    const { client, close } = await connect(mockFetch(() => ({ body: envelope({ data }) })).fetchImpl);
+    try {
+      const reply = await client.callTool({ name: "ai_homepage_versions", arguments: { survey_id: data.survey_id } });
+      assert.deepEqual(reply.structuredContent.data, data);
+      assert.equal(reply.structuredContent.homepage_display.rows[0].页面大小, 9738);
+      assert.deepEqual(JSON.parse(reply.content[1].text), reply.structuredContent);
+    } finally {
+      await close();
+    }
+  });
+
+  test("MCP appearance includes a concise summary in text and structured output without changing settings", async () => {
+    const data = { survey_id: "225514", ai_theme: { current_appearance: "official" },
+      appearance: { cover_source: "none", cover_image: null, cover_head_image_pc: "old.png", mobile_header_logo: null } };
+    const { client, close } = await connect(mockFetch(() => ({ body: envelope({ data }) })).fetchImpl);
+    try {
+      const reply = await client.callTool({ name: "survey_settings_get", arguments: { survey_id: data.survey_id, sections: "appearance,ai_theme" } });
+      const display = reply.structuredContent.appearance_display;
+      assert.deepEqual(reply.structuredContent.data, data);
+      assert.deepEqual(display.rows, []);
+      assert.equal(display.当前主题, "官方主题");
+      assert.deepEqual(JSON.parse(reply.content[1].text), { ...data, appearance_display: display });
+    } finally {
+      await close();
+    }
+  });
 
   test("MCP point usage exposes reconciled display shares", async () => {
     const groups = [

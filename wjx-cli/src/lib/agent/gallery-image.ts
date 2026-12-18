@@ -56,6 +56,13 @@ export async function checkGalleryImage(operation: string, envelope: AgentEnvelo
   const check = await checkUrl(asset.url, fetchImpl, timeoutMs);
   const result = { ...envelope, data: { ...data, asset: { ...asset, ...check } } };
   if (check.url_status === "verified") return result;
+  // An upload/import succeeds when the image is registered. Keep the CDN
+  // status on the asset; only an explicit asset_get needs a link diagnostic.
+  if (operation === "asset_upload" || operation === "asset_upload_complete" || operation === "asset_import_url") {
+    if (asset.status != null && asset.status !== "ready") return result;
+    if (typeof asset.asset_id !== "string" || !asset.asset_id) return result;
+    return { ...result, message: `图片已保存到图库，素材编号：${asset.asset_id}。可在网页的“图库选择”中查看。` };
+  }
   const reason = check.url_status === "unavailable" ? `图片链接无法直接打开（HTTP ${check.url_http_status}）` : "图片链接未验证";
   const message = `${reason}，请勿将其作为可用链接交付。图片已在图库中，可按 asset_id 引用，无需重新上传。`;
   // A generic server message can claim that a registered image is public even

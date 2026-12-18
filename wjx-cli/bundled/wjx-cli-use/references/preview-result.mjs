@@ -1,10 +1,16 @@
 #!/usr/bin/env node
 // Create a separate, static result-page preview. Never resolve a file path from
 // untrusted HTML: only the caller's explicit JSON map may name local images.
+import { fork } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const MiB = 1024 * 1024;
+const policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
 
 function localPath(base, path) {
   if (typeof path !== "string" || !path.trim() || /^(?:[\\/]{2}|[a-z][a-z0-9+.-]*:\/\/)/i.test(path))
@@ -77,17 +83,74 @@ function preview(input, mapping, output) {
         return space + name + "=" + quote + translated + quote;
       });
   });
-  const policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
   const header = '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + policy + '">';
-  writeFileSync(path, header + html.replace(/^\s*<!doctype[^>]*>/i, ""), { flag: "wx", mode: 0o600 });
-  return { path, embedded, missing: [...missing],
-    ...(missing.size ? { warning: "存在未映射的资源。403 链接无法自动修复，请提供本地原图后生成新副本。" } : {}) };
+  const page = header + html.replace(/^\s*<!doctype[^>]*>/i, "");
+  writeFileSync(path, page, { flag: "wx", mode: 0o600 });
+  return { page, result: { path, embedded, missing: [...missing],
+    ...(missing.size ? { warning: "存在未映射的资源。403 链接无法自动修复，请提供本地原图后生成新副本。" } : {}) } };
 }
 
+// Serve only the generated snapshot, never the directory or a file selected by a URL.
+async function serve(page) {
+  const route = "/" + randomUUID();
+  const server = createServer((req, res) => {
+    if (req.headers.host !== "127.0.0.1:" + req.socket.localPort || req.url !== route ||
+        (req.method !== "GET" && req.method !== "HEAD")) {
+      res.writeHead(404).end();
+      return;
+    }
+    res.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8", "Content-Disposition": "inline",
+      "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+      "Content-Security-Policy": policy + "; sandbox; frame-ancestors 'none'",
+    });
+    res.end(req.method === "HEAD" ? undefined : page);
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const ttl = 15 * 60 * 1000;
+  setTimeout(() => { server.close(); server.closeAllConnections(); }, ttl).unref();
+  return { preview_url: "http://127.0.0.1:" + server.address().port + route, expires_at: new Date(Date.now() + ttl).toISOString() };
+}
+
+// Return the URL to the calling agent as soon as the listener is ready.
+function startPreview(args) {
+  return new Promise((resolve, reject) => {
+    // Don't hold the author's working directory open on Windows.
+    const paths = args.map(arg => localPath(process.cwd(), arg));
+    const child = fork(new URL(import.meta.url), [...paths, "--serve-child"], {
+      cwd: tmpdir(), detached: true, windowsHide: true, stdio: ["ignore", "ignore", "ignore", "ipc"],
+    });
+    child.once("error", reject);
+    child.once("exit", () => reject(new Error("本地预览未启动。")));
+    child.once("message", message => {
+      child.disconnect();
+      child.unref();
+      if (message.error) reject(new Error(message.error));
+      else resolve(message);
+    });
+  });
+}
+
+const args = process.argv.slice(2);
+const worker = args[3] === "--serve-child" && !!process.send;
 try {
-  if (process.argv.length !== 5) throw new Error("用法：node preview-result.mjs report.html images.json preview.html");
-  console.log(JSON.stringify(preview(...process.argv.slice(2))));
+  if (args.length === 4 && args[3] === "--serve") {
+    console.log(JSON.stringify(await startPreview(args.slice(0, 3))));
+  } else if (args.length === 3 || worker) {
+    const { page, result } = preview(...args);
+    if (worker) {
+      const link = await serve(page).catch(() => ({
+        preview_url: pathToFileURL(result.path).href, notice: "本地服务不可用，请将文件网址复制到浏览器地址栏打开。",
+      }));
+      process.send({ ...result, ...link });
+    } else console.log(JSON.stringify(result));
+  } else throw new Error("用法：node preview-result.mjs report.html images.json preview.html [--serve]");
 } catch (error) {
-  console.error(error.code === "EEXIST" ? "预览文件已存在，请另选文件名。" : error.message);
+  const message = error.code === "EEXIST" ? "预览文件已存在，请另选文件名。" : error.message;
+  if (worker) process.send({ error: message });
+  else console.error(message);
   process.exitCode = 1;
 }
