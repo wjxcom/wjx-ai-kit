@@ -99,8 +99,8 @@ async function discoverLeaves() {
 
 test("CLI surface inventory discovers every leaf command", async () => {
   const leaves = await discoverLeaves();
-  assert.equal(leaves.length, 123, `unexpected leaf count: ${leaves.map((item) => item.join(" ")).join(", ")}`);
-  assert.equal(new Set(leaves.map((item) => item.join(".")).sort()).size, 123);
+  assert.equal(leaves.length, 130, `unexpected leaf count: ${leaves.map((item) => item.join(" ")).join(", ")}`);
+  assert.equal(new Set(leaves.map((item) => item.join(".")).sort()).size, 130);
 });
 
 test("every source-declared option is exposed by at least one command help", async () => {
@@ -129,7 +129,7 @@ test("every source-declared option is exposed by at least one command help", asy
   const builtInOptions = new Set(["--help", "--version"]);
   assert.deepEqual([...helpOptions].filter((option) => !sourceOptions.has(option) && !builtInOptions.has(option)), [],
     "help exposes options that are not declared in source");
-  assert.equal(sourceOptions.size, 203, "update this denominator when an option is intentionally added or removed");
+  assert.equal(sourceOptions.size, 204, "update this denominator when an option is intentionally added or removed");
 });
 
 test("every leaf accepts all of its declared options syntactically", async () => {
