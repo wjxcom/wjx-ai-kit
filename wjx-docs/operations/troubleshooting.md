@@ -4,9 +4,25 @@
 
 先运行 `wjx doctor` 检查配置，再用 `wjx agent capabilities` 查看当前账号的能力。令牌过期时在本机运行 `wjx agent login`。主账号需要 OpenAPI 时，单独检查自己的 `WJX_API_KEY` 和 `WJX_BASE_URL`。子账号只使用自己的 AgentToken。私有化部署请核对 `WJX_AGENT_BASE_URL`。写入超时、断线或结果不确定时，先查询实际状态，不要换凭据重复提交。
 
+## 升级后缺少 agent 或读到了其他账号
+
+用 `wjx --version` 和 `wjx agent --help` 确认实际执行的是 0.4.7 或更新版本。Windows 用 `where.exe wjx`，macOS/Linux 用 `type -a wjx` 检查多个安装路径。核对 `WJX_TOKEN` 和 `WJX_AGENT_TOKEN_PATH` 的来源，`wjx agent logout` 不清除环境变量。`--profile` 只切换 OpenAPI，参见[配置参考](../reference/config.md)。
+
+## 原生业务命令返回非零
+
+先解析 stdout 的 JSON，保留 `request_id` 和返回的 `error_id`，分享日志前移除令牌、确认链接和签名地址。
+
+| 退出码 | 下一步 |
+| --- | --- |
+| 1 | 检查 `code` 和 `next_actions`。`CONFIRMATION_REQUIRED` 需要用户按网页提示确认，`--yes` 仅处理本地确认 |
+| 2 | 用 `wjx schema agent.survey.create` 等对应命令核对请求，修正输入 |
+| 3 | 检查站点、当前账号和令牌权限，按需重新登录 |
+| 4 | 按 `retry_after_seconds` 和返回指引处理。相同的幂等请求复用原键 |
+| 5 | `write_state=unknown`，先读回问卷或核对答卷数，禁止自动重发或更换通道重试 |
+
 ## MCP 没有工具
 
-检查客户端配置 JSON、构建路径和 stderr 日志；完全重启客户端。MCP 客户端应先完成 initialize，再调用 `list_surveys`。
+检查客户端配置 JSON、构建路径和 stderr 日志；完全重启客户端。完成 initialize 后查看 `tools/list`。`wjx agent mcp` 使用 `capabilities_get` 和 `survey_list`，独立 `wjx-mcp-server` 使用 `list_surveys`。Cursor 找不到命令时，先用 `wjx agent mcp --cursor-config` 更新路径，再重载。内置清单包含扩展，工具数和站点清单可能不同。
 
 ## HTTP 返回 401
 

@@ -1,7 +1,7 @@
 #!/bin/bash
 #
 # 问卷星 AI Skill 环境检测与安装脚本
-# 检测 Node.js → 安装 wjx-cli → 引导获取 API Key → 配置 → 验证
+# 检测 Node.js → 安装 wjx-cli → 检查个人令牌或 ApiKey → 配置 → 验证
 #
 
 set -e
@@ -15,7 +15,7 @@ NC='\033[0m'
 
 # 脚本所在目录
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-MIN_WJX_CLI_VERSION="0.4.1"
+MIN_WJX_CLI_VERSION="0.4.7"
 DEFAULT_WJX_BASE_URL="https://www.wjx.cn"
 NODE_BIN=""
 NPM_BIN=""
@@ -43,6 +43,15 @@ config_has_api_key() {
     [ -f "$path" ] || return 1
     [ -n "$NODE_BIN" ] || return 1
     "$NODE_BIN" -e 'const fs = require("node:fs"); try { const value = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); process.exit(value && typeof value.apiKey === "string" && value.apiKey.trim() ? 0 : 1); } catch { process.exit(1); }' "$path"
+}
+
+has_agent_token() {
+    if has_nonblank "${WJX_TOKEN:-}"; then return 0; fi
+    local path
+    path="$(trim_whitespace "${WJX_AGENT_TOKEN_PATH:-}")"
+    path="${path:-$HOME/.wjx-agent-token}"
+    [ -f "$path" ] && [ -n "$NODE_BIN" ] || return 1
+    "$NODE_BIN" -e 'const fs = require("node:fs"); try { const value = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); process.exit(typeof value?.token === "string" && value.token.trim() ? 0 : 1); } catch { process.exit(1); }' "$path"
 }
 
 # Compare semantic versions without relying on GNU sort (the script also runs on macOS).
@@ -159,9 +168,12 @@ run_wjx() {
 }
 
 print_cli_source_guide() {
-    echo "wjx-cli ${MIN_WJX_CLI_VERSION} 已发布到 npm，请直接安装或升级："
-    echo "  npm install -g wjx-cli@latest && wjx skill install --force"
-    echo "如果需要从源码开发，再执行："
+    echo "确认 npm 源已有 wjx-cli ${MIN_WJX_CLI_VERSION}+ 后，依次执行："
+    echo "  npm install -g wjx-cli@latest"
+    echo "  wjx --version"
+    echo "  wjx agent --help"
+    echo "  wjx skill install --force"
+    echo "如尚未发布，可以从对应版本源码构建："
     echo "  git clone https://github.com/wjxcom/wjx-ai-kit.git"
     echo "  cd wjx-ai-kit && npm install"
     echo "  npm run build --workspace=wjx-api-sdk"
@@ -178,6 +190,11 @@ check_cli_version() {
     WJX_VERSION="$(printf '%s' "$WJX_VERSION" | awk 'NR == 1 { print; exit }')"
     if ! has_nonblank "$WJX_VERSION" || ! version_at_least "$WJX_VERSION" "$MIN_WJX_CLI_VERSION"; then
         print_error "wjx-cli 版本过低: ${WJX_VERSION:-unknown}（需要 ${MIN_WJX_CLI_VERSION}+）"
+        print_cli_source_guide
+        return 1
+    fi
+    if ! run_wjx agent --help >/dev/null 2>&1; then
+        print_error "无法执行 wjx agent --help，请核对 wjx 的安装路径和版本"
         print_cli_source_guide
         return 1
     fi
@@ -368,12 +385,6 @@ install_cli() {
         echo ""
         print_error "wjx-cli 安装失败"
         echo ""
-        echo "请手动安装已发布的 wjx-cli ${MIN_WJX_CLI_VERSION}+："
-        echo "  sudo npm install -g wjx-cli@latest && wjx skill install --force"
-        echo ""
-        echo "或使用 npx 免安装运行："
-        echo "  npx wjx-cli@${MIN_WJX_CLI_VERSION} survey list"
-        echo ""
         print_cli_source_guide
         echo ""
         return 1
@@ -412,74 +423,39 @@ configure_base_url() {
     export WJX_BASE_URL
 }
 
-# Step 3: 引导获取 API Key
-guide_api_key() {
-    print_info "Step 3/5: 获取问卷星 API Key..."
-
-    configure_base_url
-    if has_nonblank "${WJX_API_KEY:-}"; then
-        print_success "检测到 WJX_API_KEY 环境变量，跳过浏览器取 Key"
-        return 0
-    fi
-    if [ "${AUTO_INSTALL:-0}" -eq 1 ] && [ ! -t 0 ]; then
-        print_error "非交互自动安装缺少 WJX_API_KEY；请先设置环境变量后重新运行"
+# Step 3: 复用已有凭据，避免把个人令牌写进参数或重置私有化配置。
+check_credentials() {
+    print_info "Step 3/5: 检查问卷星凭据..."
+    CONFIGURE_MODE=existing
+    if has_agent_token; then
+        print_success "已配置个人访问令牌"
+    elif config_has_api_key "$CONFIG_PATH"; then
+        print_success "已有 ApiKey 配置，保留原有部署地址"
+    elif has_nonblank "${WJX_API_KEY:-}"; then
+        CONFIGURE_MODE=api_key
+        configure_base_url
+    elif [ "$AUTO_INSTALL" -eq 1 ] || [ ! -t 0 ]; then
+        print_error "缺少凭据。请在本机运行 wjx init，或设置 WJX_TOKEN。仅主账号可使用 WJX_API_KEY。"
         return 1
-    fi
-    LOGIN_URL="${WJX_BASE_URL}/weixinlogin.aspx?redirecturl=%2Fnewwjx%2Fmanage%2Fuserinfo.aspx%3FshowApiKey%3D1"
-
-    echo ""
-    if [ "$WJX_BASE_URL" = "$DEFAULT_WJX_BASE_URL" ]; then
-        echo "  当前使用问卷星公网地址。"
     else
-        echo "  当前使用私有化部署地址：$WJX_BASE_URL"
-    fi
-    echo "  即将打开浏览器，请用微信扫码登录问卷星。"
-    echo "  登录后会自动跳转到 API Key 管理页面，复制你的 API Key。"
-    echo ""
-
-    # 尝试打开浏览器
-    OPENED=0
-    if [[ "$OSTYPE" == "darwin"* ]]; then
-        open "$LOGIN_URL" 2>/dev/null && OPENED=1
-    elif [[ "$OSTYPE" == "cygwin" ]] || [[ "$OSTYPE" == "msys" ]] || [[ "$OSTYPE" == "win32" ]]; then
-        cmd.exe /c start "" "$LOGIN_URL" 2>/dev/null && OPENED=1
-    elif command -v xdg-open &> /dev/null; then
-        xdg-open "$LOGIN_URL" 2>/dev/null && OPENED=1
-    fi
-
-    if [ $OPENED -eq 0 ]; then
-        print_warning "无法自动打开浏览器，请手动复制以下链接到浏览器打开："
-        echo ""
-        echo "  $LOGIN_URL"
-        echo ""
-    else
-        print_success "已打开浏览器"
-    fi
-
-    echo "  请在浏览器页面复制 API Key，然后继续下一步。"
-    echo ""
-    if [ $AUTO_INSTALL -eq 0 ]; then
-        read -p "  按回车键继续..." -r
+        CONFIGURE_MODE=interactive
+        configure_base_url
     fi
 }
 
 # Step 4: 配置 wjx-cli
 configure_cli() {
     print_info "Step 4/5: 配置 wjx-cli..."
-    if has_nonblank "${WJX_API_KEY:-}"; then
+    if [ "$CONFIGURE_MODE" = api_key ]; then
         local args=(--api-key "$WJX_API_KEY" --base-url "$WJX_BASE_URL" --no-install-skill)
         if has_nonblank "${WJX_CORP_ID:-}"; then
             args+=(--corp-id "$WJX_CORP_ID")
         fi
         run_wjx init "${args[@]}"
-        return $?
+    elif [ "$CONFIGURE_MODE" = interactive ]; then
+        print_info "按 wjx init 提示配置凭据。核心 Skill 已安装，询问是否再次安装时选 n。"
+        run_wjx init
     fi
-    echo ""
-    echo "  请将刚才复制的 API Key 粘贴到下方："
-    echo ""
-    # install_cli already installs the core skill; avoid asking the user to
-    # install the same Skill a second time during this setup flow.
-    run_wjx init --no-install-skill
 }
 
 # Step 5: 验证
@@ -516,18 +492,20 @@ check_only() {
         check_cli_version || PASS=0
         check_core_skill || PASS=0
     else
-        print_warning "wjx-cli 未安装或版本低于 ${MIN_WJX_CLI_VERSION}（请执行 npm install -g wjx-cli@latest && wjx skill install --force）"
+        print_warning "wjx-cli 未安装"
+        print_cli_source_guide
         PASS=0
     fi
 
     # 配置文件（可由 WJX_CONFIG_PATH 覆盖）
-    CONFIG_PATH="$(trim_whitespace "${WJX_CONFIG_PATH:-$HOME/.wjxrc}")"
-    if has_nonblank "${WJX_API_KEY:-}"; then
+    if has_agent_token; then
+        print_success "已配置个人访问令牌"
+    elif has_nonblank "${WJX_API_KEY:-}"; then
         print_success "WJX_API_KEY 环境变量已配置"
     elif config_has_api_key "$CONFIG_PATH"; then
-        print_success "$CONFIG_PATH 配置文件含有效 API Key"
+        print_success "$CONFIG_PATH 配置文件含 ApiKey"
     else
-        print_warning "$CONFIG_PATH 未配置（运行 wjx init）"
+        print_warning "未配置个人访问令牌或 ApiKey（运行 wjx init）"
         PASS=0
     fi
 
@@ -576,21 +554,21 @@ show_help() {
 
 选项:
     -h, --help      显示帮助信息
-    -y, --yes       自动安装（无需确认，推荐）
+    -y, --yes       自动安装（需已有凭据）
     -c, --check     仅检查环境，不安装
     -v, --verify    验证安装是否完整
 
 示例:
     $0              # 交互式安装
-    $0 -y           # 自动安装（推荐）
+    $0 -y           # 自动安装（已有凭据）
     $0 -c           # 仅检查环境
     $0 -v           # 验证安装
 
 安装流程:
     1. 检测 Node.js 20+
     2. 安装并验证 wjx-cli >= ${MIN_WJX_CLI_VERSION}（安装后使用命令 wjx）
-    3. 选择公网或私有化部署地址，打开对应页面获取 API Key（微信扫码登录）
-    4. 配置 wjx init（粘贴 API Key）
+    3. 检查个人令牌或主账号 ApiKey，私有化部署请预设 WJX_BASE_URL 和 WJX_AGENT_BASE_URL
+    4. 需要配置时用 wjx init，子账号仅使用自己的个人令牌
     5. 验证连接 wjx doctor，并用 wjx survey list --format table 做人工验收
 
 EOF
@@ -605,6 +583,8 @@ main() {
     echo ""
 
     # 解析参数
+    CONFIG_PATH="$(trim_whitespace "${WJX_CONFIG_PATH:-}")"
+    CONFIG_PATH="${CONFIG_PATH:-$HOME/.wjxrc}"
     CHECK_ONLY=0
     AUTO_INSTALL=0
     VERIFY_ONLY=0
@@ -658,8 +638,8 @@ main() {
         exit 1
     fi
 
-    # Step 3: API Key
-    guide_api_key
+    # Step 3: 凭据
+    check_credentials
 
     # Step 4: 配置
     configure_cli
@@ -678,8 +658,8 @@ main() {
     echo ""
     echo "  或命令行直接用："
     echo "  wjx survey list                    # 查看问卷列表"
-    echo "  wjx survey jsonl-template --raw    # 生成 JSONL 问卷模板"
-    echo "  wjx survey create --file survey.jsonl # 用 JSONL 创建问卷"
+    echo "  wjx survey jsonl-template --type 1 --raw > survey.jsonl  # 生成 JSONL 问卷模板"
+    echo "  wjx --dry-run survey create --file survey.jsonl  # 预演建卷"
     echo "  wjx response report --vid 12345    # 查看问卷报告"
     echo ""
 }

@@ -15,7 +15,7 @@ author: 问卷星
 
 wjx-cli 可通过智能体 API 操作问卷和 AI 主页，也支持用企业 ApiKey 调用 OpenAPI。先看本机 `wjx init --help` 和 `wjx agent --help`。用 `wjx reference agent` 离线查找智能体 API 命令、操作名和基础 scope；每条结果的 `schema` 命令可查看参数与回包。旧版本未列出该主题时，用目标命令的 `--help`。
 
-> 通过 AI 安装并启用 wjx-cli：先执行 `npm install -g wjx-cli@latest`，成功后再执行 `wjx skill install --force`；安装后命令名是 `wjx`，请用 `wjx --version` 验证，不要运行 `wjx-cli --version`。
+> 安装后命令名是 `wjx`。请用 `wjx --version` 和 `wjx agent --help` 检查，缺失或版本过低时运行 `npm install -g wjx-cli@latest`。确认版本达到 0.4.7 且帮助可用后，再执行 `wjx skill install --force`。若 `wjx init` 再次询问是否安装该技能，选择 `n`。
 
 先检查 `wjx doctor` 的凭据状态。建议主账号同时配置 AgentToken 和 ApiKey。只用智能体 API 时可仅配 AgentToken，只用 OpenAPI 时可仅配 ApiKey。子账号只能配置自己的 AgentToken。两项均未配置时两项都显示失败，引导用户按实际用途配置。需要令牌时，提供 CLI 返回的当前站点令牌页，让用户在本机终端执行 `wjx init` 或 `wjx agent login`，粘贴令牌原文，看到 `****` 后按回车。不要索取或接收聊天中的令牌或 ApiKey。配置后运行 `wjx agent capabilities` 查询账号能力。向用户展示权限时优先使用 `data.token.scope_names` 中的中文功能名，程序判断仍使用 `data.token.scopes`。查询能力和 AI 点数余额（`wjx agent points get`）只需默认的 `account:read`，查询点数用量和交易明细需 `points:read`。不要用 `doctor` 或 `whoami` 的连接结果代替账号能力。
 
@@ -32,7 +32,7 @@ wjx-cli 可通过智能体 API 操作问卷和 AI 主页，也支持用企业 Ap
 
 1. 若绝对路径能找到 Node.js，直接用该路径验证版本；若只是当前 shell 的 PATH 未刷新，刷新 PATH 或启动新的 shell 后重新检查。只有确认 Node.js 不存在时才引导我从 https://nodejs.org 安装 LTS；版本低于 20 时停止并引导升级。不要在证据不足时运行 winget、安装器或后台安装进程。安装/升级后必须在新进程再次验证 `node --version` 和 `npm --version`。
 
-2. Node.js >= 20 且 npm 可用后，先检查 `wjx --version`。若 wjx 已存在且版本 >= 0.4.1，跳过重复安装；若 wjx 缺失、版本过低或执行失败，才执行 `npm install -g wjx-cli@latest`。npm 包名是 `wjx-cli`，安装后的命令名是 `wjx`；npm 退出码为 0 不等于安装完成，必须刷新 PATH（如有需要）并再次运行 `wjx --version`。每个命令都要读取自身的真实退出码，不要用 `head`/`tail` 管道的退出码代替。禁止运行 `wjx-cli --version`。确认 CLI 可执行后，再执行 `wjx skill install --force`，并确认技能文件已落盘。
+2. Node.js >= 20 且 npm 可用后，先检查 `wjx --version`。若 wjx 已存在且版本 >= 0.4.7，并且 `wjx agent --help` 可用，跳过重复安装；若 wjx 缺失、版本过低或命令不可用，才执行 `npm install -g wjx-cli@latest`。npm 包名是 `wjx-cli`，安装后的命令名是 `wjx`；npm 退出码为 0 不等于安装完成，必须刷新 PATH（如有需要）并再次运行 `wjx --version`。每个命令都要读取自身的真实退出码，不要用 `head`/`tail` 管道的退出码代替。禁止运行 `wjx-cli --version`。确认版本达到 0.4.7 且 `wjx agent --help` 可用后，再执行 `wjx skill install --force`，并确认技能文件已落盘。
 
 3. 建议主账号同时配置 AgentToken 和 ApiKey。只用智能体 API 时可仅配 AgentToken，只用 OpenAPI 时可仅配 ApiKey。子账号只能配置自己的 AgentToken。在本机终端运行 wjx init。需要 AgentToken 时请到 https://www.wjx.cn/NewWjx/manage/AgentTokens.aspx 按用途创建。私有化部署用户请换成自己的站点域名。粘贴完整令牌原文，看到 **** 后按回车。不要在回复、日志或文件中回显完整 API Key 或令牌，勿要求我把凭据发到聊天里。
 
@@ -45,7 +45,7 @@ wjx-cli 可通过智能体 API 操作问卷和 AI 主页，也支持用企业 Ap
 
 OpenAPI 的默认域名是 `www.wjx.cn`。私有化部署使用同域名的 ApiKey 获取入口和 `--base-url`。智能体 API 的地址由 `WJX_AGENT_BASE_URL` 指定。
 
-`--api-key <key>` 只覆盖 OpenAPI 凭据。旧命令支持 `--format table` 表格输出和 `--stdin` 输入。`--dry-run` 打印请求计划，不发送业务请求。低于 `0.4.1` 的 CLI 必须先升级。
+`--api-key <key>` 只覆盖 OpenAPI 凭据。旧命令支持 `--format table` 表格输出和 `--stdin` 输入。`--dry-run` 打印请求计划，不发送业务请求。使用本版技能前，确认版本达到 `0.4.7` 且 `wjx agent --help` 可用。
 
 ## 智能体 API 与旧命令
 
@@ -105,16 +105,17 @@ Cursor 首次配置本地 MCP：保存 AgentToken 后，运行 `wjx agent mcp --
 
 涉及逻辑（含引用和随机）时，先阅读 [题目逻辑与引用方向](references/logic.md)。显示条件只能依赖前题，跳题只能跳向后题或结束；引用固定写为 `from "前面的来源题" to "后面的接收题"`，选项引用用 `options`，矩阵行标题引用用 `rows`。题干引用用 `title` 且必须有对应的 `[qN]` 占位符；自动填入答题框用 `reference answer from "5" to "6";`，接收题必须是普通填空题，题干保持不变。逻辑数字使用实际题号与选项顺序，不能把 `S1/T1` 标签、显示题序或选项分值当作编号。
 
-### AI 主页（OpenAPI）
+### AI 主页
 
 AI 主页是独立的纯展示内容，与表单/问卷创建互斥：
 
-- 用户只要求创建 AI 主页、AI 海报或 AI PPT 时，只调用一次 `wjx survey create-ai-page`；不得再调用 `survey create`，不得额外创建、复制或关联任何表单/问卷。只有用户明确同时要求收集信息时，才另行确认表单需求。
-- 创建调用 OpenAPI `A1000107`，必须提供 `--html_content` 或 `--file`，需要立即发布时使用 `--publish`。
+- 用户只要求创建 AI 主页、AI 海报或 AI PPT 时，只选一个入口建一次主页；不得再调用 `survey create`，不得额外创建、复制或关联任何表单/问卷。只有用户明确同时要求收集信息时，才另行确认表单需求。
+- 个人令牌优先用 `wjx --dry-run agent homepage create --file page.html --page-type poster` 预演海报，确认后去掉 `--dry-run` 创建草稿。用 `homepage get` 的 `data.if_match` 作为 `--if-match`。从未发布的草稿用 `homepage update`，已发布过的主页用 `homepage publish --file … --if-match …` 发布新版本。新页面发布需要审核并扣点，须先取得授权。
+- 兼容命令 `wjx survey create-ai-page` 和 `wjx survey update-ai-page` 会根据凭据选择通道。使用 OpenAPI 创建时对应 `A1000107`，必须提供 `--html_content` 或 `--file`，需要立即发布时使用 `--publish`。
 - `--page_type` 可为 `0`（网页）、`1`（海报）或 `2`（PPT）。PPT 必须默认生成真正的逐页幻灯片结构：每页使用独立、固定比例的画布并提供逐页切换，首屏只展示一页；禁止将所有幻灯片拼成单个纵向长页面。
 - 局部修改先使用 `wjx agent homepage get <vid>` 取得完整原文。若只有 ApiKey 且未返回 `html_content`，请向用户获取原稿。仅在明确要求整页替换且已有完整 HTML 时更新，不要根据标题重建。OpenAPI 返回 `accepted` 表示只核对了回执和元数据，需预览核对页面。结果为 `unknown` 时不要重发。
-- 更新调用 OpenAPI `A1000108`，只接受传统数字 `--vid`，不接受 `sid`。页面类型不可修改；如果用户要求在网页、海报、PPT之间转换，直接说明接口不支持，不得新建替代主页，也不得删除原主页。
-- HTML 最长 200000 字符。更新已发布主页前，按服务端要求先暂停发布状态。
+- 使用 OpenAPI 更新时调用 `A1000108`，只接受传统数字 `--vid`，不接受 `sid`。页面类型不可修改；如果用户要求在网页、海报、PPT之间转换，直接说明接口不支持，不得新建替代主页，也不得删除原主页。
+- HTML 最长 200000 字符。用 OpenAPI 更新已发布主页前，按服务端要求先暂停发布状态。
 
 ### 规则 1：一个需求 = 一个问卷
 
@@ -130,7 +131,7 @@ AI 主页是独立的纯展示内容，与表单/问卷创建互斥：
 
 ### 规则 3.2：OpenAPI 的纯框架题型默认保持草稿
 
-普通题型未指定发布选项时默认发布；但 `折叠栏目`、`轮播图`、`AI追问`、`AI处理`、`AI访谈`、`图片OCR`、`分页计时器`、`考试代码` 仅凭 JSONL 骨架无法完善。问卷包含任一上述题型时，创建接口默认保持草稿。`VlookUp问卷关联`、`矩阵数值题`、`多项文件题`、`多项简答题` 和 `当前语音` 属于读取/Web 编辑器边界，当前 JSONL 创建接口直接拒绝，不能按草稿路径重试。`循环评价` 需要在 Web 编辑器添加子题目。`答卷摄像` 已改在问卷发送页 → 作答模式 → 音视频设置中配置。两者均不能用 JSONL 创建。先获取详情和编辑入口，指导用户补充素材/配置；只有用户明确要求发布时才显式传 `--publish` 或执行发布状态操作。
+个人令牌建卷默认保存草稿，自动切换到 ApiKey 时也保留草稿。直接用 ApiKey 创建普通题型时省略 `--publish` 默认发布，需事先确认用户已授权发布。 `折叠栏目`、`轮播图`、`AI追问`、`AI处理`、`AI访谈`、`图片OCR`、`分页计时器`、`考试代码` 仅凭 JSONL 骨架无法完善。问卷包含任一上述题型时，创建接口默认保持草稿。`VlookUp问卷关联`、`矩阵数值题`、`多项文件题`、`多项简答题` 和 `当前语音` 属于读取/Web 编辑器边界，当前 JSONL 创建接口直接拒绝，不能按草稿路径重试。`循环评价` 需要在 Web 编辑器添加子题目。`答卷摄像` 已改在问卷发送页 → 作答模式 → 音视频设置中配置。两者均不能用 JSONL 创建。先获取详情和编辑入口，指导用户补充素材/配置；只有用户明确要求发布时才显式传 `--publish` 或执行发布状态操作。
 
 ### 规则 3.1：用户体系只允许兼容维护
 
@@ -265,12 +266,13 @@ node --version
 
 如果 Node.js 未安装或版本 < 20，需要先安装。参见 [references/install-nodejs.md](references/install-nodejs.md)，根据操作系统选择安装方式。
 
-Node.js 就绪后，当前源码版本为 `0.4.7`。如果本机版本低于兼容最低版本 `0.4.1`，直接安装或升级：
+Node.js 就绪后，检查 CLI 版本和 `wjx agent --help`。若未安装、版本低于 `0.4.7` 或帮助不可用，安装或升级后重新检查，再安装技能。
 
 ```bash
 npm install -g wjx-cli@latest
-wjx skill install --force
 wjx --version
+wjx agent --help
+wjx skill install --force
 ```
 
 从源码开发时才执行：
@@ -357,8 +359,8 @@ wjx doctor
 
 ```bash
 wjx survey jsonl-template --type 1 --raw > survey.jsonl
-# 编辑 survey.jsonl 后执行
-wjx survey create --file survey.jsonl
+# 编辑 survey.jsonl 后，先预演并确认预期发布状态
+wjx --dry-run survey create --file survey.jsonl
 ```
 
 JSONL 每个非空行放一个 JSON 对象，且首行必须是问卷基础信息。例如：
@@ -434,7 +436,7 @@ SDK 使用 `createSurveyByJson` / `updateSurveyByJson`；CLI 使用 `survey crea
 CLI 示例：
 
 ```powershell
-wjx survey create --file survey.jsonl --dsl '{"logic":"logic { if \"2::1\" then show \"3\"; };"}'
+wjx --dry-run survey create --file survey.jsonl --dsl '{"logic":"logic { if \"2::1\" then show \"3\"; };"}'
 wjx survey get --vid 12345
 wjx --yes survey update --vid 12345 --dsl '{"logic":"logic { if \"2::2\" then show \"3\"; };"}'
 wjx --yes survey update --vid 12345 --file survey.jsonl

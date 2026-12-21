@@ -16,6 +16,7 @@ const documentationVariables = new Set([
   "MCP_RESOURCE_COUNT",
   "MCP_PROMPT_COUNT",
   "CLI_COMMAND_COUNT",
+  "AGENT_OPERATION_COUNT",
 ]);
 const forbiddenUserDocPhrases = [
   "文档如何维护",
@@ -56,6 +57,14 @@ for (const entry of entries) {
     continue;
   }
   const text = fs.readFileSync(file, "utf8");
+  let fence;
+  for (const line of text.split(/\r?\n/)) {
+    const marker = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+    if (!marker) continue;
+    if (!fence) fence = marker[1];
+    else if (marker[1].startsWith(fence) && !marker[2].trim()) fence = undefined;
+  }
+  if (fence) failures.push(`${entry.key}: unclosed code fence`);
   const unresolvedVariables = [...text.matchAll(/\{\{([A-Z0-9_]+)\}\}/g)]
     .map((match) => match[1])
     .filter((name) => !documentationVariables.has(name));

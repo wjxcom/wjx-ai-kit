@@ -1,0 +1,10 @@
+# Keep byte-checked generated artifacts identical to their LF exports on Windows.
+/capabilities/agent-contract.json text eol=lf
+/capabilities/jsonl-qtypes.json text eol=lf
+/wjx-cli/dist/capabilities/agent-contract.json text eol=lf
+/wjx-cli/dist/capabilities/jsonl-qtypes.json text eol=lf
+/wjx-cli/manifest/commands.json text eol=lf
+/wjx-mcp-server/src/resources/jsonl-qtypes.ts text eol=lf
+# Bash installers must run directly under Git Bash as well as on Unix.
+/wjx-skills/wjx-cli-use/setup.sh text eol=lf
+/skills/wjx-cli-use/setup.sh text eol=lf

@@ -6,6 +6,7 @@
 
 | 需求 | 文档 |
 | --- | --- |
+| 从 0.4.6 升级，核对凭据、发布行为与脚本输出 | [CLI 0.4.7 迁移指南](wjx-docs/migration.md) |
 | 终端、脚本、CI，或不确定客户端是否支持 MCP | [CLI 快速开始](wjx-docs/start/cli.md) |
 | Claude Desktop/Code、Cursor 等 MCP 客户端 | [MCP 快速开始](wjx-docs/start/mcp.md) |
 | Node.js/TypeScript 程序集成 | [SDK 快速开始](wjx-docs/start/sdk.md) |
@@ -16,12 +17,14 @@ CLI 是默认入口：它不要求客户端支持 MCP，适合 AI Agent、自动
 
 ## 安装
 
-当前版本为 `0.4.7`。直接安装 CLI：
+当前源码版本为 `0.4.7`。npm 源提供该版本后可按下方步骤安装。若实际版本仍过低，请按迁移指南从源码构建。
 
-> 通过 AI 安装并启用 wjx-cli：先执行 `npm install -g wjx-cli@latest`，成功后再执行 `wjx skill install --force`；安装后命令名是 `wjx`，请用 `wjx --version` 验证，不要运行 `wjx-cli --version`。
+> 安装后命令名是 `wjx`。请用 `wjx --version` 和 `wjx agent --help` 检查，缺失或版本过低时运行 `npm install -g wjx-cli@latest`。确认版本达到 0.4.7 且帮助可用后，再执行 `wjx skill install --force`。若 `wjx init` 再次询问是否安装该技能，选择 `n`。
 
 ```bash
 npm install -g wjx-cli@latest
+wjx --version
+wjx agent --help
 wjx skill install --force
 wjx init
 wjx doctor
@@ -38,7 +41,7 @@ wjx doctor
 
 1. 若绝对路径能找到 Node.js，直接用该路径验证版本；若只是当前 shell 的 PATH 未刷新，刷新 PATH 或启动新的 shell 后重新检查。只有确认 Node.js 不存在时才引导我从 https://nodejs.org 安装 LTS；版本低于 20 时停止并引导升级。不要在证据不足时运行 winget、安装器或后台安装进程。安装/升级后必须在新进程再次验证 `node --version` 和 `npm --version`。
 
-2. Node.js >= 20 且 npm 可用后，先检查 `wjx --version`。若 wjx 已存在且版本 >= 0.4.1，跳过重复安装；若 wjx 缺失、版本过低或执行失败，才执行 `npm install -g wjx-cli@latest`。npm 包名是 `wjx-cli`，安装后的命令名是 `wjx`；npm 退出码为 0 不等于安装完成，必须刷新 PATH（如有需要）并再次运行 `wjx --version`。每个命令都要读取自身的真实退出码，不要用 `head`/`tail` 管道的退出码代替。禁止运行 `wjx-cli --version`。确认 CLI 可执行后，再执行 `wjx skill install --force`，并确认技能文件已落盘。
+2. Node.js >= 20 且 npm 可用后，先检查 `wjx --version`。若 wjx 已存在且版本 >= 0.4.7，并且 `wjx agent --help` 可用，跳过重复安装；若 wjx 缺失、版本过低或命令不可用，才执行 `npm install -g wjx-cli@latest`。npm 包名是 `wjx-cli`，安装后的命令名是 `wjx`；npm 退出码为 0 不等于安装完成，必须刷新 PATH（如有需要）并再次运行 `wjx --version`。每个命令都要读取自身的真实退出码，不要用 `head`/`tail` 管道的退出码代替。禁止运行 `wjx-cli --version`。确认版本达到 0.4.7 且 `wjx agent --help` 可用后，再执行 `wjx skill install --force`，并确认技能文件已落盘。
 
 3. 建议主账号同时配置 AgentToken 和 ApiKey。只用智能体 API 时可仅配 AgentToken，只用 OpenAPI 时可仅配 ApiKey。子账号只能配置自己的 AgentToken。在本机终端运行 wjx init。需要 AgentToken 时请到 https://www.wjx.cn/NewWjx/manage/AgentTokens.aspx 按用途创建。私有化部署用户请换成自己的站点域名。粘贴完整令牌原文，看到 **** 后按回车。不要在回复、日志或文件中回显完整 API Key 或令牌，勿要求我把凭据发到聊天里。
 
@@ -63,14 +66,18 @@ npm run build --workspace=wjx-cli
 
 ## 创建和分析
 
+Windows PowerShell 5.1 请用 `wjx survey jsonl-template --raw | Set-Content -Encoding UTF8 survey.jsonl` 保存模板，避免 `>` 写出 UTF-16 文件。
+
 ```bash
 wjx survey jsonl-template --raw > survey.jsonl
-wjx survey create --file survey.jsonl
+wjx --dry-run survey create --file survey.jsonl
 wjx response report --vid 12345
 wjx response query --vid 12345 --page_size 50
 ```
 
-问卷创建和修改统一使用 Survey JSON（JSONL）；涉及题目关联时附加 dsl.logic，由服务端转换为 XML 原生逻辑。
+兼容命令 `survey create` 通过 AgentToken 创建时默认保存草稿，自动切换到 ApiKey 也保留草稿。直接用 ApiKey 创建普通问卷时，省略 `--publish` 默认立即发布。先用 `--dry-run` 核对计划。
+
+原生命令 `wjx agent survey create` 使用单个 JSON 对象，创建草稿。可用 `wjx reference agent` 离线查命令，用 `wjx agent capabilities` 联网查权限。详见 [CLI 参考](wjx-docs/reference/cli.md)。
 
 
 ## 开发

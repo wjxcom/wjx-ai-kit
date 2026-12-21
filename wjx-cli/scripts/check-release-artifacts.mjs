@@ -72,7 +72,9 @@ try {
   if (!sdkListing.includes("package/dist/index.js")) throw new Error("SDK release tarball missing dist/index.js");
   const tarballName = basename(tarballPath);
   const listing = execFileSync("tar", ["-tf", tarballName], { cwd: outputStage, encoding: "utf8" }).split(/\r?\n/).filter(Boolean);
-  if (!listing.includes("package/dist/index.js")) throw new Error("release tarball missing dist/index.js");
+  for (const file of ["dist/index.js", "README.md", "CHANGELOG.md"]) {
+    if (!listing.includes("package/" + file)) throw new Error("release tarball missing " + file);
+  }
   for (const forbidden of [
     "package/manifest/",
     "package/perf/",

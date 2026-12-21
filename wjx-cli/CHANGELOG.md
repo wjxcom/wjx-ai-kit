@@ -1,16 +1,12 @@
 # 更新日志
 
-## [Unreleased]
-
-### Added
-
-- `wjx agent capabilities` 新增 `--guide research_spec`，对应智能体 API `capabilities_get` 的 `guide` 参数：另返回 `research_spec_guide`，给出按调研需求表建卷时需求表写法与问卷星设置的对应关系、接口做不到要到网页补的项和建卷流程；本地 MCP 的 `capabilities_get` 工具同样多出 `guide` 参数。
-
-## [0.4.7] - 2026-12-10
+## [0.4.7]
 
 ### 旧命令迁移对照
 
-新安装用 `wjx init` 配置个人访问令牌。旧命令优先取 `--api-key`、profile 的 `credentialRef`、`WJX_API_KEY`，最后取默认 profile 的 `~/.wjxrc`；只有未配 ApiKey 时，下列用法才读取 `WJX_TOKEN` 或已保存的个人令牌。选定 profile 的凭据缺失会报错。企业集成和没有对应操作的用法继续使用 ApiKey。
+兼容命令优先使用当前账号的 AgentToken，先读 `WJX_TOKEN`，再读本机保存的令牌。仅在已确认主账号、支持切换且智能体 API 不支持或明确返回权限不足时，才切换到本人的 ApiKey。只配置 ApiKey 的主账号可继续用 OpenAPI。子账号只用自己的 AgentToken。`--profile` 仅选择 OpenAPI 配置。
+
+兼容命令 `survey create` 通过 AgentToken 创建时默认保存草稿，自动切换到 ApiKey 也保留草稿。直接用 ApiKey 创建普通问卷时，省略 `--publish` 默认立即发布。先用 `--dry-run` 核对计划。
 
 | 旧命令 | 对应的 `wjx agent` 子命令 | 迁移时注意 |
 |---|---|---|
@@ -27,12 +23,13 @@
 
 - `WJX_API_KEY` 只有空格时，旧命令仍使用默认配置文件中的有效 ApiKey。个人令牌文件不可读时，`whoami` 和 `doctor` 会报告文件错误，同时显示 ApiKey 的检查结果和旧命令的通道。
 - `wjx agent response notes` 在发送请求前检查序号及区间。`--indexes` 中重复的序号只算一次，`--ids` 中每个非空编号计一份，合计最多 100 份；`--dry-run` 使用同一规则。
-- 没有 ApiKey 时，旧 `survey create` 走智能体 API 会把考试 JSONL 的 `quizscore` 转成 `score`、去掉 OpenAPI 内部标记 `isquiz`，并把旧模板中的答案编号对应为智能体 API 要求的选项文字；冲突或无法对应时会在发送前报错。
+- 兼容命令 `survey create` 走智能体 API 时会把考试 JSONL 的 `quizscore` 转成 `score`、去掉 OpenAPI 内部标记 `isquiz`，并把旧模板中的答案编号对应为智能体 API 要求的选项文字；冲突或无法对应时会在发送前报错。
 - 新增 `wjx reference agent`：无需联网或配置凭据即可查看智能体 API 命令、所需基础权限以及对应的 schema 查询命令。
 - 未配置 ApiKey 且保存的个人令牌文件损坏或不可读时，旧命令明确报告凭据错误，`--dry-run` 也不会把这类错误显示成 OpenAPI 请求计划。
 
 ### Added
 
+- `wjx agent capabilities --guide research_spec` 返回调研需求表与问卷设置的对应关系、需在网页补充的设置和建卷步骤。本地 MCP 工具 `capabilities_get` 也支持 `guide` 参数。
 - 新增 `wjx agent` 命令组，对接问卷星智能体 API：`capabilities`、`survey create`、`survey copy`、`survey publish`、`survey get`，以及管理个人访问令牌的 `login`、`logout`。凭据只读 `WJX_TOKEN` 或已保存的个人访问令牌，与 `WJX_API_KEY` 互不回落；地址由 `WJX_AGENT_BASE_URL` 指定。
 - `wjx agent` 成功与失败都把结果信封写到 stdout，并使用本命令组独立的退出码：0 成功、2 需修正输入、3 需重新授权、4 可重试、5 写入结果未知、1 其他。
 - `wjx agent survey create`、`survey copy` 自动生成幂等键，网络超时或可重试结果时按服务端建议的等待时间用同一个键最多重试 2 次；写入结果未知时不重试。`survey publish` 需要 `--yes` 或交互确认。
@@ -44,8 +41,14 @@
 - 内置操作清单同步智能体 API：`survey list --sort` 新增 `responses_desc`、`responses_asc`，按答卷数排序，答卷数相同时编号小的在前，与网页“答卷倒序 / 答卷正序”一致；问卷题目支持考试多项简答，可以建卷、读取、修改，也能与考试多项文件互转；图库图片列表的说明写明 `url` 字段；签到设置、AI 主页版本标签、历史版本来源 `by_agent` 等说明随服务端更新。
 - 内置操作清单同步智能体 API 的说明：`survey list` 翻页期间有问卷新建、删除或被修改时后面的页会错位，要逐份处理一批问卷时先取完各页、按 `survey_id` 去重；按答卷数排序依据库里定时同步的答卷数，精确比较以 `response_count` 为准；`homepage publish` 恢复发布已暂停的主页时，页面与暂停前上线的相同不重新审核；直传表单只能传成一次（`asset upload` 每次都重新申请，不受影响）。
 
+- 支持问卷配额、逐题统计与交叉分析、自定义来源及预填参数查询。答卷支持导入、读取备注和批量标注。运行 `wjx reference agent` 查看本地操作和所需权限。
+- 使用 `wjx agent mcp --cursor-config` 生成本机配置。内置操作包括基于 OpenAPI 实现的扩展，定期同步，实际工具以 MCP 客户端发现的清单为准。
+
 ### Fixed
 
+- 非交互显式发布、个人令牌带 DSL 建卷均在首次写入前检查确认。指定创建者删除、企业级设置的权限与目标按实际通道校验。
+- 写入响应为空或无法解析时返回未知状态，先读回再决定下一步。兼容命令修正选填题校验、题目编辑读回和小数分数核验。
+- 答卷导入预演隐藏签名地址，素材直传冲突可按登记状态恢复，PNG 转换增加资源上限。
 - Windows 安装 Skill 时，对短暂占用导致的目录重命名失败进行有限重试。
 - 技能文档的 JSONL 字段表删掉 `lowlimit` / `uplimit`：服务端建卷不读取这两个字段，写了限制也不生效。多选的最少/最多选择数改为建好后在网页编辑器设置，或用 `wjx agent survey content edit` 设置 `set.limits`。
 

@@ -9,6 +9,7 @@ import {
   getWinners,
   modifyResponse,
   parseScorePatch,
+  normalizeResponseScore,
   get360Report,
   clearResponses,
   getSurvey,
@@ -174,13 +175,6 @@ function responseAnswer(row: ResponseRecord, key: string): AnswerLookup {
     }
   }
   return { found: false };
-}
-
-function comparableAnswer(value: unknown): string {
-  if (typeof value === "string") return value.trim();
-  if (typeof value === "number" && Number.isFinite(value)) return String(value);
-  if (typeof value === "boolean" || value === null) return String(value);
-  try { return JSON.stringify(value); } catch { return String(value); }
 }
 
 function findResponseByJid(data: unknown, jid: unknown): ResponseRecord | undefined {
@@ -562,7 +556,11 @@ export function registerResponseCommands(program: Command): void {
               continue;
             }
             verifiedAnswers[key] = actual.value;
-            if (comparableAnswer(actual.value) !== comparableAnswer(expected)) mismatched.push(key);
+            try {
+              if (normalizeResponseScore(key, actual.value) !== expected) mismatched.push(key);
+            } catch {
+              mismatched.push(key);
+            }
           }
           const structure = responseJid(target) === String(input.jid);
           const status = structure && missing.length === 0 && mismatched.length === 0;

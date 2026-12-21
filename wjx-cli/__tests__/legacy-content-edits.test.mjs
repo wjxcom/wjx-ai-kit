@@ -32,6 +32,7 @@ async function setup(t, previous, saved, overrides = {}) {
         survey_id: overrides.contentSurveyId ?? "42",
         editing: { version: overrides.contentVersion ?? "v2" },
         questions: overrides.questions ?? [{ index: 3, qtype: "单选", hidden: false }],
+        ...overrides.pages?.(request.path),
       });
       return { ok: false, code: "UNEXPECTED" };
     }
@@ -145,4 +146,33 @@ test("an unrelated rule lost in read-back is not a verified deletion and cannot 
   assert.equal(JSON.parse(result.stderr).error.outcome,"unknown");
   assert.equal(f.writes(),1);
   assert.equal(f.calls().length,4);
+});
+
+test("mixed display rules verify real options and same-version pages without replaying the edit", async t => {
+  const conditional = 'if "1::1" then show "2";';
+  const logic = block(conditional, 'show "3";');
+  for (const scenario of ["ok", "no-option", "changed", "not-a-question"]) {
+    const f = await setup(t, block(), block(conditional), {
+      pages: path => path.includes("questions=2-") ? {
+        editing: { version: scenario === "changed" ? "v3" : "v2" }, has_more: false,
+        questions: [
+          { index: 2, qtype: "单项填空", hidden: false, display_condition: { match: "all", conditions: [{ question: 1, selected_any: [1] }] } },
+          { index: 3, qtype: scenario === "not-a-question" ? "分页栏" : "考试简答", hidden: false, display_condition: null },
+        ],
+      } : {
+        questions: [{ index: 1, qtype: "单选", select: scenario === "no-option" ? [] : ["A", "B"] }],
+        has_more: true, next_questions: "2-",
+      },
+    });
+    const result = await f.run(logic, "--title", "购物卡领取");
+    assert.equal(f.writes(), 1, scenario);
+    assert.match(f.calls().at(-1).path, /questions=2-/);
+    if (scenario === "ok") {
+      assert.equal(result.exitCode, 0, result.stderr);
+      assert.equal(JSON.parse(result.stdout).data.outcome, "verified");
+    } else {
+      assert.notEqual(result.exitCode, 0, scenario);
+      assert.equal(JSON.parse(result.stderr).error.outcome, "unknown");
+    }
+  }
 });

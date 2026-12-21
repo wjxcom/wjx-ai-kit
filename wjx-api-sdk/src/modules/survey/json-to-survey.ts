@@ -263,6 +263,21 @@ function buildOptionalTitleSet(optionalTitles: string[] = []): Set<string> {
   );
 }
 
+function explicitRequired(obj: Record<string, unknown>): boolean | undefined {
+  const flag = (value: unknown, name: string) => {
+    if (value === undefined) return undefined;
+    if (value === true || value === 1 || value === "1" || value === "true") return true;
+    if (value === false || value === 0 || value === "0" || value === "false") return false;
+    throw new Error(name + " 必须是布尔值或 0/1");
+  };
+  const legacy = flag(obj.requir, "requir");
+  const required = flag(obj.required, "required");
+  if (legacy !== undefined && required !== undefined && required !== legacy) {
+    throw new Error("requir 与 required 冲突");
+  }
+  return legacy ?? required;
+}
+
 /**
  * 扫描 JSONL 文本，为所有题目行注入 `requir: true`（用户未显式指定时）。
  * - 与页面创建行为保持一致：默认必答
@@ -282,8 +297,10 @@ export function injectDefaultRequir(jsonl: string): string {
     if (typeof obj.qtype !== "string" || NON_QUESTION_QTYPES.has(obj.qtype)) {
       return line;
     }
-    if (obj.requir === undefined) {
-      obj.requir = true;
+    const required = explicitRequired(obj) ?? true;
+    if (obj.requir !== required || obj.required !== undefined) {
+      obj.requir = required;
+      delete obj.required;
       return JSON.stringify(obj);
     }
     return line;
@@ -324,7 +341,7 @@ export function validateExplicitOptionalQuestionsInJsonl(
     if (typeof obj.qtype !== "string" || NON_QUESTION_QTYPES.has(obj.qtype)) {
       continue;
     }
-    if (obj.requir !== false) {
+    if (explicitRequired(obj) !== false) {
       continue;
     }
 

@@ -18,7 +18,7 @@ function fixture() {
     ".claude/scripts/doc-manifest.js",
     "wjx-mcp-server/package.json",
     "wjx-mcp-server/src",
-    "wjx-cli/src",
+    "wjx-cli/manifest",
     "node_modules/marked",
   ]) cpSync(join(root, relative), join(directory, relative), { recursive: true });
   cpSync(join(root, "wjx-docs"), join(directory, "wjx-docs"), {
@@ -87,6 +87,19 @@ test("documentation checks accept checkout newlines, remain read-only, and detec
     const drift = run(directory, "check-docs.js");
     assert.equal(drift.status, 1);
     assert.match(drift.stderr, /generated artifact is stale/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("documentation checker reports an unclosed fenced block in the source page", () => {
+  const directory = fixture();
+  try {
+    const path = join(directory, "wjx-docs/start/cli.md");
+    writeFileSync(path, readFileSync(path, "utf8") + "\n\x60\x60\x60bash\nwjx --version\n");
+    const check = run(directory, "check-docs.js");
+    assert.equal(check.status, 1);
+    assert.match(check.stderr, /start\/cli: unclosed code fence/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

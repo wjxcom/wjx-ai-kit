@@ -16,7 +16,7 @@
     "wjx-mcp-server/src/modules/survey/tools.ts",
     "wjx-mcp-server/src/modules/user-system/tools.ts"
   ],
-  "sourceRevision": "7672e6cdaba5c8ee8c2803d57940c725954123fbc13181f012827256e577e309",
+  "sourceRevision": "ac32dfd77cdcb5a98d7d66793b9d537734d7cfc137ac81516b36499ae662f6c1",
   "mergeRules": {
     "scope": "Agent contract safety policy only; does not change CLI metadata or exit codes",
     "risk": "max(cli-metadata-risk, high-risk-write when any mapped MCP destructiveHint is true)",

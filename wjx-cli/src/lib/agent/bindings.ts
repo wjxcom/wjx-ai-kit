@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { COMMAND_METADATA } from "../command-metadata.js";
 import type { RiskLevel } from "../runtime/risk.js";
 import { randomUUID } from "node:crypto";
-import { assetUploadArgs, assetUploadPreview, finishAssetUpload, inspectAssetFile, uploadAssetFile, type AssetUploadRequest } from "./asset-upload.js";
+import { assetUploadArgs, assetUploadPreview, finishAssetUpload, inspectAssetFile, uploadAssetFile, type AssetUploadRequest, type LocalAssetFile } from "./asset-upload.js";
 import { AgentInputError, type AgentExecuteOptions } from "./client.js";
 import { scopeName } from "./credentials.js";
 import type { AgentEnvelope } from "./envelope.js";
@@ -10,6 +10,10 @@ import { transactionDisplay, usageDisplay } from "./points-display.js";
 import { analysisFilesDisplay } from "./analysis-files.js";
 import { appearanceDisplay, homepageDisplay, homepageVersionsDisplay, surveyListDisplay, themesDisplay } from "./survey-display.js";
 import { findAgentOperation, type AgentManifest, type AgentOperationParams } from "./manifest.js";
+
+// Scoped to one invocation. Local bytes must never become API or preview arguments.
+const preparedAsset = Symbol("preparedAsset");
+type CommandValues = Record<string, unknown> & { [preparedAsset]?: LocalAssetFile };
 
 /**
  * Mapping from `wjx agent` commands to Agent API operations.
@@ -27,12 +31,12 @@ export interface AgentCommandBinding {
   sources: Readonly<Record<string, string>>;
   /** The command exposes --idempotency-key and auto-generates one when absent. */
   idempotencyKey: boolean;
-  buildArgs: (values: Record<string, unknown>) => Record<string, unknown>;
+  buildArgs: (values: CommandValues) => Record<string, unknown>;
   /**
    * Follow-up after a successful call (asset upload: a direct-upload form is
    * POSTed to OSS, then asset_upload_complete is called). Returns the envelope to print.
    */
-  afterResult?: (envelope: AgentEnvelope, values: Record<string, unknown>, manifest: AgentManifest, options: AgentExecuteOptions) => Promise<AgentEnvelope>;
+  afterResult?: (envelope: AgentEnvelope, values: CommandValues, manifest: AgentManifest, options: AgentExecuteOptions) => Promise<AgentEnvelope>;
   prepareRequest?: (args: Record<string, unknown>, values: Record<string, unknown>, manifest: AgentManifest, options: AgentExecuteOptions) => Promise<Record<string, unknown> | AgentEnvelope>;
   /** Arguments shown by --dry-run instead of the real ones (homepage: the page is shown as its length; asset upload: adds the follow-up steps). */
   previewArgs?: (args: Record<string, unknown>) => Record<string, unknown>;
@@ -715,10 +719,16 @@ export const AGENT_COMMAND_BINDINGS: readonly AgentCommandBinding[] = Object.fre
     idempotencyKey: true,
     buildArgs: (values) => {
       const request = { ...assetUploadRequest(values), scene: optionalString(values.scene, "--scene") };
-      return assetUploadArgs(inspectAssetFile(values.file, values.purpose, request.scene), request);
+      const file = inspectAssetFile(values.file, values.purpose, request.scene);
+      values[preparedAsset] = file;
+      return assetUploadArgs(file, request);
     },
     previewArgs: assetUploadPreview,
-    afterResult: (envelope, values, manifest, options) => finishAssetUpload(envelope, inspectAssetFile(values.file, values.purpose, optionalString(values.scene, "--scene")), manifest, options),
+    afterResult: (envelope, values, manifest, options) => {
+      const file = values[preparedAsset];
+      if (!file) throw new AgentInputError("缺少上传前已检查的文件");
+      return finishAssetUpload(envelope, file, manifest, options);
+    },
   },
   {
     command: "agent.asset.complete",
@@ -898,6 +908,7 @@ export const AGENT_COMMAND_BINDINGS: readonly AgentCommandBinding[] = Object.fre
       return compact({ survey_id: surveyId, survey: surveyId ? undefined : compact({ title, type, language, introduction }), dry_run: flag(values.validateOnly),
         url: url ?? "<asset_upload_complete 返回的下载链接>" });
     },
+    previewArgs: (args) => args.url === undefined ? args : { ...args, url: "<带签名的答卷下载链接>" },
     prepareRequest: async (args, values, manifest, options) => {
       if (!values.file) return args;
       const upload = await uploadAssetFile(values.file, { scene: "survey_responses_import" }, manifest, { ...options, idempotencyKey: randomUUID() });

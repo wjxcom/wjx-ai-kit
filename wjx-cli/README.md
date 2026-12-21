@@ -4,12 +4,14 @@
 
 ## 安装
 
-当前版本为 `0.4.7`。建议主账号同时配置 AgentToken 和 ApiKey。只用智能体 API 时可仅配 AgentToken，只用 OpenAPI 时可仅配 ApiKey。子账号只能配置自己的 AgentToken。已安装的 CLI 如果不支持 `wjx agent login`，请先升级。
+当前源码版本为 `0.4.7`。若 npm 源还没有该版本，请按下文从源码构建。建议主账号同时配置 AgentToken 和 ApiKey。只用智能体 API 时可仅配 AgentToken，只用 OpenAPI 时可仅配 ApiKey。子账号只能配置自己的 AgentToken。已安装的 CLI 如果不支持 `wjx agent login`，请先升级。
 
-> 通过 AI 安装并启用 wjx-cli：先执行 `npm install -g wjx-cli@latest`，成功后再执行 `wjx skill install --force`；安装后命令名是 `wjx`，请用 `wjx --version` 验证，不要运行 `wjx-cli --version`。
+> 安装后命令名是 `wjx`。请用 `wjx --version` 和 `wjx agent --help` 检查，缺失或版本过低时运行 `npm install -g wjx-cli@latest`。确认版本达到 0.4.7 且帮助可用后，再执行 `wjx skill install --force`。若 `wjx init` 再次询问是否安装该技能，选择 `n`。
 
 ```bash
 npm install -g wjx-cli@latest
+wjx --version
+wjx agent --help
 wjx skill install --force
 wjx init
 wjx doctor
@@ -26,7 +28,7 @@ wjx doctor
 
 1. 若绝对路径能找到 Node.js，直接用该路径验证版本；若只是当前 shell 的 PATH 未刷新，刷新 PATH 或启动新的 shell 后重新检查。只有确认 Node.js 不存在时才引导我从 https://nodejs.org 安装 LTS；版本低于 20 时停止并引导升级。不要在证据不足时运行 winget、安装器或后台安装进程。安装/升级后必须在新进程再次验证 `node --version` 和 `npm --version`。
 
-2. Node.js >= 20 且 npm 可用后，先检查 `wjx --version`。若 wjx 已存在且版本 >= 0.4.1，跳过重复安装；若 wjx 缺失、版本过低或执行失败，才执行 `npm install -g wjx-cli@latest`。npm 包名是 `wjx-cli`，安装后的命令名是 `wjx`；npm 退出码为 0 不等于安装完成，必须刷新 PATH（如有需要）并再次运行 `wjx --version`。每个命令都要读取自身的真实退出码，不要用 `head`/`tail` 管道的退出码代替。禁止运行 `wjx-cli --version`。确认 CLI 可执行后，再执行 `wjx skill install --force`，并确认技能文件已落盘。
+2. Node.js >= 20 且 npm 可用后，先检查 `wjx --version`。若 wjx 已存在且版本 >= 0.4.7，并且 `wjx agent --help` 可用，跳过重复安装；若 wjx 缺失、版本过低或命令不可用，才执行 `npm install -g wjx-cli@latest`。npm 包名是 `wjx-cli`，安装后的命令名是 `wjx`；npm 退出码为 0 不等于安装完成，必须刷新 PATH（如有需要）并再次运行 `wjx --version`。每个命令都要读取自身的真实退出码，不要用 `head`/`tail` 管道的退出码代替。禁止运行 `wjx-cli --version`。确认版本达到 0.4.7 且 `wjx agent --help` 可用后，再执行 `wjx skill install --force`，并确认技能文件已落盘。
 
 3. 建议主账号同时配置 AgentToken 和 ApiKey。只用智能体 API 时可仅配 AgentToken，只用 OpenAPI 时可仅配 ApiKey。子账号只能配置自己的 AgentToken。在本机终端运行 wjx init。需要 AgentToken 时请到 https://www.wjx.cn/NewWjx/manage/AgentTokens.aspx 按用途创建。私有化部署用户请换成自己的站点域名。粘贴完整令牌原文，看到 **** 后按回车。不要在回复、日志或文件中回显完整 API Key 或令牌，勿要求我把凭据发到聊天里。
    所有账号都优先使用自己的 AgentToken。只有确认当前操作者是主账号，且智能体 API 不支持该操作或明确返回权限不足时，支持切换的命令才会自动使用该主账号已配置的 ApiKey。子账号只能使用自己的 AgentToken，不能生成、借用或切换到 ApiKey。OpenAPI 专属操作请由主账号本人执行。
@@ -51,11 +53,19 @@ npm link ./wjx-cli
 
 要求 Node.js 20+。私有化部署用 `WJX_AGENT_BASE_URL` 指定智能体 API 站点。主账号需要 OpenAPI 时可从[本账号的 ApiKey 获取页](https://www.wjx.cn/weixinlogin.aspx?redirecturl=%2Fnewwjx%2Fmanage%2Fuserinfo.aspx%3FshowApiKey%3D1)获取并在本机配置 `WJX_API_KEY`，私有化部署使用自己的域名和 `--base-url`。`--profile <name>` 用于选择 OpenAPI 配置。
 
+## 从 0.4.6 升级
+
+已有 OpenAPI 脚本可继续使用。新增 AgentToken 后，兼容命令优先使用个人令牌，请检查 `channel`、编号和分页字段。兼容命令 `survey create` 通过 AgentToken 创建时默认保存草稿，自动切换到 ApiKey 也保留草稿。直接用 ApiKey 创建普通问卷时，省略 `--publish` 默认立即发布。先用 `--dry-run` 核对计划。
+
+原生 `wjx agent` 业务命令将成功和失败都写入 stdout。退出码 5 或 `write_state=unknown` 时先读回结果。详见[迁移与回退指南](https://github.com/wjxcom/wjx-ai-kit/blob/master/wjx-docs/migration.md)及随包提供的 `CHANGELOG.md`。
+
 ## 常用命令
+
+Windows PowerShell 5.1 请用 `wjx survey jsonl-template --raw | Set-Content -Encoding UTF8 survey.jsonl` 保存模板，避免 `>` 写出 UTF-16 文件。
 
 ```bash
 wjx survey jsonl-template --raw > survey.jsonl
-wjx survey create --file survey.jsonl
+wjx --dry-run survey create --file survey.jsonl
 wjx survey preview-url --sid <sid>
 wjx response query --vid 12345 --page_size 50
 wjx response download --vid 12345 --suffix 0
@@ -76,6 +86,8 @@ AgentToken 和 ApiKey 的权限相互独立，调整一方的授权不会改变�
 `wjx survey` 和 `wjx response count` 等兼容命令支持自动选择凭据。`wjx agent` 指定智能体 API，`wjx api` 指定 OpenAPI。兼容命令自动切换后，JSON 成功结果带 `channel: "openapi"`。使用智能体 API 时成功结果带 `channel: "agent_api"`、`request_id`，`data` 内是智能体 API 的字段。OpenAPI 成功调用的替代提示写到 stderr，设 `WJX_SUPPRESS_DEPRECATION=1` 可关闭。
 
 用 `wjx reference agent` 离线列出当前 CLI 支持的智能体 API 命令、操作名和基础权限；每一项都给出查看请求和响应结构的命令，例如 `wjx schema agent.survey.create` 和 `wjx schema agent.survey.logic.set`。
+
+以下命令按功能单独选用。请替换示例编号、文件名和版本，先用 `--dry-run` 核对写入计划。带 `--yes` 的发布、删除、恢复等命令需要事先得到授权，请勿整段执行。
 
 ```bash
 wjx agent login
@@ -138,6 +150,7 @@ wjx agent logout
   - 令牌 10 分钟内有效、只能用一次。带了 `--confirm-token` 但用户还没确认时返回 `CONFIRMATION_REQUIRED`：请用户确认后原样重新执行，不要自动重试，也不要自己打开链接代替用户确认。令牌失效（`errors[0].code` 为 `CONFIRMATION_INVALID`）时去掉 `--confirm-token` 重新执行，重新预演。`--yes` 只是本地确认，不能代替网页确认。`--validate-only` 只预演，同样返回确认链接与令牌。
 - 修改题目：先 `content get --content-format full`，`--if-match` 用回包的 `data.editing.version`；`ops.json` 是操作数组（写法见 `wjx agent survey content edit --help`）。修改前的内容存为历史版本，可用 `content restore` 撤销。改译文加 `--language <语言代码>`，`--if-match` 用带同一个 `--language` 读到的版本。
 - 当前外观：`wjx agent survey settings get <问卷ID> --sections appearance,ai_theme`。CLI 与本地 MCP 在 `appearance_display` 中概述主题、页眉开关及已确认的图片配置。空字段不代表答题页无图。说明页开关与手机封面来源不同；当前接口未提供开关时，摘要省略说明页头图，已保存的字段仍可在 `data.appearance` 中核对。
+- 配额管理：先运行 `wjx agent survey quota get <问卷ID>` 读取版本。`quota set` 会替换整份配额，空数组会清空全部规则。保留仍需生效的规则，用 `--if-match` 和 `--validate-only` 核对后再提交。
 - 自定义来源：`wjx agent survey source list <问卷ID>` 读取来源、答卷数和权限。企业版可用 `source create` 新增来源；`delete`、`handler-set`、`password-set`、`features-set` 分别删除来源、设置协作员权限、设置结果查看密码及权限、设置来源访问限制。写入时在问卷 ID 后加 `--file <JSON文件> --validate-only` 预演，按各命令帮助填写。删除不可撤销；用户确认后去掉预演参数并按提示确认。来源结果查看密码与答题密码独立，切勿复制到聊天、日志或验收报告中。
 - 链接预填：`wjx agent survey predefine-params get <问卷ID>` 返回题目及参数名。仅在 `available=true` 时按返回的链接和参数生成预填链接。
 - 查找问卷：`survey list` 分页列出自己的问卷（不带 `--status` 时只列草稿、收集中、已暂停和待确认的），按名称找问卷编号用 `--keyword`；企业主账号与有查看范围的子账号可用 `--owner all`。
@@ -241,7 +254,7 @@ OpenAPI 通道：SDK 使用 `createSurveyByJson` / `updateSurveyByJson`，CLI �
 CLI 示例：
 
 ```powershell
-wjx survey create --file survey.jsonl --dsl '{"logic":"logic { if \"2::1\" then show \"3\"; };"}'
+wjx --dry-run survey create --file survey.jsonl --dsl '{"logic":"logic { if \"2::1\" then show \"3\"; };"}'
 wjx survey get --vid 12345
 wjx --yes survey update --vid 12345 --dsl '{"logic":"logic { if \"2::2\" then show \"3\"; };"}'
 wjx --yes survey update --vid 12345 --file survey.jsonl

@@ -224,7 +224,11 @@ export function getAgentExecutionFacts(entry: CommandMetadata): AgentExecutionFa
   };
 }
 
-export function getCommandMetadata(path: string): CommandMetadata {
+export function getCommandMetadata(path: string, input?: Record<string, unknown>): CommandMetadata {
+  // Raw catalog calls also accept untyped parameters. Only explicit false is a definite draft.
+  if (input?.publish !== undefined && input.publish !== false && (path === "survey.create" || path === "survey.create-ai-page")) {
+    return { ...COMMAND_METADATA[path], risk: "high-risk-write" };
+  }
   return COMMAND_METADATA[path] ?? {
     path,
     // Unregistered commands are conservatively treated as ordinary writes.

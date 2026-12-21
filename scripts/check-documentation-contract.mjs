@@ -146,6 +146,9 @@ for (const file of installationPromptFiles) {
   const promptEnd = promptStart >= 0 ? text.indexOf("\n```", promptStart) : -1;
   if (promptStart >= 0 && promptEnd > promptStart) {
     const prompt = text.slice(promptStart, promptEnd);
+    if (!prompt.includes("版本 >= 0.4.7") || !prompt.includes("wjx agent --help")) {
+      failures.push(`${file}: verify the minimum Agent CLI version and command group`);
+    }
     if (!/本机.{0,12}终端|宿主.{0,8}(?:密钥|凭据)设置/.test(prompt)) {
       failures.push(`${file}: installation guidance must let the user configure credentials locally`);
     }
@@ -239,12 +242,17 @@ for (const file of ["wjx-skills/wjx-cli-use/SKILL.md", "wjx-skills/wjx-mcp-use/S
 
 const cliSetup = readNormalized("wjx-skills/wjx-cli-use/setup.sh");
 for (const required of [
-  "npm install -g wjx-cli@latest && wjx skill install --force",
+  'MIN_WJX_CLI_VERSION="0.4.7"',
+  "npm install -g wjx-cli@latest",
+  "run_wjx skill install --force",
   "wjx --version",
+  "run_wjx agent --help",
   "wjx doctor",
   "wjx survey list --format table",
   "WJX_BASE_URL",
-  "weixinlogin.aspx?redirecturl=",
+  "WJX_TOKEN",
+  "WJX_AGENT_TOKEN_PATH",
+  "run_wjx init",
 ]) {
   if (!cliSetup.includes(required)) {
     failures.push(`wjx-cli-use/setup.sh: installation flow is missing required behavior: ${required}`);

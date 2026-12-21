@@ -171,6 +171,14 @@ export async function getWinners<T = unknown>(
   });
 }
 
+/** Compare submitted and read-back scores without converting decimal strings to floats. */
+export function normalizeResponseScore(key: string, score: unknown): string {
+  if ((typeof score !== "string" && typeof score !== "number") || !/^\d+(?:\.\d+)?$/.test(String(score).trim())) {
+    throw new Error("题号 " + key + " 的分数必须为非负数字");
+  }
+  return String(score).trim().replace(/^0+(?=\d)/, "").replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+}
+
 /** Action 1001007 only accepts a JSON object keyed by internal question index. */
 export function parseScorePatch(answers: string): Record<string, string> {
   const invalid = '分数必须为非空 JSON 对象（如 {"10000":"8"}）或旧版题号$分数';
@@ -181,10 +189,7 @@ export function parseScorePatch(answers: string): Record<string, string> {
     if (legacy && Number(key) < 10000) key = String(Number(key) * 10000);
     if (Number(key) < 10000) throw new Error("JSON 键应使用内部题号（题序 × 10000，矩阵题再加行号）");
     if (Object.hasOwn(patch, key)) throw new Error("题号重复：" + key);
-    if ((typeof score !== "string" && typeof score !== "number") || !/^\d+(?:\.\d+)?$/.test(String(score).trim())) {
-      throw new Error("题号 " + key + " 的分数必须为非负数字");
-    }
-    patch[key] = String(score).trim().replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+    patch[key] = normalizeResponseScore(key, score);
   };
   if (answers.trimStart().startsWith("{")) {
     let parsed: Record<string, unknown>;

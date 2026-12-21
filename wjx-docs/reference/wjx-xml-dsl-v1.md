@@ -6,7 +6,7 @@
 
 ## Survey JSON 与逻辑
 
-问卷创建统一使用 Survey JSON（JSONL），修改使用同一内容格式。涉及题目关联时增加可选节点：
+以下示例适用于 OpenAPI 和兼容命令。原生 `wjx agent survey create` 使用[完整 JSON 对象](../reference/cli.md)。使用 JSONL 建卷或整卷修改时，可用 `dsl.logic` 描述题目关联。
 
 ```json
 {"dsl":{"logic":"logic { if \"2::1\" then show \"3\"; };"}}
@@ -27,13 +27,19 @@ SDK 使用 `createSurveyByJson` / `updateSurveyByJson`；CLI 使用 `survey crea
 修改逻辑：实际 XML -> dsl.logic -> AI 修改 -> 原生 XML 逻辑 -> 更新原 XML
 ```
 
-CLI 示例：
+Windows PowerShell 5.1 调用兼容命令时，可通过 `--stdin` 传入 JSON，避免命令行改写引号。这里以第 2 题选中第 1 项时显示第 3 题为例。
 
 ```powershell
-wjx survey create --file survey.jsonl --dsl '{"logic":"logic { if \"2::1\" then show \"3\"; };"}'
+'{"dsl":{"logic":"logic { if \"2::1\" then show \"3\"; };"}}' | wjx --stdin --dry-run survey create --file survey.jsonl
+```
+
+以下 Bash 示例先读取问卷或预演写入。将示例编号替换为测试卷编号，核对计划并取得授权后再去掉 `--dry-run`。
+
+```bash
+wjx --dry-run survey create --file survey.jsonl --dsl '{"logic":"logic { if \"2::1\" then show \"3\"; };"}'
 wjx survey get --vid 12345
-wjx --yes survey update --vid 12345 --dsl '{"logic":"logic { if \"2::2\" then show \"3\"; };"}'
-wjx --yes survey update --vid 12345 --file survey.jsonl
+wjx --dry-run survey update --vid 12345 --dsl '{"logic":"logic { if \"2::2\" then show \"3\"; };"}'
+wjx --dry-run survey update --vid 12345 --file survey.jsonl
 ```
 
 修改问卷结构时，已有的答卷索引保护继续生效；无答卷问卷确需结构变更时显式使用 `--allow-breaking-changes`（SDK 为 `allowBreakingChanges`，MCP 为 `allow_breaking_changes`）。

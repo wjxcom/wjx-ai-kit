@@ -59,7 +59,7 @@ export function registerApiCommands(program) {
                 profile: { ...resolveProfile({ profile: program.opts().profile }) },
             });
             const routedBody = applyProfileDefaults(body, context.profile);
-            const metadata = getCommandMetadata(commandPath);
+            const metadata = getCommandMetadata(commandPath, routedBody);
             const credentials = program.opts().dryRun ? undefined : applyProfileCredentials(await getCredentials(program.opts()), context.profile);
             await ensureConfirmation({
                 command: commandPath,

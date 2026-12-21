@@ -66,11 +66,11 @@ export async function executeRuntimeCommand(program, actionCommand, spec) {
             : normalized.values;
         spec.validate?.(input);
         const command = getCommandPath(actionCommand);
-        const metadata = getCommandMetadata(command);
         const context = spec.context ?? createRuntimeContext({
             profile: { ...resolveProfile({ profile: program.opts().profile }) },
         });
         const routedInput = applyProfileDefaults(input, context.profile);
+        const metadata = getCommandMetadata(command, routedInput);
         const route = await routeLegacyCommand(metadata, routedInput, program.opts(), context);
         if (route.handled)
             return;
@@ -200,7 +200,7 @@ export async function executeRuntimeAction(program, actionCommand, sdkFn, buildI
         });
         const routedInput = applyProfileDefaults(input, context.profile);
         const command = getCommandPath(actionCommand);
-        const metadata = getCommandMetadata(command);
+        const metadata = getCommandMetadata(command, routedInput);
         const route = await routeLegacyCommand(metadata, routedInput, globalOpts, context);
         if (route.handled)
             return;

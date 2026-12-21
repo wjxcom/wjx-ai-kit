@@ -348,6 +348,9 @@ export async function finishAssetUpload(envelope, file, manifest, options) {
         });
     }
     if (status < 200 || status >= 300) {
+        if (status === 409 && detail.oss_code === "FileAlreadyExists") {
+            return completeAssetUpload(form.upload_id, manifest, options);
+        }
         return localEnvelope({
             code: "SERVICE_UNAVAILABLE",
             message: status === 0

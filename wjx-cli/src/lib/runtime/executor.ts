@@ -155,11 +155,11 @@ export async function executeRuntimeCommand(
       : normalized.values;
     spec.validate?.(input);
     const command = getCommandPath(actionCommand);
-    const metadata = getCommandMetadata(command);
     const context = spec.context ?? createRuntimeContext({
       profile: { ...resolveProfile({ profile: program.opts().profile }) },
     });
     const routedInput = applyProfileDefaults(input, context.profile);
+    const metadata = getCommandMetadata(command, routedInput);
     const route = await routeLegacyCommand(metadata, routedInput, program.opts(), context);
     if (route.handled) return;
     const plans = spec.buildPlans(routedInput, { apiUrl: getProfileApiUrl(context.profile) });
@@ -307,7 +307,7 @@ export async function executeRuntimeAction(
     });
     const routedInput = applyProfileDefaults(input, context.profile);
     const command = getCommandPath(actionCommand);
-    const metadata = getCommandMetadata(command);
+    const metadata = getCommandMetadata(command, routedInput);
     const route = await routeLegacyCommand(metadata, routedInput, globalOpts, context);
     if (route.handled) return;
     const creds = globalOpts.dryRun ? undefined : applyProfileCredentials(

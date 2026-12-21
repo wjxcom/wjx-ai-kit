@@ -30,14 +30,17 @@ function count(pattern, dir) {
 }
 
 const mcpSource = path.join(ROOT, "wjx-mcp-server", "src");
-const cliSource = path.join(ROOT, "wjx-cli", "src");
+const cliManifest = name => JSON.parse(fs.readFileSync(path.join(ROOT, "wjx-cli", "manifest", name), "utf8"));
+const commands = cliManifest("commands.json").commands;
+const operations = cliManifest("agent-api.json").operations;
 const mcpPackage = JSON.parse(fs.readFileSync(path.join(ROOT, "wjx-mcp-server", "package.json"), "utf8"));
 const vars = {
   MCP_TOOL_COUNT: count(/server\.registerTool\s*\(/g, mcpSource),
   MCP_RESOURCE_COUNT: count(/server\.resource\s*\(/g, mcpSource),
   MCP_PROMPT_COUNT: count(/server\.prompt\s*\(/g, mcpSource),
-  // Top-level registrations are not user-facing leaf commands.
-  CLI_COMMAND_COUNT: count(/\.command\s*\(/g, cliSource) - count(/program\.command\s*\(/g, cliSource),
+  // Each operation has one CLI binding. Login, logout and mcp are local commands.
+  CLI_COMMAND_COUNT: commands.length + operations.length + 3,
+  AGENT_OPERATION_COUNT: operations.length,
   VERSION: mcpPackage.version,
 };
 

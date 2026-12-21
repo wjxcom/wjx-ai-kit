@@ -351,3 +351,47 @@ test("create-and-publish confirmation resumes on the retained draft without crea
   assert.deepEqual(creates, { survey: 1, homepage: 1 });
   assert.deepEqual(confirmations, { survey: 1, homepage: 1 });
 });
+
+test("non-interactive logic creation stops before leaving an unconfirmed draft", async t => {
+  const { f, run } = await setup(t, () => success({ survey_id: "42", editing: { version: "v1" } }));
+  const jsonl = '{"qtype":"问卷基础信息","title":"逻辑测试"}\n{"qtype":"单项填空","title":"Q"}';
+  const result = await run(["survey", "create", "--jsonl", jsonl, "--dsl", JSON.stringify({ logic: 'logic { hide "1"; };' })]);
+  assert.equal(result.exitCode, 3, result.stderr);
+  assert.equal(f.requests().length, 0);
+});
+
+test("PAT creation enforces optional titles before sending any explicit optional question", async t => {
+  const { f, run } = await setup(t, () => success({}));
+  for (const fields of [{ requir: false }, { requir: 0 }, { requir: "0" }, { requir: "false" }, { required: false }]) {
+    const jsonl = '{"qtype":"问卷基础信息","title":"选填测试"}\n' + JSON.stringify({ qtype: "单选", title: "Q", select: ["A","B"], ...fields });
+    const command = ["--dry-run", "survey", "create", "--jsonl", jsonl];
+    const rejected = await run(command);
+    assert.equal(rejected.exitCode, 2, rejected.stderr);
+    assert.match(rejected.stderr, /optionalTitles/);
+    const accepted = await run([...command, "--optional_titles", '[" Q "]']);
+    assert.equal(accepted.exitCode, 0, accepted.stderr);
+    const [question] = JSON.parse(JSON.parse(accepted.stdout).data.plans[0].body).questions;
+    assert.equal(question.required, false);
+    assert.ok(!("requir" in question));
+  }
+  assert.equal(f.requests().length, 0);
+});
+
+test("push updates omit preserved fields, keep false and allow explicit disable", async t => {
+  const { f, run } = await setup(t, () => success({ versions: { data_push: "v1" } }));
+  const updatePush = patch => run(["--yes", "survey", "update-settings", "--vid", "42", "--msg_setting", JSON.stringify(patch)]);
+  for (const patch of [{ post_url: null }, { retry: null }, { quick_post: null }, { post_url_global: null }]) {
+    assert.equal((await updatePush(patch)).exitCode, 2);
+  }
+  assert.equal(f.requests().length, 0);
+  for (const [patch, expected] of [
+    [{ post_url: null, retry: false }, { retry: false }],
+    [{ retry: null, post_url: "https://example.test/push" }, { url: "https://example.test/push" }],
+    [{ retry: null, post_url: "" }, null],
+  ]) {
+    const result = await updatePush(patch);
+    assert.equal(result.exitCode, 0, result.stderr);
+    assert.equal(f.requests().at(-1).method, "PATCH");
+    assert.deepEqual(JSON.parse(f.requests().at(-1).body), { data_push: expected, if_match: { data_push: "v1" } });
+  }
+});

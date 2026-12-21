@@ -4,14 +4,14 @@
 
 ## 安装与发布
 
-当前版本为 `0.4.7`。直接安装并运行：
+当前源码版本为 `0.4.7`。在 npm 上可用后，运行以下命令安装并启动服务。
 
 ```bash
 npm install -g wjx-mcp-server
 WJX_API_KEY="你的 API Key" wjx-mcp-server
 ```
 
-需要从源码开发时，再从 GitHub 克隆并构建 `wjx-api-sdk` 与 `wjx-mcp-server`。
+如果 npm 尚未提供目标版本，可从 GitHub 克隆仓库，依次构建 `wjx-api-sdk` 与 `wjx-mcp-server`。
 
 ```bash
 git clone https://github.com/wjxcom/wjx-ai-kit.git

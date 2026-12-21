@@ -44,7 +44,7 @@ const LOCAL_ASSET_UPLOAD_DESCRIPTION =
   "（只对企业版付费用户开放、按个数计配额），视频要转码、音频文档要客服审核，status 为 ready 后视频音频才能放进题干（文档不能放进题干）。" +
   "实验嵌入题的实验文件（jsPsych、PsychoPy 导出的 zip，根目录要有 index.html，不超过 50 MB）写 purpose=experiment、survey_id 与 experiment_type，" +
   "status 为 ready 后才能写进这份问卷的实验嵌入题，processing 时过几秒用 asset_get 再查。" +
-  "在线签署题的签署文件（pdf、doc、docx、jpg、jpeg、png，不超过 20 MB）写 purpose=online_sign 与 survey_id：图片在本机先转成单页 PDF（同网页），Word 由服务端转成 PDF，回包带每页尺寸。" +
+  "在线签署题的签署文件（pdf、doc、docx、jpg、jpeg、png，不超过 20 MB）写 purpose=online_sign 与 survey_id：图片在本机先转成单页 PDF（同网页），PNG 最多 8,388,608 像素，解压后最多 40 MiB。Word 由服务端转成 PDF，回包带每页尺寸。" +
   "外观主题 CSS（.css，不超过 200 KB）写 scene=ai_theme_css 与 survey_id，省略 purpose；登记后用 data.asset.file_name 设置 ai_theme.file_name。" +
   "file_path 写本机文件的绝对路径。不修改任何问卷。";
 

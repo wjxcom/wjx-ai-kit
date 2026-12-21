@@ -8,6 +8,8 @@ CLI 当前源码版本为 `0.4.7`，发布到 npm 后可直接安装并配置：
 
 ```bash
 npm install -g wjx-cli@latest
+wjx --version
+wjx agent --help
 wjx skill install --force
 wjx agent login
 wjx agent capabilities
@@ -40,4 +42,4 @@ npm 包名是 `wjx-cli`，安装后的命令名是 `wjx`；请用 `wjx --version
 
 ## 凭据提醒
 
-API Key 不应出现在截图、Prompt、仓库或 CI 日志中。对话式安装提示可以引导用户获取 Key，但不应要求把 Key 发给第三方服务。
+AgentToken 和 API Key 不应出现在截图、Prompt、仓库或 CI 日志中。对话式安装提示可以引导用户获取 Key，但不应要求把 Key 发给第三方服务。

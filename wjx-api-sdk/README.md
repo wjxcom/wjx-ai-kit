@@ -4,13 +4,13 @@
 
 ## 安装
 
-当前版本为 `0.4.7`。安装 SDK：
+当前源码版本为 `0.4.7`。在 npm 上可用后，运行以下命令安装 SDK。
 
 ```bash
 npm install wjx-api-sdk
 ```
 
-从源码开发时，再从 monorepo 根目录构建 SDK：
+如果 npm 尚未提供目标版本，可从仓库根目录构建 SDK。
 
 ```bash
 git clone https://github.com/wjxcom/wjx-ai-kit.git

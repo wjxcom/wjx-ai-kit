@@ -1,5 +1,50 @@
 # 迁移指南
 
+## 从 wjx-cli 0.4.6 升级到 0.4.7
+
+已有 OpenAPI 脚本可以继续使用。**在同一台机器上新增个人令牌前，先检查自动化脚本的发布预期、返回字段和错误处理。** 支持双通道的命令会优先使用当前账号的 AgentToken。
+
+### 安装与验收
+
+1. 记录 `wjx --version`、安装来源和当前配置位置。备份自己修改过的 Skill 文件，`--force` 会替换安装副本。不要复制密钥到工单或聊天。
+2. Node.js 需为 20 或更高。确认所用 npm 源已有目标版本后运行 `npm install -g wjx-cli@0.4.7`。若尚未发布，请在此版本的仓库根目录运行 `npm install`、`npm run build --workspace=wjx-api-sdk`、`npm run build --workspace=wjx-cli`，将下方的 `wjx` 换成 `node wjx-cli/dist/index.js`。
+3. 先离线核验。版本应为目标版本，帮助中应有 `survey` 和 `mcp`，最后两条命令应返回操作清单与建卷结构。
+
+```bash
+wjx --version
+wjx agent --help
+wjx reference agent
+wjx schema agent.survey.create
+```
+
+4. 使用 AI 工作流时运行 `wjx skill install --force` 并重新加载客户端。主账号只用 OpenAPI 可沿用 ApiKey。使用智能体 API 时在本机运行 `wjx agent login`，自动化环境可设置 `WJX_TOKEN`。子账号仅使用自己的令牌。私有化部署先核对[两套站点地址和凭据](reference/config.md)。
+5. 联网后用 `wjx doctor` 检查已配置的通道。有令牌时运行 `wjx agent capabilities` 核对账号和 `data.token.scopes`，再用 `wjx survey list` 对照原脚本的问卷编号和分页字段。先在测试卷验证读写，再恢复自动化任务。
+
+### 保留原命令还是迁到原生命令
+
+| 任务 | 兼容命令 | 使用个人令牌的原生命令 |
+| --- | --- | --- |
+| 按名称查找 | `wjx survey list --name_like 满意度` | `wjx agent survey list --keyword 满意度` |
+| 查看问卷 | `wjx survey get --vid 12345` | `wjx agent survey get 12345`，题目另用 `wjx agent survey content get 12345` |
+| 创建问卷 | `wjx --dry-run survey create --file survey.jsonl` | `wjx --dry-run agent survey create --file survey.json`，使用[单个 JSON 对象](reference/cli.md) |
+| 修改逻辑 | `wjx survey update --vid 12345 --dsl …` | 先 `wjx agent survey logic get 12345`，再用 `logic set` 携带版本和 DSL 文件预演 |
+| 创建 AI 主页 | `wjx survey create-ai-page --file page.html` | `wjx agent homepage create --file page.html`，发布是独立步骤 |
+
+`wjx agent` 只使用 AgentToken，`wjx api` 指定 OpenAPI。兼容命令如 `survey list`、`response count` 优先用 AgentToken。仅在确认当前操作者是主账号、操作支持切换且智能体 API 不支持该用法或明确返回权限不足时，才切换到本人的 ApiKey。`--profile` 只选择 OpenAPI 配置。若旧脚本依赖 OpenAPI 的返回结构，可在仅配置主账号 ApiKey 的独立环境中运行，检查环境变量和令牌文件两处来源。
+
+### 创建、确认与重试
+
+- 原生 `agent survey create` 创建草稿。兼容 `survey create` 省略 `--publish` 时，使用 AgentToken 默认建草稿，自动切换到 ApiKey 也保留草稿。**直接用 ApiKey 创建普通题型默认立即发布**。纯框架题型默认保留草稿，详见[创建问卷](tasks/create-survey.md)。
+- `--dry-run` 在本地输出计划。支持 `--validate-only` 的命令会访问服务器，导入本地答卷文件还会先上传。非交互脚本显式发布或用个人令牌带 `--dsl` 建卷，须取得授权后再加 `--yes`。如收到 `CONFIRMATION_REQUIRED`，请用户在返回的网页确认后携带 `--confirm-token` 继续，删除还要带回 `--if-match`。`--yes` 仅用于本地确认。
+- 兼容命令默认将成功 JSON 写入 stdout，失败信息写入 stderr。使用智能体 API 时检查 `channel: "agent_api"`、`request_id` 和 `data.survey_id` 等实际字段。自动切换后的成功结果带 `channel: "openapi"`，直接使用 OpenAPI 的旧结果可能没有 `channel`。
+- 原生 `wjx agent` 业务命令的成功和失败 JSON 都在 stdout。退出码 0 表示成功，1 包括等待确认等其他情况，2 需修正输入，3 需重新授权，4 表示可按提示重试，5 表示写入结果未知。遇到 `write_state=unknown` 时先读回实际状态，切勿换凭据重复写入。具体处理见[故障排查](operations/troubleshooting.md)。
+
+### MCP 与回退
+
+本机 AgentToken 可用 `wjx agent mcp`，重载后调用 `capabilities_get` 和 `survey_list`。原有独立 `wjx-mcp-server` 使用 OpenAPI，仍用 `list_surveys` 验证。两套工具名和参数不同，按 [MCP 快速开始](start/mcp.md) 选择配置。
+
+需要回退时先暂停自动写入，读回并记录未确认的操作。按原安装来源恢复此前版本，例如原 npm 源提供 0.4.6 时运行 `npm install -g wjx-cli@0.4.6`。还原配套 Skill、MCP 配置和原脚本，重启客户端后用 `wjx --version` 和 `wjx survey list` 复核。降级不会撤销服务器上的操作，站点要求更高版本时请遵循 `UPGRADE_REQUIRED` 提示。
+
 ## 从旧文档迁移
 
 请按新的信息架构使用 `start/`、`tasks/`、`reference/`、`concepts/`、`integrations/` 和 `operations/` 下的页面；旧链接请替换为对应的新路径。
@@ -10,7 +55,7 @@
 
 ## 从旧 CLI 参数迁移
 
-### CLI 0.4.x 输出协议
+### 兼容命令的 CLI 0.4.x 输出协议
 
 成功结果读取 `ok/data/meta`，失败结果读取 `ok/error`。不再读取顶层 `result`；`data` 内业务字段保持原语义。机器调用使用 `--format json`，分页或流式消费可使用 `ndjson`/`csv`。旧的 `--json`、`--table` 别名已移除，必须升级到 `wjx-cli >= 0.4.1` 并使用 `--format`。
 
@@ -28,13 +73,13 @@
 
 ## Survey JSON 与逻辑
 
-问卷创建统一使用 Survey JSON（JSONL），修改使用同一内容格式。涉及题目关联时增加可选节点：
+兼容命令和 OpenAPI 使用 Survey JSON（JSONL）创建和整卷修改问卷。涉及题目关联时增加可选节点：
 
 ```json
 {"dsl":{"logic":"logic { if \"2::1\" then show \"3\"; };"}}
 ```
 
-完整请求的 `jsonl` 是 JSONL 字符串；`dsl` 是对象，只包含 `logic`。无逻辑时省略 `dsl`。已有 `relation/referselect` 字段继续保留，冲突时 DSL 优先。
+完整请求的 `jsonl` 是 JSONL 字符串；`dsl` 是对象，只包含 `logic`。无逻辑时省略 `dsl`。新增或修改规则时统一使用 `dsl.logic`，不要同时提交 `relation/referselect` 字段。
 
 SDK 使用 `createSurveyByJson` / `updateSurveyByJson`；CLI 使用 `survey create` / `survey update`；MCP 使用 `create_survey_by_json` / `update_survey_by_json`。普通查询 `getSurvey` / `survey get` / `get_survey` 从实际 XML 返回可编辑的 `dsl.logic`。
 
@@ -47,13 +92,13 @@ SDK 使用 `createSurveyByJson` / `updateSurveyByJson`；CLI 使用 `survey crea
 修改逻辑：实际 XML -> dsl.logic -> AI 修改 -> 原生 XML 逻辑 -> 更新原 XML
 ```
 
-CLI 示例：
+以下 Bash 示例先读取问卷或预演写入。将示例编号替换为测试卷编号，核对计划并取得授权后再去掉 `--dry-run`。
 
-```powershell
-wjx survey create --file survey.jsonl --dsl '{"logic":"logic { if \"2::1\" then show \"3\"; };"}'
+```bash
+wjx --dry-run survey create --file survey.jsonl --dsl '{"logic":"logic { if \"2::1\" then show \"3\"; };"}'
 wjx survey get --vid 12345
-wjx --yes survey update --vid 12345 --dsl '{"logic":"logic { if \"2::2\" then show \"3\"; };"}'
-wjx --yes survey update --vid 12345 --file survey.jsonl
+wjx --dry-run survey update --vid 12345 --dsl '{"logic":"logic { if \"2::2\" then show \"3\"; };"}'
+wjx --dry-run survey update --vid 12345 --file survey.jsonl
 ```
 
 修改问卷结构时，已有的答卷索引保护继续生效；无答卷问卷确需结构变更时显式使用 `--allow-breaking-changes`（SDK 为 `allowBreakingChanges`，MCP 为 `allow_breaking_changes`）。

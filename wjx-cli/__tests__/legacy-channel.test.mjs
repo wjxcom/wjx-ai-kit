@@ -288,3 +288,88 @@ test("survey list renders OpenAPI activity maps as separate records and no lines
   assert.equal(empty.exitCode, 0, empty.stderr);
   assert.equal(empty.stdout, "");
 });
+
+test("explicit publish requires confirmation before creating on either channel or falling back", async t => {
+  const fixture = await startFixture({ response: () => capabilities(false, ["survey:write"]) });
+  t.after(() => fixture.close());
+  const page = ["create-ai-page", "--title", "主页", "--html_content", html];
+  for (const command of [["create", "--jsonl", jsonl], page, [...page, "--creater", "owner"]]) {
+    for (const env of command.includes("--creater") ? [dual] : [dual, { WJX_TOKEN: token, WJX_API_KEY: "" }, { WJX_TOKEN: "", WJX_API_KEY: apiKey }]) {
+      const result = await fixture.run(["--non-interactive", "survey", ...command, "--publish"], { env });
+      assert.equal(result.exitCode, 3, result.stderr);
+      assert.equal(JSON.parse(result.stderr).error.code, "CONFIRMATION_REQUIRED");
+    }
+  }
+  for (const [publish, expected] of [[true, 3], ["false", 2]]) {
+    const result = await fixture.run(["--non-interactive", "--stdin", "survey", "create"], {
+      env: dual, input: JSON.stringify({ jsonl, publish }),
+    });
+    assert.equal(result.exitCode, expected, result.stderr);
+  }
+  assert.ok(fixture.requests().every(r => r.method === "GET" && r.path === "/agent/v1/capabilities"));
+});
+
+test("a username condition survives deletion and never falls back for a sub-account", async t => {
+  let sub = true, creater = "other", status = 1;
+  const deleted = [];
+  const fixture = await startFixture({ env: dual, response: ({ request }) => {
+    if (request.path === "/agent/v1/capabilities") return capabilities(sub);
+    const body = JSON.parse(request.body);
+    if (body.action === "1000301") {
+      deleted.push(body.username);
+      status = 3;
+    }
+    return { result: true, data: { vid: 42, status, creater } };
+  } });
+  t.after(() => fixture.close());
+  const args = ["--yes", "--non-interactive", "survey", "delete", "--vid", "42", "--username", "owner"];
+  assert.equal((await fixture.run(args, { env: { WJX_API_KEY: "" } })).exitCode, 1);
+  assert.equal(fixture.requests().length, 0);
+  assert.equal((await fixture.run(args)).exitCode, 1);
+  assert.deepEqual(fixture.requests().map(r => r.path), ["/agent/v1/capabilities"]);
+  sub = false;
+  const mismatch = await fixture.run(args);
+  assert.equal(mismatch.exitCode, 1);
+  assert.match(mismatch.stderr, /创建者.*不匹配/);
+  assert.deepEqual(deleted, []);
+  for (creater of ["owner", undefined]) {
+    status = 1;
+    const result = await fixture.run(args);
+    assert.equal(result.exitCode, 0, result.stderr);
+    assert.equal(JSON.parse(result.stdout).channel, "openapi");
+  }
+  assert.deepEqual(deleted, ["owner", "owner"]);
+});
+
+test("company defaults use their own snapshot and push nulls retain OpenAPI values", async t => {
+  const company = { signature_verify: true, expiresec: "360", join_limit: 1, allow_queryresult: true, allow_edit_result: false };
+  const activity = { signature_verify: false, expiresec: "120", join_limit: 5 };
+  const original = { post_url: "https://example.test/original", retry: true, quick_post: false };
+  const writes = [];
+  const fixture = await startFixture({ env: dual, response: ({ request }) => {
+    if (request.path === "/agent/v1/capabilities") return capabilities(false, ["survey:write"]);
+    const body = JSON.parse(request.body);
+    if (body.action === "1000103") writes.push(body);
+    return { result: true, data: { vid: 42,
+      msg_setting: { ...original, retry: writes.length < 2 },
+      sojumpparm_setting: {
+        sojumpparm_activity_setting: activity,
+        sojumpparm_global_setting: { ...company, join_limit: writes.length ? 2 : 1 },
+      },
+    } };
+  } });
+  t.after(() => fixture.close());
+  const args = ["--yes", "survey", "update-settings", "--vid", "42"];
+  const global = [...args, "--sojumpparm_setting", '{"global_set":true,"join_limit":2}'];
+  const refused = await fixture.run(global, { env: { WJX_API_KEY: "" } });
+  assert.equal(refused.exitCode, 1);
+  assert.equal(fixture.requests().length, 0);
+  const changed = await fixture.run(global);
+  assert.equal(changed.exitCode, 0, changed.stderr);
+  assert.deepEqual(JSON.parse(writes[0].sojumpparm_setting), { ...company, global_set: true, join_limit: 2 });
+  const pushed = await fixture.run([...args, "--msg_setting", '{"post_url":null,"retry":false}'], { env: { WJX_TOKEN: "" } });
+  assert.equal(pushed.exitCode, 0, pushed.stderr);
+  assert.deepEqual(JSON.parse(writes[1].msg_setting), { ...original, retry: false });
+  assert.deepEqual(fixture.requests().filter(r => r.method === "POST").map(r => JSON.parse(r.body).action),
+    ["1000003", "1000103", "1000003", "1000003", "1000103", "1000003"]);
+});

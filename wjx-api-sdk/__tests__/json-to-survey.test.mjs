@@ -8,6 +8,7 @@ import {
   preprocessExamJsonl,
   EXAM_QTYPES,
   injectDefaultRequir,
+  validateExplicitOptionalQuestionsInJsonl,
   injectAtypeIntoJsonl,
   inferAtypeFromTitle,
   validateSurveyTitle,
@@ -391,6 +392,24 @@ describe("JSONL qtype verification mapping", () => {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 describe("injectDefaultRequir", () => {
+  it("checks both optional flags against the title list and sends one canonical boolean", () => {
+    for (const key of ["requir", "required"]) {
+      for (const value of [false, 0, "false", "0"]) {
+        const line = JSON.stringify({ qtype: "单选", title: " Q ", [key]: value });
+        assert.throws(() => validateExplicitOptionalQuestionsInJsonl(line, ["Other"]), /optionalTitles/);
+        validateExplicitOptionalQuestionsInJsonl(line, ["Q"]);
+        assert.deepEqual(JSON.parse(injectDefaultRequir(line)), { qtype: "单选", title: " Q ", requir: false });
+      }
+    }
+    for (const required of [true, 1, "true", "1"]) {
+      const line = JSON.stringify({ qtype: "单选", title: "Q", required });
+      validateExplicitOptionalQuestionsInJsonl(line);
+      assert.equal(JSON.parse(injectDefaultRequir(line)).requir, true);
+    }
+    assert.throws(() => injectDefaultRequir('{"qtype":"单选","required":false,"requir":true}'), /冲突/);
+    assert.throws(() => injectDefaultRequir('{"qtype":"单选","required":"no"}'), /布尔值/);
+  });
+
   it("injects requir=true on question lines without requir", () => {
     const jsonl = [
       '{"qtype":"问卷基础信息","title":"测试"}',

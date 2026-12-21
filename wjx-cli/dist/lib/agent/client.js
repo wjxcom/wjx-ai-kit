@@ -149,9 +149,10 @@ function networkFailure(error) {
 }
 function responseFailure(status) {
     const serverSide = status >= 500 || status === 408;
+    const successfulWithoutEnvelope = status >= 200 && status < 300;
     return {
         kind: "response",
-        maybeReached: serverSide,
+        maybeReached: serverSide || successfulWithoutEnvelope,
         retryable: serverSide || status === 429,
         detail: `HTTP ${status}`,
         httpStatus: status,

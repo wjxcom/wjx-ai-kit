@@ -1,12 +1,14 @@
 # MCP 工具参考
 
-当前版本提供 63 个 Tool、12 个 Resource 和 15 个 Prompt。输入 schema 和描述以运行时能力发现结果为最终契约；MCP 只保证 CLI 的核心业务子集，工作站能力和有意不暴露的通用 API 见仓库 capability matrix。
+本页表格列出独立 `wjx-mcp-server` 的 {{MCP_TOOL_COUNT}} 个 Tool、{{MCP_RESOURCE_COUNT}} 个 Resource 和 {{MCP_PROMPT_COUNT}} 个 Prompt。输入 schema 和描述以运行时能力发现结果为最终契约；MCP 只保证 CLI 的核心业务子集，工作站能力和有意不暴露的通用 API 见仓库 capability matrix。
+
+使用 AgentToken 的 `wjx agent mcp` 提供另一套工具。重载后用 `capabilities_get` 核验权限，用 `survey_list` 列出问卷。启动时优先获取站点清单，失败时回退内置清单。实际名称和参数请查 `tools/list`，接入步骤见 [MCP 快速开始](../start/mcp.md)。
 
 ## Tool 模块
 
 | 模块 | 工具（完整清单） | 说明 |
 | --- | --- | --- |
-| survey（13） | `create_survey_by_json`, `get_survey`, `list_surveys`, `update_survey_status`, `get_survey_settings`, `update_survey_settings`, `delete_survey`, `get_question_tags`, `get_tag_details`, `upload_file`, `clear_recycle_bin`, `create_ai_page`, `update_ai_page` | 问卷创建、查询、设置、生命周期和 AI 主页；新问卷统一使用 `create_survey_by_json` |
+| survey（14） | `create_survey_by_json`, `update_survey_by_json`, `get_survey`, `list_surveys`, `update_survey_status`, `get_survey_settings`, `update_survey_settings`, `delete_survey`, `get_question_tags`, `get_tag_details`, `upload_file`, `clear_recycle_bin`, `create_ai_page`, `update_ai_page` | 问卷创建、查询、设置、生命周期和 AI 主页；新问卷统一使用 `create_survey_by_json` |
 | response（11） | `query_responses`, `count_responses`, `query_responses_realtime`, `download_responses`, `get_report`, `submit_response`, `build_submit_template`, `get_winners`, `modify_response`, `get_360_report`, `clear_responses` | 答卷、规模计数、模板、报告和数据清理 |
 | contacts（14） | `query_contacts`, `add_contacts`, `delete_contacts`, `add_admin`, `delete_admin`, `restore_admin`, `list_departments`, `add_department`, `modify_department`, `delete_department`, `list_tags`, `add_tag`, `modify_tag`, `delete_tag` | 通讯录、部门、标签和管理员 |
 | user-system（6，兼容/已过时） | `add_participants`, `modify_participants`, `delete_participants`, `bind_activity`, `query_survey_binding`, `query_user_surveys` | 仅用于已有用户体系的兼容操作；不能通过创建接口新建 `atype=8` 用户体系问卷 |
@@ -22,7 +24,7 @@
 
 工具的输入 schema 是运行时契约；无法确定字段时先调用 `get_survey` 或读取 Resource，不要猜编码。
 
-## Resources（13）
+## Resources（{{MCP_RESOURCE_COUNT}}）
 
 | URI | 内容 |
 | --- | --- |
@@ -39,7 +41,7 @@
 | `wjx://reference/push-format` | 数据推送格式和加密说明 |
 | `wjx://reference/jsonl-qtypes` | JSONL qtype 白名单、创建分层和 Web 编辑器边界 |
 
-## Prompts（15）
+## Prompts（{{MCP_PROMPT_COUNT}}）
 
 
 | 分组 | 名称 |
@@ -49,7 +51,8 @@
 | JSONL 生成（3，推荐） | `generate-survey-json`, `generate-exam-json`, `generate-form-json` |
 
 不同 MCP 客户端可能只显示其支持的部分能力；需要完整列表时，请查看客户端的 `tools/list`、`resources/list` 和 `prompts/list` 结果。
-# AI 主页工具
+
+## AI 主页工具
 
 `create_ai_page` 调用 `A1000107` 创建独立的纯展示 HTML 主页，不联动创建表单/问卷；PPT 默认使用逐页展示。部分站点的 `get_survey` 只返回主页元数据，局部修改需先获取原稿。`update_ai_page` 调用 `A1000108` 基于完整原 HTML 原位更新，只接受传统数字 `vid`，不支持修改页面类型。
 
@@ -58,13 +61,13 @@ Prompt 是可复用的工作流模板；创建使用 create_survey_by_json，修
 
 ## Survey JSON 与逻辑
 
-问卷创建统一使用 Survey JSON（JSONL），修改使用同一内容格式。涉及题目关联时增加可选节点：
+以下示例适用于 OpenAPI 和兼容命令。原生 `wjx agent survey create` 使用[完整 JSON 对象](../reference/cli.md)。使用 JSONL 建卷或整卷修改时，可用 `dsl.logic` 描述题目关联。
 
 ```json
 {"dsl":{"logic":"logic { if \"2::1\" then show \"3\"; };"}}
 ```
 
-完整请求的 `jsonl` 是 JSONL 字符串；`dsl` 是对象，只包含 `logic`。无逻辑时省略 `dsl`。已有 `relation/referselect` 字段继续保留，冲突时 DSL 优先。
+完整请求的 `jsonl` 是 JSONL 字符串；`dsl` 是对象，只包含 `logic`。无逻辑时省略 `dsl`。新增或修改规则时统一使用 `dsl.logic`，不要同时提交 `relation/referselect` 字段。
 
 SDK 使用 `createSurveyByJson` / `updateSurveyByJson`；CLI 使用 `survey create` / `survey update`；MCP 使用 `create_survey_by_json` / `update_survey_by_json`。普通查询 `getSurvey` / `survey get` / `get_survey` 从实际 XML 返回可编辑的 `dsl.logic`。
 
@@ -77,13 +80,13 @@ SDK 使用 `createSurveyByJson` / `updateSurveyByJson`；CLI 使用 `survey crea
 修改逻辑：实际 XML -> dsl.logic -> AI 修改 -> 原生 XML 逻辑 -> 更新原 XML
 ```
 
-CLI 示例：
+以下 Bash 示例先读取问卷或预演写入。将示例编号替换为测试卷编号，核对计划并取得授权后再去掉 `--dry-run`。
 
-```powershell
-wjx survey create --file survey.jsonl --dsl '{"logic":"logic { if \"2::1\" then show \"3\"; };"}'
+```bash
+wjx --dry-run survey create --file survey.jsonl --dsl '{"logic":"logic { if \"2::1\" then show \"3\"; };"}'
 wjx survey get --vid 12345
-wjx --yes survey update --vid 12345 --dsl '{"logic":"logic { if \"2::2\" then show \"3\"; };"}'
-wjx --yes survey update --vid 12345 --file survey.jsonl
+wjx --dry-run survey update --vid 12345 --dsl '{"logic":"logic { if \"2::2\" then show \"3\"; };"}'
+wjx --dry-run survey update --vid 12345 --file survey.jsonl
 ```
 
 修改问卷结构时，已有的答卷索引保护继续生效；无答卷问卷确需结构变更时显式使用 `--allow-breaking-changes`（SDK 为 `allowBreakingChanges`，MCP 为 `allow_breaking_changes`）。

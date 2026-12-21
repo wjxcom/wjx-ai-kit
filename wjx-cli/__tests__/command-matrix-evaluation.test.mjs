@@ -1198,7 +1198,7 @@ else if (action !== "install") process.exitCode = 1;\n`);
           return { result: true, data: {} };
         }
         return { result: true, data: { atype: 6, answers: { "3": {
-          jid: 1000874750984, answer_items: { 10001: { item_value: score } },
+          jid: 1000874750984, answer_items: { 10001: { item_value: score.toFixed(3) } },
         } } } };
       },
       env: { WJX_API_KEY: "modify-legacy-key" },
@@ -1208,10 +1208,10 @@ else if (action !== "install") process.exitCode = 1;\n`);
       const invalid = await fixture.run([...args, "10001$-1"]);
       assert.equal(invalid.exitCode, 2);
       assert.equal(fixture.requests().length, 0);
-      const result = await fixture.run([...args, "10001$8"]);
+      const result = await fixture.run([...args, "10001$8.50"]);
       assert.equal(result.exitCode, 0, result.stderr);
       assert.equal(parseSuccess(result).data.outcome, "verified");
-      assert.equal(score, 8);
+      assert.equal(score, 8.5);
       assert.equal(JSON.parse(fixture.requests()[2].body).nocache, 1);
       assert.deepEqual(fixture.requests().map(request => JSON.parse(request.body).action), ["1001002", "1001007", "1001002"]);
     } finally {

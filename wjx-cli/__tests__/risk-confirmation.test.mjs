@@ -188,6 +188,29 @@ test("raw API applies catalog risk confirmation before transport", async () => {
   }
 });
 
+test("raw API requires confirmation for publication in the merged catalog request", async t => {
+  const fixture = await startFixture({ env });
+  t.after(() => fixture.close());
+  for (const [action, flag, publish] of [
+    ["survey.create", "--body", true],
+    ["1000107", "--params", true],
+    ["survey.create-ai-page", "--body", "true"],
+    ["1000106", "--params", 1],
+  ]) {
+    const result = await fixture.run(["--non-interactive", "api", "--service", "default",
+      "--action", action, flag, JSON.stringify({ publish })]);
+    assert.equal(result.exitCode, 3, result.stderr);
+    assert.equal(parseProblem(result).code, "CONFIRMATION_REQUIRED");
+  }
+  assert.equal(fixture.requests().length, 0);
+  const args = ["api", "--service", "default", "--action", "survey.create", "--params", '{"publish":true}'];
+  const draft = await fixture.run([...args, "--body", '{"publish":false}']);
+  assert.equal(draft.exitCode, 0, draft.stderr);
+  const published = await fixture.run(["--yes", ...args]);
+  assert.equal(published.exitCode, 0, published.stderr);
+  assert.deepEqual(fixture.requests().map(r => JSON.parse(r.body).publish), [false, true]);
+});
+
 test("raw API preserves upstream error diagnostics", async () => {
   const fixture = await startFixture({
     response: { result: false, errormsg: "拒绝删除", errorcode: 40301, traceid: "trace-raw" },

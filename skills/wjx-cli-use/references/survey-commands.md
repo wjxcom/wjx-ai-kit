@@ -27,7 +27,7 @@ wjx survey create --file survey.jsonl --dry-run    # 预览解析结果
 | `--title <s>` | 否 | 覆盖 JSONL 中的问卷标题 |
 | `--type <n>` | 否 | 1=调查, 2=测评, 3=投票, 6=考试, 7=表单, 10=量表（需 ApiKey）, 11=民主评议 |
 | `--optional_titles <json>` | 否 | 允许设为选填的题目标题 JSON 数组 |
-| `--publish` | 否 | 显式要求创建后立即发布；未传时普通题型默认发布，纯框架题型默认保持草稿 |
+| `--publish` | 否 | 要求创建后立即发布，首次写入前需确认。默认行为见下方发布策略 |
 | `--creater <s>` | 否 | 创建者子账号 |
 | `--dry-run` | 否 | 预览解析结果，不实际创建 |
 
@@ -49,7 +49,11 @@ wjx survey create --file survey.jsonl --dry-run    # 预览解析结果
 
 ### 发布策略
 
-普通题型在未指定 `--publish` 时默认立即发布。下列纯框架题型只有骨架，必须在问卷星编辑页补充素材或配置，未指定 `--publish` 时 SDK 会以草稿创建：`折叠栏目`、`轮播图`、`AI追问`、`AI处理`、`AI访谈`、`图片OCR`、`分页计时器`、`考试代码`。`VlookUp问卷关联`、`矩阵数值题`、`多项文件题`、`多项简答题` 和 `当前语音` 只能读取既有问卷或由 Web 编辑器配置，当前 JSONL 创建接口直接拒绝，遇到它们应转 Web 编辑器，不要按草稿路径重试。`循环评价` 需要在 Web 编辑器添加子题目。`答卷摄像` 已改在问卷发送页 → 作答模式 → 音视频设置中配置。两者均不能用 JSONL 创建。
+未传 `--publish` 时，使用个人令牌（PAT）创建的问卷默认为草稿，切换到 ApiKey 后也保留草稿。直接使用 ApiKey 时，普通题型默认立即发布。
+
+显式传入 `--publish` 时，无论使用哪种凭据，都要在首次写入前确认。非交互模式下，显式发布或使用个人令牌创建带 `--dsl` 逻辑的问卷时，需在用户授权后传入 `--yes`，否则不会创建问卷。
+
+下列纯框架题型只有骨架，必须在问卷星编辑页补充素材或配置，未指定 `--publish` 时 SDK 会以草稿创建：`折叠栏目`、`轮播图`、`AI追问`、`AI处理`、`AI访谈`、`图片OCR`、`分页计时器`、`考试代码`。`VlookUp问卷关联`、`矩阵数值题`、`多项文件题`、`多项简答题` 和 `当前语音` 只能读取既有问卷或由 Web 编辑器配置，当前 JSONL 创建接口直接拒绝，遇到它们应转 Web 编辑器，不要按草稿路径重试。`循环评价` 需要在 Web 编辑器添加子题目。`答卷摄像` 已改在问卷发送页 → 作答模式 → 音视频设置中配置。两者均不能用 JSONL 创建。
 
 创建后请先获取问卷详情和编辑入口，完成二次编辑并由用户明确要求发布时，再使用发布操作；AI 不得为这些题型自行追加 `--publish`。
 
@@ -215,7 +219,7 @@ OpenAPI（ApiKey）每次调用只更新一个设置组；有多个组要改时�
 | `after_submit_setting` | `redirect_with_answer`、`redirect_with_ajaxanswer`、`redirect_with_activitycontent` | 前两个布尔值决定 `redirect.delivery`（普通跳转、表单 POST、Ajax 转发或仅 Ajax 请求），第三个控制 `redirect.include_questionnaire`。单改开关时参考问卷现有设置。更换地址时，按提示明确是否继续向该地址发请求、转发答卷或携带问卷内容。 |
 | `msg_setting` | `post_url`、`retry` | 写 `data_push.url`、`data_push.retry`。`false` 关闭失败重发，`null` 保留对应旧值。空字符串地址关闭问卷自己的推送，此时省略 `retry`。 |
 | `sojumpparm_setting` | `join_limit`、`only_limit_join`、`expiresec` | `url_params.per_link` 接受 0（不限）、1～5（总次数）、−1～−5（每日次数）或 999（打开链接计一次）。后两项分别写 `only_from_link`、`generated_link_expire_seconds`，0 或空字符串取消有效期。 |
-| `sojumpparm_setting` | `signature_verify`、`allow_queryresult`、`allow_edit_result`、`global_set` | 分别对应 `url_params.verify_signature`、`allow_query_result`、`allow_edit_answer`、`apply_to_company`。关闭签名时同时关闭凭链接查询及修改答卷；只有显式传 `global_set:true` 才应用到企业设置。 |
+| `sojumpparm_setting` | `signature_verify`、`allow_queryresult`、`allow_edit_result`、`global_set` | 前三项分别对应 `url_params.verify_signature`、`allow_query_result`、`allow_edit_answer`。关闭签名时同时关闭凭链接查询及修改答卷。指定 `global_set:true` 更新企业默认值时，需使用主账号 ApiKey。CLI 读取企业设置，合并指定字段，再写入并读回核验。 |
 | `sojumpparm_setting` | `over_redirect_url`、`over_tips` | 非空时分别写 `url_params.over_limit_redirect.url`、`answer_limits.repeat_message`；空值保留已有设置。 |
 | `api_setting` | `limit_type`、`passing_score` | 0 取消限制，1 或 −1 分别将 `partner_limits.per_api_joiner` 设为总计或每日一次，−9999 启用 `block_after_passing`。仅改及格分（0～999）时，原模式必须已开启。显式开启但不填分数时保留已有阈值，首次开启用 60。 |
 
@@ -223,19 +227,19 @@ OpenAPI（ApiKey）每次调用只更新一个设置组；有多个组要改时�
 
 ## wjx survey delete
 
-删除问卷。普通删除进入回收站（status=3，可恢复）；追加 `--completely` 才会彻底删除（status=4，不可恢复）。
+普通删除进入回收站（status=3，可恢复）。使用个人令牌且未指定用户名时，按提示在网页确认。指定 `--username` 或使用 `--completely` 彻底删除（status=4，不可恢复）需要主账号 ApiKey。
 
 ```bash
 wjx survey delete --vid 12345 --username admin
 wjx survey delete --vid 12345 --completely   # 未传用户名时从问卷 creater 读回
 ```
 
-删除请求只发送一次。CLI 会在写后以有界只读轮询等待服务端状态收敛：普通删除必须读回 `status=3`，`--completely` 必须读回 `status=4`。仅返回“问卷不存在”不能证明任一删除状态，结果会报告为 `unknown`。
+使用 ApiKey 时，删除请求只发送一次。CLI 会在写后以有界只读轮询等待服务端状态收敛：普通删除必须读回 `status=3`，`--completely` 必须读回 `status=4`。仅返回“问卷不存在”不能证明任一删除状态，结果会报告为 `unknown`。
 
 | Flag | 必填 | 说明 |
 |------|------|------|
 | `--vid <n>` | 是 | 问卷编号 |
-| `--username <s>` | 否 | 用户名；省略时 CLI 先读取问卷并使用读回的 `creater`，读回缺少创建者会停止删除 |
+| `--username <s>` | 否 | 指定用户名时会传给接口校验归属，若与读回的创建者冲突则停止删除。使用 ApiKey 且省略用户名时，必须能读到 `creater` |
 | `--completely` | 否 | 彻底删除（不进回收站） |
 
 ## wjx survey url
@@ -318,7 +322,7 @@ SDK 使用 `createSurveyByJson` / `updateSurveyByJson`；CLI 使用 `survey crea
 CLI 示例：
 
 ```powershell
-wjx survey create --file survey.jsonl --dsl '{"logic":"logic { if \"2::1\" then show \"3\"; };"}'
+wjx --dry-run survey create --file survey.jsonl --dsl '{"logic":"logic { if \"2::1\" then show \"3\"; };"}'
 wjx survey get --vid 12345
 wjx --yes survey update --vid 12345 --dsl '{"logic":"logic { if \"2::2\" then show \"3\"; };"}'
 wjx --yes survey update --vid 12345 --file survey.jsonl

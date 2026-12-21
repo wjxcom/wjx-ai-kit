@@ -8,6 +8,8 @@ import { transactionDisplay, usageDisplay } from "./points-display.js";
 import { analysisFilesDisplay } from "./analysis-files.js";
 import { appearanceDisplay, homepageDisplay, homepageVersionsDisplay, surveyListDisplay, themesDisplay } from "./survey-display.js";
 import { findAgentOperation } from "./manifest.js";
+// Scoped to one invocation. Local bytes must never become API or preview arguments.
+const preparedAsset = Symbol("preparedAsset");
 function optionalString(value, flag) {
     if (value === undefined || value === null)
         return undefined;
@@ -701,10 +703,17 @@ export const AGENT_COMMAND_BINDINGS = Object.freeze([
         idempotencyKey: true,
         buildArgs: (values) => {
             const request = { ...assetUploadRequest(values), scene: optionalString(values.scene, "--scene") };
-            return assetUploadArgs(inspectAssetFile(values.file, values.purpose, request.scene), request);
+            const file = inspectAssetFile(values.file, values.purpose, request.scene);
+            values[preparedAsset] = file;
+            return assetUploadArgs(file, request);
         },
         previewArgs: assetUploadPreview,
-        afterResult: (envelope, values, manifest, options) => finishAssetUpload(envelope, inspectAssetFile(values.file, values.purpose, optionalString(values.scene, "--scene")), manifest, options),
+        afterResult: (envelope, values, manifest, options) => {
+            const file = values[preparedAsset];
+            if (!file)
+                throw new AgentInputError("缺少上传前已检查的文件");
+            return finishAssetUpload(envelope, file, manifest, options);
+        },
     },
     {
         command: "agent.asset.complete",
@@ -896,6 +905,7 @@ export const AGENT_COMMAND_BINDINGS = Object.freeze([
             return compact({ survey_id: surveyId, survey: surveyId ? undefined : compact({ title, type, language, introduction }), dry_run: flag(values.validateOnly),
                 url: url ?? "<asset_upload_complete 返回的下载链接>" });
         },
+        previewArgs: (args) => args.url === undefined ? args : { ...args, url: "<带签名的答卷下载链接>" },
         prepareRequest: async (args, values, manifest, options) => {
             if (!values.file)
                 return args;

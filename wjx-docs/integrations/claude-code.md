@@ -4,12 +4,14 @@ Claude Code 能执行 shell，也支持 MCP、Agent 和 Skill。CLI 当前源码
 
 ```bash
 npm install -g wjx-cli@latest
+wjx --version
+wjx agent --help
 wjx skill install --force
 wjx agent login
 wjx agent capabilities
 ```
 
-npm 包名是 `wjx-cli`，安装后的命令名是 `wjx`；请用 `wjx --version` 验证，不要运行 `wjx-cli --version`。
+npm 包名是 `wjx-cli`，安装后的命令名是 `wjx`；确认 `wjx --version` 至少为 `0.4.7` 且 `wjx agent --help` 成功后再安装 Skill。版本不符请按[迁移指南](../migration.md)检查安装来源。
 
 然后在对话中让 Claude 调用 `wjx` 命令。若需要 MCP，可用 `wjx agent mcp` 接入当前账号的 AgentToken。以下 OpenAPI 接入方式仅供主账号使用。
 

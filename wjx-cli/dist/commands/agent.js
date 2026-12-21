@@ -59,7 +59,7 @@ const ASSET_UPLOAD_HELP = `
     只对企业版付费用户开放、按个数计配额；视频要转码、音频文档要客服审核，asset get 的 status 为 ready 后才能放进题干（文档不能放进题干）。
   --purpose experiment --survey-id <问卷编号> --experiment-type jsPsych|PsychoPy：实验嵌入题的实验文件（zip，根目录要有 index.html，
     不超过 50 MB），只能用在这份问卷里；回包 status 为 processing 时过几秒用 wjx agent asset get <asset_id> 再查，ready 后再写进实验嵌入题。
-  --purpose online_sign --survey-id <问卷编号>：在线签署题的签署文件（pdf、doc、docx、jpg、jpeg、png，不超过 20 MB）：图片在本机先转成单页 PDF（同网页），Word 由服务端转成 PDF，
+  --purpose online_sign --survey-id <问卷编号>：在线签署题的签署文件（pdf、doc、docx、jpg、jpeg、png，不超过 20 MB）：图片在本机先转成单页 PDF（同网页），PNG 最多 8,388,608 像素，解压后最多 40 MiB。Word 由服务端转成 PDF，
     回包带每页尺寸，只能用在这份问卷的在线签署题里。
 `;
 /** Extra help for `company settings update`: the request file shape and the if_match rule. */

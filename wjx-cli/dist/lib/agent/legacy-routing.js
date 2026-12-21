@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, extname, join, win32 } from "node:path";
 import { Writable } from "node:stream";
-import { canonicalizeJsonlQtypes, EXAM_QTYPES, extractJsonlMetadata, hasVoteJsonlQtype, inferAtypeFromTitle, NON_QUESTION_QTYPE_SET, parseJsonl } from "wjx-api-sdk";
+import { canonicalizeJsonlQtypes, EXAM_QTYPES, extractJsonlMetadata, getJsonlQuestionTypeCode, hasVoteJsonlQtype, injectDefaultRequir, JSONL_SUPPORTED_QTYPES, inferAtypeFromTitle, NON_QUESTION_QTYPE_SET, parseJsonl, validateExplicitOptionalQuestionsInJsonl } from "wjx-api-sdk";
 import { prepareTitledLogicEdit, surveyLogicMatches } from "wjx-api-sdk";
 import { removalPlan } from "./rule-removal.js";
 import { getCommandMetadata } from "../command-metadata.js";
@@ -24,6 +24,26 @@ const EXAM_CHOICE_TYPES = new Set(["考试单选", "考试多选", "考试判断
 const STATES = ["", "publish", "pause", "delete"];
 function object(value) {
     return value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
+}
+function logicQuestion(question) {
+    const qtype = String(question.qtype ?? "");
+    const code = getJsonlQuestionTypeCode(qtype);
+    const items = (titles) => Array.isArray(titles)
+        ? titles.map((title, index) => ({ item_index: index + 1, item_title: title })) : undefined;
+    // Whole-question display rules only require a real question (numeric type > 2).
+    // Some valid Agent types have no OpenAPI number, e.g. 考试简答.
+    const isQuestion = JSONL_SUPPORTED_QTYPES.has(qtype) && !NON_QUESTION_QTYPE_SET.has(qtype);
+    return {
+        q_index: question.index ?? question.q_index,
+        q_type: question.q_type ?? question.qType ?? code?.q_type ?? (isQuestion ? 3 : undefined),
+        q_subtype: question.q_subtype ?? question.qSubtype ?? code?.q_subtype,
+        items: question.items ?? items(question.select),
+        item_rows: question.item_rows ?? items(question.rowtitle),
+        item_right_rows: question.item_right_rows ?? items(question.right_rowtitle),
+        item_columns: question.item_columns ?? items(question.columntitle),
+        is_hide: question.hidden === true,
+        display_condition: question.display_condition,
+    };
 }
 function examCorrectChoice(value, select, title) {
     const choices = Array.isArray(select) ? select.map((choice) => typeof choice === "string"
@@ -101,6 +121,8 @@ export function legacyReplacement(command, input) {
         (input.get_exts === true || input.get_setting === true || input.get_tags === true ||
             input.get_questions === false || input.get_items === false))
         return undefined;
+    if (command === "survey.delete" && typeof input.username === "string" && input.username.trim())
+        return undefined;
     if (command === "survey.create") {
         const type = input.atype ?? extractJsonlMetadata(String(input.jsonl)).atype;
         if (type !== undefined && !CREATE_TYPES[Number(type)])
@@ -120,6 +142,10 @@ export function legacyReplacement(command, input) {
             const patch = object(typeof value === "string" ? JSON.parse(value) : value);
             return names.some(name => Object.hasOwn(patch, name));
         };
+        const urlSettings = object(typeof input.sojumpparm_setting === "string"
+            ? JSON.parse(input.sojumpparm_setting) : input.sojumpparm_setting);
+        if (urlSettings.global_set === true)
+            return undefined;
         if (hasField("msg_setting", ["quick_post", "post_url_global"])
             || hasField("after_submit_setting", ["show_scores", "invalid_answer_words"]))
             return undefined;
@@ -158,7 +184,16 @@ function listArgs(i) {
 function createArgs(i) {
     const jsonl = canonicalizeJsonlQtypes(String(i.jsonl));
     const header = extractJsonlMetadata(jsonl);
-    const rows = parseJsonl(jsonl);
+    const optional = new Set((Array.isArray(i.optionalTitles) ? i.optionalTitles : [])
+        .map((title) => title.trim()).filter(Boolean));
+    let rows;
+    try {
+        validateExplicitOptionalQuestionsInJsonl(jsonl, [...optional]);
+        rows = parseJsonl(injectDefaultRequir(jsonl));
+    }
+    catch (error) {
+        throw new CliError("INPUT_ERROR", error instanceof Error ? error.message : String(error));
+    }
     const questions = rows.filter((r) => r.qtype !== "问卷基础信息");
     const title = i.title ?? header.title;
     const inferred = questions.some((q) => EXAM_QTYPES.has(q.qtype)) ? 6 : hasVoteJsonlQtype(jsonl) ? 3 : inferAtypeFromTitle(String(title)) ?? 1;
@@ -168,8 +203,6 @@ function createArgs(i) {
                 throw new CliError("INPUT_ERROR", `问卷基础信息字段 ${key} 没有对应的智能体 API 字段，请改用 wjx agent survey create，或由主账号使用 ApiKey。`);
             }
     }
-    const optional = new Set((Array.isArray(i.optionalTitles) ? i.optionalTitles : [])
-        .map((title) => title.trim()).filter(Boolean));
     return {
         survey: { title, type: choice(i.atype ?? header.atype ?? inferred, CREATE_TYPES, "--type"), owner: i.creater,
             ...(header.description ? { introduction: header.description } : {}), language: header.language },
@@ -201,21 +234,10 @@ function createArgs(i) {
                     delete q.correctselect;
                 }
             }
-            if (q.requir !== undefined) {
-                if (![true, false, 1, 0, "true", "false", "1", "0"].includes(q.requir))
-                    throw new CliError("INPUT_ERROR", "requir 必须是布尔值或 0/1");
-                const required = q.requir === true || q.requir === 1 || q.requir === "1" || q.requir === "true";
-                if (q.required !== undefined && q.required !== required)
-                    throw new CliError("INPUT_ERROR", "requir 与 required 冲突");
-                q.required = required;
-                delete q.requir;
-            }
             if (!NON_QUESTION_QTYPE_SET.has(row.qtype)) {
                 const title = typeof q.title === "string" ? q.title.trim() : "";
-                if (optional.has(title))
-                    q.required = false;
-                else if (q.required === undefined)
-                    q.required = true;
+                q.required = !optional.has(title) && q.requir;
+                delete q.requir;
             }
             return q;
         }),
@@ -333,6 +355,30 @@ export async function executeLegacyAgent({ command, input, options, token, siteB
                 }
             }
         };
+        const readRemainingContent = async (content) => {
+            // Full format can split a large survey at a question boundary. Only join parts of the same version.
+            let part = content;
+            const seen = new Set();
+            while (part.has_more === true) {
+                const range = part.next_questions;
+                if (typeof range !== "string" || !/^[1-9]\d*-(?:[1-9]\d*)?$/.test(range) || seen.has(range) || seen.size >= 100
+                    || !Array.isArray(content.questions) || !object(content.editing).version) {
+                    throw new CliError("API_ERROR", "问卷内容分页或版本信息不完整，无法读取整卷。");
+                }
+                seen.add(range);
+                part = await call("survey_content_get", { survey_id: id, format: "full", questions: range });
+                if (!Array.isArray(part.questions) || String(part.survey_id) !== id ||
+                    object(part.editing).version !== object(content.editing).version) {
+                    throw new CliError("API_ERROR", "问卷内容分页读取期间编号或版本有变化，请重新查询。");
+                }
+                content.questions.push(...part.questions);
+            }
+            if (seen.size) {
+                content.has_more = false;
+                delete content.next_questions;
+                delete content.range;
+            }
+        };
         const draftId = (data) => version(data.survey_id == null ? undefined : String(data.survey_id), "survey_id");
         const confirmWrite = async (outward = false) => { if (!dry)
             await confirm({ outward }); };
@@ -352,28 +398,7 @@ export async function executeLegacyAgent({ command, input, options, token, siteB
                         throw new CliError("API_ERROR", "未读到问卷标题，无法满足 --showtitle。");
                     if (input.get_page_cut === true && !Array.isArray(content.questions))
                         throw new CliError("API_ERROR", "未读到完整题目结构，无法确认分页和段落说明。");
-                    // Full format can split a large survey at a question boundary. Only join parts of the same version.
-                    let part = content;
-                    const seen = new Set();
-                    while (part.has_more === true) {
-                        const range = part.next_questions;
-                        if (typeof range !== "string" || !/^[1-9]\d*-(?:[1-9]\d*)?$/.test(range) || seen.has(range) || seen.size >= 100
-                            || !Array.isArray(content.questions) || !object(content.editing).version) {
-                            throw new CliError("API_ERROR", "问卷内容分页或版本信息不完整，无法读取整卷。");
-                        }
-                        seen.add(range);
-                        part = await call("survey_content_get", { survey_id: id, format: "full", questions: range });
-                        if (!Array.isArray(part.questions) || String(part.survey_id) !== id ||
-                            object(part.editing).version !== object(content.editing).version) {
-                            throw new CliError("API_ERROR", "问卷内容分页读取期间编号或版本有变化，请重新查询。");
-                        }
-                        content.questions.push(...part.questions);
-                    }
-                    if (seen.size) {
-                        content.has_more = false;
-                        delete content.next_questions;
-                        delete content.range;
-                    }
+                    await readRemainingContent(content);
                 }
                 data = { survey, content, ...(input.showtitle === true ? { title: object(content.survey).title ?? survey.title } : {}) };
                 break;
@@ -384,7 +409,7 @@ export async function executeLegacyAgent({ command, input, options, token, siteB
                 break;
             }
             case "survey.create":
-                await confirmWrite(input.publish === true);
+                await confirmWrite(!interactive && input.dsl !== undefined);
                 data = await call("survey_create", createArgs(input));
                 if (input.dsl || input.publish)
                     createdId = draftId(data);
@@ -448,12 +473,8 @@ export async function executeLegacyAgent({ command, input, options, token, siteB
                                 throw new CliError("API_ERROR", "题目内容与逻辑读回版本不一致");
                             if (!Array.isArray(content.questions))
                                 throw new CliError("API_ERROR", "题目内容未返回，无法核实显示状态");
-                            questions = content.questions.map(question => ({
-                                q_index: question.index,
-                                q_type: 3,
-                                is_hide: question.hidden === true,
-                                display_condition: question.display_condition,
-                            }));
+                            await readRemainingContent(content);
+                            questions = content.questions.map(logicQuestion);
                             for (const operation of operations) {
                                 const set = object(operation.set);
                                 if (operation.op !== "update" || (set.hidden !== true && set.hidden !== false && set.display_condition !== null))
@@ -519,7 +540,7 @@ export async function executeLegacyAgent({ command, input, options, token, siteB
                 break;
             }
             case "survey.create-ai-page": {
-                await confirmWrite(input.publish === true);
+                await confirmWrite();
                 const args = { title: input.title, html_content: input.html_content, page_type: choice(input.page_type, ["web", "poster", "ppt"], "--page_type") };
                 data = await call("ai_homepage_create", args, { ...args, html_content: "<HTML>" });
                 if (input.publish) {

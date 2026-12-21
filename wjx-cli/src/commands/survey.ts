@@ -927,11 +927,14 @@ export function registerSurveyCommands(program: Command): void {
           return state;
         },
         transformInput: async (input, _credentials, _requestOptions, preReadResult) => {
-          if (typeof input.username === "string" && input.username.trim()) {
-            return { ...input, username: input.username.trim() };
-          }
           const snapshot = preReadResult as SurveyStateSnapshot | undefined;
           const username = surveyCreator(snapshot?.data);
+          if (typeof input.username === "string" && input.username.trim()) {
+            if (username && username !== input.username.trim()) {
+              throw new CliError("API_ERROR", "问卷创建者与 --username 不匹配，已停止删除");
+            }
+            return { ...input, username: input.username.trim() };
+          }
           if (!username) {
             throw new CliError(
               "API_ERROR",
@@ -1077,6 +1080,12 @@ export function registerSurveyCommands(program: Command): void {
         }
         for (const key of requested) {
           const fields = parseSettingObject(input[key]) ?? {};
+          if (key === "msg_setting") {
+            // null preserves the saved value on both channels. Keep false and "" as explicit changes.
+            if (fields.post_url === null) delete fields.post_url;
+            if (fields.retry === null) delete fields.retry;
+            input.msg_setting = JSON.stringify(fields);
+          }
           if (!Object.keys(fields).length || (key === "sojumpparm_setting" && Object.keys(fields).every((field) => field === "global_set"))) {
             throw new CliError("INPUT_ERROR", `${key} 至少需要一个实际设置字段，不能只提交空对象或 global_set`);
           }

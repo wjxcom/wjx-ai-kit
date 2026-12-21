@@ -58,7 +58,15 @@ npm test --workspace=wjx-cli
 | 配额与报告 | 在测试卷用 `survey quota get` 取得版本，`quota set --validate-only` 核对变化，确认提交后再读取。选有答卷的题目，用 `survey report get` 分别读取逐题统计和交叉分析，与该题的站内报告核对。 |
 | AI 主页与素材 | 创建主页草稿，修改后发布并读取版本。验证旧素材上传和 `asset upload`，核对上传登记返回的素材编号。用主题 CSS 上传场景核对主题文件名，在测试卷应用后用 `user ai-themes` 和问卷设置读回核对。 |
 | 导入、备注与图片 | 使用独立表单和小份 CSV 验证导入预演与正式导入，对照答卷数。读取备注，再用指定测试答卷验证批量标注及版本冲突。图片生成用测试点数，取得任务号后查询任务状态。 |
-| 发布与版本门控 | 运行 `npm run agent-manifest:check --workspace=wjx-cli` 和 `npm run release:check --workspace=wjx-cli`。在配置了最低版本的测试站，用低版本客户端确认 `UPGRADE_REQUIRED` 包含最低版本和升级命令，再用满足版本要求的包完成同一读请求。 |
+| 发布与版本门控 | 运行 `npm run release:check --workspace=wjx-cli`。在配置了最低版本的测试站，用低版本客户端确认 `UPGRADE_REQUIRED` 包含最低版本和升级命令，再用满足版本要求的包完成同一读请求。 |
+
+### 定期同步智能体 API 清单
+
+CLI 内置清单包含部分基于 OpenAPI 实现的扩展，允许与站点的公开清单不同。发布时校验本地命令、协议和安装包，不需要访问线上清单。
+
+1. 定期运行 `npm run agent-manifest:check --workspace=wjx-cli`。可用 `WJX_AGENT_BASE_URL` 选择站点。仅本地存在的操作会列出并保留。新增操作、共享定义变化或抓取失败时，检查返回非零。
+2. 确认需要更新时运行 `npm run agent-manifest:sync --workspace=wjx-cli`，检查 `git diff -- wjx-cli/manifest/agent-api.json`。同步保留本地独有的操作和 schema，同名定义采用站点版本。复核共享字段对扩展的影响，新操作要补齐命令绑定。确需下线时单独检查引用并显式移除。
+3. 运行 `npm test --workspace=wjx-cli`、`npm run docs:build`、`npm run docs:check` 和 `npm run release:check --workspace=wjx-cli`。定期同步不改变 `wjx agent mcp` 的启动行为。
 
 ---
 

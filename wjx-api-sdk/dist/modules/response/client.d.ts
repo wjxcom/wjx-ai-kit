@@ -7,6 +7,8 @@ export declare function getReport<T = unknown>(input: GetReportInput, credential
 export declare function submitResponse<T = unknown>(input: SubmitResponseInput, credentials?: WjxCredentials, fetchImpl?: FetchLike, requestOptions?: RequestOverrides): Promise<WjxApiResponse<T>>;
 export declare function getFileLinks<T = unknown>(input: GetFileLinksInput, credentials?: WjxCredentials, fetchImpl?: FetchLike): Promise<WjxApiResponse<T>>;
 export declare function getWinners<T = unknown>(input: GetWinnersInput, credentials?: WjxCredentials, fetchImpl?: FetchLike): Promise<WjxApiResponse<T>>;
+/** Compare submitted and read-back scores without converting decimal strings to floats. */
+export declare function normalizeResponseScore(key: string, score: unknown): string;
 /** Action 1001007 only accepts a JSON object keyed by internal question index. */
 export declare function parseScorePatch(answers: string): Record<string, string>;
 export declare function modifyResponse<T = unknown>(input: ModifyResponseInput, credentials?: WjxCredentials, fetchImpl?: FetchLike): Promise<WjxApiResponse<T>>;

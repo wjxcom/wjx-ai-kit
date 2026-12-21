@@ -12,7 +12,7 @@ import {
   clearResponses,
   buildSubmitTemplate,
 } from "./client.js";
-import { getSurvey, normalizeSubmitdata } from "wjx-api-sdk";
+import { getSurvey, normalizeSubmitdata, normalizeResponseScore, parseScorePatch } from "wjx-api-sdk";
 import { wrapToolHandler, assertJson, toolResult, toolError } from "../../helpers.js";
 import { surveyIdentityMatches } from "../survey/identity.js";
 import {
@@ -145,23 +145,6 @@ function responseAnswer(row: AnyRecord, key: string): AnswerLookup {
     if (lookup.found) return lookup;
   }
   return { found: false };
-}
-
-function comparableAnswer(value: unknown): string {
-  if (typeof value === "string") return value.trim();
-  if (typeof value === "number" && Number.isFinite(value)) return String(value);
-  if (typeof value === "boolean" || value === null) return String(value);
-  try { return JSON.stringify(value); } catch { return String(value); }
-}
-
-function parseAnswerPatch(value: string): AnyRecord {
-  let parsed: unknown;
-  try { parsed = JSON.parse(value); } catch { throw new Error("answers 必须是合法的 JSON 字符串"); }
-  const record = asRecord(parsed);
-  if (!record || Object.keys(record).length === 0) {
-    throw new Error("answers 必须是非空 JSON 对象");
-  }
-  return record;
 }
 
 function findResponseByJid(value: unknown, jid: number): AnyRecord | undefined {
@@ -618,13 +601,14 @@ export function registerResponseTools(server: McpServer): void {
     },
     async (args) => {
       try {
-        const requestedAnswers = parseAnswerPatch(args.answers);
+        const requestedAnswers = parseScorePatch(args.answers);
         return runVerifiedWrite({
           operation: "modify_response",
           // A missing target must stop before the unsafe score update. The
           // filtered read also gives us an identity anchor for post-read.
           preRead: async () => {
             const result = await queryResponses({
+              nocache: 1,
               vid: args.vid,
               jid: String(args.jid),
               page_index: 1,
@@ -649,6 +633,7 @@ export function registerResponseTools(server: McpServer): void {
             let readBack;
             try {
               readBack = await queryResponses({
+                nocache: 1,
                 vid: args.vid,
                 jid: String(args.jid),
                 page_index: 1,
@@ -688,7 +673,11 @@ export function registerResponseTools(server: McpServer): void {
                 continue;
               }
               verifiedAnswers[key] = actual.value;
-              if (comparableAnswer(actual.value) !== comparableAnswer(expected)) mismatched.push(key);
+              try {
+                if (normalizeResponseScore(key, actual.value) !== expected) mismatched.push(key);
+              } catch {
+                mismatched.push(key);
+              }
             }
 
             const structure = responseJid(target) === String(args.jid);

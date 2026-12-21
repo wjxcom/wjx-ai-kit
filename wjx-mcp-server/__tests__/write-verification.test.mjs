@@ -1263,3 +1263,37 @@ test("modify_response resolves an ambiguous transport result through read-back",
     await close();
   }
 });
+
+test("modify_response compares canonical decimal scores and matrix keys without accepting wrong or invalid values", async () => {
+  const { client, close } = await connectClient("modify-response-decimals");
+  try {
+    for (const [key, score, written, actual, expected] of [
+      ["10000", "8.00", "8", "8", "verified"],
+      ["10000", "8.50", "8.5", 8.5, "verified"],
+      ["10000", "008.50", "8.5", "08.500", "verified"],
+      ["10001", "8.5", "8.5", "8.500", "verified"],
+      ["10001", "8.50", "8.5", "8.05", "unknown"],
+      ["10000", "8.00", "8", "invalid", "unknown"],
+    ]) {
+      let saved = false;
+      await withMockFetch(call => {
+        if (call.action === "1001007") {
+          saved = true;
+          return { result: true, data: { saved: true } };
+        }
+        const row = { jid: 777, answer_items: { [key]: { q_index: 1, item_value: saved ? actual : "5" } } };
+        return { result: true, data: { answers: { "1": row } } };
+      }, async calls => {
+        const result = await client.callTool({ name: "modify_response",
+          arguments: { vid: 810001, jid: 777, type: 1, answers: JSON.stringify({ [key]: score }) } });
+        assert.deepEqual(calls.map(c => c.action), ["1001002", "1001007", "1001002"]);
+        assert.deepEqual([calls[0].body.nocache, calls[2].body.nocache], [1, 1]);
+        assert.deepEqual(JSON.parse(calls[1].body.answers), { [key]: written });
+        assert.equal(parse(result).outcome, expected);
+        assert.equal(result.isError, expected !== "verified");
+      });
+    }
+  } finally {
+    await close();
+  }
+});

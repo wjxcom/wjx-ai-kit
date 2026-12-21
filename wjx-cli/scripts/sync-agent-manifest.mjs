@@ -31,23 +31,32 @@ try {
   if (!response.ok) throw new Error(`Agent API manifest: HTTP ${response.status}`);
   const live = await response.json();
   const next = operations(live);
-  if (args[0] !== "--check") {
-    writeFileSync(path, JSON.stringify(live, null, 2) + "\n", "utf8");
-    console.log(`Updated Agent API manifest (${next.size} operations)`);
-  } else {
-    const saved = JSON.parse(readFileSync(path, "utf8"));
-    if (!isDeepStrictEqual(live, saved)) {
-      const old = operations(saved);
-      const sections = [...new Set([...Object.keys(live), ...Object.keys(saved)])].filter(k => !isDeepStrictEqual(live[k], saved[k]));
+  const saved = JSON.parse(readFileSync(path, "utf8"));
+  const old = operations(saved);
+  // The bundled catalog also includes extensions absent from the public API.
+  // Removing a command or schema requires an explicit review of its bindings.
+  const local = saved.operations.filter(op => !next.has(op.name));
+  const candidate = {
+    ...live,
+    operations: [...live.operations, ...local],
+    schemas: { ...saved.schemas, ...live.schemas },
+  };
+  if (local.length) console.log("Operations local-only (kept):", local.map(op => op.name).join(", "));
+  if (args[0] === "--check") {
+    const added = [...next.keys()].filter(k => !old.has(k));
+    const changed = [...next.keys()].filter(k => old.has(k) && !isDeepStrictEqual(next.get(k), old.get(k)));
+    const sections = [...new Set([...Object.keys(candidate), ...Object.keys(saved)])]
+      .filter(k => k === "operations" ? added.length || changed.length : !isDeepStrictEqual(candidate[k], saved[k]));
+    if (sections.length) {
       console.error("Different manifest sections:", sections.join(", "));
-      for (const [label, names] of [
-        ["added", [...next.keys()].filter(k => !old.has(k))],
-        ["removed", [...old.keys()].filter(k => !next.has(k))],
-        ["changed", [...next.keys()].filter(k => old.has(k) && !isDeepStrictEqual(next.get(k), old.get(k)))],
-      ]) if (names.length) console.error(`Operations ${label}: ${names.join(", ")}`);
-      throw new Error("Bundled Agent API manifest differs; sync it and review the changes");
+      if (added.length) console.error("Operations added:", added.join(", "));
+      if (changed.length) console.error("Operations changed:", changed.join(", "));
+      throw new Error("Agent API updates available; review the differences before syncing");
     }
-    console.log(`Agent API manifest matches (${next.size} operations)`);
+    console.log(`Public operations up to date (${next.size} public, ${old.size} bundled)`);
+  } else {
+    writeFileSync(path, JSON.stringify(candidate, null, 2) + "\n", "utf8");
+    console.log(`Updated Agent API manifest (${candidate.operations.length} operations)`);
   }
 } catch (error) {
   console.error(error.message);

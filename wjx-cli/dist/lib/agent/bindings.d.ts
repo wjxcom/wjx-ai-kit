@@ -1,6 +1,11 @@
+import { type LocalAssetFile } from "./asset-upload.js";
 import { type AgentExecuteOptions } from "./client.js";
 import type { AgentEnvelope } from "./envelope.js";
 import { type AgentManifest, type AgentOperationParams } from "./manifest.js";
+declare const preparedAsset: unique symbol;
+type CommandValues = Record<string, unknown> & {
+    [preparedAsset]?: LocalAssetFile;
+};
 /**
  * Mapping from `wjx agent` commands to Agent API operations.
  *
@@ -17,12 +22,12 @@ export interface AgentCommandBinding {
     sources: Readonly<Record<string, string>>;
     /** The command exposes --idempotency-key and auto-generates one when absent. */
     idempotencyKey: boolean;
-    buildArgs: (values: Record<string, unknown>) => Record<string, unknown>;
+    buildArgs: (values: CommandValues) => Record<string, unknown>;
     /**
      * Follow-up after a successful call (asset upload: a direct-upload form is
      * POSTed to OSS, then asset_upload_complete is called). Returns the envelope to print.
      */
-    afterResult?: (envelope: AgentEnvelope, values: Record<string, unknown>, manifest: AgentManifest, options: AgentExecuteOptions) => Promise<AgentEnvelope>;
+    afterResult?: (envelope: AgentEnvelope, values: CommandValues, manifest: AgentManifest, options: AgentExecuteOptions) => Promise<AgentEnvelope>;
     prepareRequest?: (args: Record<string, unknown>, values: Record<string, unknown>, manifest: AgentManifest, options: AgentExecuteOptions) => Promise<Record<string, unknown> | AgentEnvelope>;
     /** Arguments shown by --dry-run instead of the real ones (homepage: the page is shown as its length; asset upload: adds the follow-up steps). */
     previewArgs?: (args: Record<string, unknown>) => Record<string, unknown>;
@@ -74,3 +79,4 @@ export interface AgentCommandSurface {
  * registered Commander surface and the CLI risk metadata. Empty means aligned.
  */
 export declare function findAgentBindingDrift(manifest: AgentManifest, surfaceOf: (command: string) => AgentCommandSurface | undefined, bindings?: readonly AgentCommandBinding[]): string[];
+export {};

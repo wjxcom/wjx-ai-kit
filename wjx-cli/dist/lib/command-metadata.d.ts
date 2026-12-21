@@ -29,6 +29,6 @@ export interface AgentExecutionFacts {
 }
 /** Derive Agent facts from command ownership and existing risk annotations. */
 export declare function getAgentExecutionFacts(entry: CommandMetadata): AgentExecutionFacts;
-export declare function getCommandMetadata(path: string): CommandMetadata;
+export declare function getCommandMetadata(path: string, input?: Record<string, unknown>): CommandMetadata;
 export declare function listHighRiskCommands(): string[];
 export declare function getCommandPath(command: Command): string;

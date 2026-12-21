@@ -16,6 +16,8 @@ export class ImagePdfError extends Error {
 }
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const PNG_CHANNELS = Object.freeze({ 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 });
+const MAX_PNG_PIXELS = 8_388_608;
+const MAX_PNG_DECODED_BYTES = 40 * 1024 * 1024;
 /** 按文件头判断是不是 jpg 或 png。 */
 export function isImage(head) {
     return (head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff)
@@ -83,6 +85,8 @@ function png(data) {
         if (body.length !== length)
             throw new ImagePdfError("PNG 文件不完整，请另存后再上传");
         if (kind === "IHDR") {
+            if (length !== 13 || header || body[10] !== 0 || body[11] !== 0)
+                throw new ImagePdfError("PNG 文件头无效，请另存后再上传");
             header = { width: body.readUInt32BE(0), height: body.readUInt32BE(4), depth: body[8], color: body[9], interlace: body[12] };
         }
         else if (kind === "PLTE")
@@ -105,8 +109,16 @@ function png(data) {
         throw new ImagePdfError("这张 PNG 是隔行扫描的，请另存为普通 PNG、JPEG 或 PDF 后再上传");
     if (depth === 16)
         throw new ImagePdfError("这张 PNG 是 16 位色深的，请另存为 8 位 PNG、JPEG 或 PDF 后再上传");
-    const compressed = Buffer.concat(idat);
     const channels = PNG_CHANNELS[color];
+    if (depth !== 8 && !(channels === 1 && [1, 2, 4].includes(depth)))
+        throw new ImagePdfError("PNG 色深无效，请另存后再上传");
+    if (width > MAX_PNG_PIXELS / height)
+        throw new ImagePdfError("PNG 像素总数过大，请缩小图片后再上传");
+    const stride = Math.ceil((width * channels * depth) / 8);
+    const decodedLength = height * (stride + 1);
+    if (!Number.isSafeInteger(decodedLength) || decodedLength > MAX_PNG_DECODED_BYTES)
+        throw new ImagePdfError("PNG 解压后的图像数据过大，请缩小图片后再上传");
+    const compressed = Buffer.concat(idat);
     if ((color === 0 || color === 2 || color === 3) && transparency === undefined) {
         // 没有透明度：压缩数据原样嵌入，PNG 的行过滤交给 PDF 的预测器（Predictor 15）
         const space = color === 3 ? paletteSpace(palette) : color === 0 ? "/DeviceGray" : "/DeviceRGB";
@@ -117,13 +129,15 @@ function png(data) {
     }
     let raw;
     try {
-        raw = inflateSync(compressed);
+        raw = inflateSync(compressed, { maxOutputLength: decodedLength });
     }
     catch {
         throw new ImagePdfError("PNG 的图像数据已损坏，请另存后再上传");
     }
-    const rows = unfilter(raw, width, height, channels * depth);
-    const { rgb, alpha, gray } = splitAlpha(rows, width, color, depth, palette, transparency);
+    if (raw.length !== decodedLength)
+        throw new ImagePdfError("PNG 的图像数据不完整，请另存后再上传");
+    const pixels = unfilter(raw, height, channels * depth, stride);
+    const { rgb, alpha, gray } = splitAlpha(pixels, width, height, color, depth, palette, transparency, stride);
     const image = `/Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace ${gray ? "/DeviceGray" : "/DeviceRGB"}`
         + " /BitsPerComponent 8 /Filter /FlateDecode";
     const mask = alpha.some((value) => value !== 255)
@@ -139,58 +153,55 @@ function paletteSpace(palette) {
     return `[/Indexed /DeviceRGB ${count - 1} <${palette.subarray(0, count * 3).toString("hex")}>]`;
 }
 /** PNG 的行过滤（None、Sub、Up、Average、Paeth）还原成各行的原始字节。 */
-function unfilter(raw, width, height, bitsPerPixel) {
-    const stride = Math.ceil((width * bitsPerPixel) / 8);
+function unfilter(raw, height, bitsPerPixel, stride) {
     const unit = Math.max(1, Math.floor(bitsPerPixel / 8));
-    const rows = [];
-    let previous = Buffer.alloc(stride);
-    let pos = 0;
+    // Removing each filter byte in place keeps the output behind the unread scanlines.
+    const pixels = raw.subarray(0, height * stride);
     for (let y = 0; y < height; y++) {
-        if (pos + 1 + stride > raw.length)
-            throw new ImagePdfError("PNG 的图像数据不完整，请另存后再上传");
-        const kind = raw[pos];
-        const line = Buffer.from(raw.subarray(pos + 1, pos + 1 + stride));
-        pos += 1 + stride;
+        const sourceOffset = y * (stride + 1);
+        const destinationOffset = y * stride;
+        const kind = raw[sourceOffset];
         for (let i = 0; i < stride; i++) {
-            const left = i >= unit ? line[i - unit] : 0;
-            const up = previous[i];
+            const left = i >= unit ? pixels[destinationOffset + i - unit] : 0;
+            const up = y > 0 ? pixels[destinationOffset - stride + i] : 0;
+            const value = raw[sourceOffset + i + 1];
             if (kind === 1)
-                line[i] = (line[i] + left) & 0xff;
+                pixels[destinationOffset + i] = (value + left) & 0xff;
             else if (kind === 2)
-                line[i] = (line[i] + up) & 0xff;
+                pixels[destinationOffset + i] = (value + up) & 0xff;
             else if (kind === 3)
-                line[i] = (line[i] + ((left + up) >> 1)) & 0xff;
+                pixels[destinationOffset + i] = (value + ((left + up) >> 1)) & 0xff;
             else if (kind === 4) {
-                const corner = i >= unit ? previous[i - unit] : 0;
+                const corner = i >= unit && y > 0 ? pixels[destinationOffset - stride + i - unit] : 0;
                 const estimate = left + up - corner;
                 const pa = Math.abs(estimate - left);
                 const pb = Math.abs(estimate - up);
                 const pc = Math.abs(estimate - corner);
-                line[i] = (line[i] + (pa <= pb && pa <= pc ? left : pb <= pc ? up : corner)) & 0xff;
+                pixels[destinationOffset + i] = (value + (pa <= pb && pa <= pc ? left : pb <= pc ? up : corner)) & 0xff;
             }
             else if (kind !== 0)
                 throw new ImagePdfError("PNG 的图像数据已损坏，请另存后再上传");
+            else
+                pixels[destinationOffset + i] = value;
         }
-        rows.push(line);
-        previous = line;
     }
-    return rows;
+    return pixels;
 }
-/** 一行里的前 count 个样本（色深 1、2、4、8）。 */
-function samples(row, count, depth) {
+/** Read one packed PNG sample at depths 1, 2, 4, or 8. */
+function sample(row, index, depth) {
     if (depth === 8)
-        return Array.from(row.subarray(0, count));
+        return row[index];
     const perByte = 8 / depth;
     const mask = (1 << depth) - 1;
-    const values = [];
-    for (let i = 0; i < count; i++)
-        values.push((row[Math.floor(i / perByte)] >> (8 - depth * ((i % perByte) + 1))) & mask);
-    return values;
+    return (row[Math.floor(index / perByte)] >> (8 - depth * ((index % perByte) + 1))) & mask;
 }
-/** 解出的像素 → 颜色（8 位灰度或 RGB）与透明度两份。 */
-function splitAlpha(rows, width, color, depth, palette, transparency) {
-    const colorBytes = [];
-    const alpha = [];
+/** Decoded packed pixels → preallocated color and alpha buffers. */
+function splitAlpha(pixels, width, height, color, depth, palette, transparency, stride) {
+    const gray = color === 0 || color === 4;
+    const colorChannels = gray ? 1 : 3;
+    const pixelCount = width * height;
+    const rgb = Buffer.allocUnsafe(pixelCount * colorChannels);
+    const alpha = Buffer.allocUnsafe(pixelCount);
     const channels = PNG_CHANNELS[color];
     const scale = Math.floor(255 / ((1 << depth) - 1));
     let key;
@@ -199,27 +210,38 @@ function splitAlpha(rows, width, color, depth, palette, transparency) {
     else if (transparency && color === 2 && transparency.length >= 6) {
         key = [transparency.readUInt16BE(0), transparency.readUInt16BE(2), transparency.readUInt16BE(4)];
     }
-    for (const row of rows) {
-        const values = samples(row, width * channels, depth);
+    for (let y = 0; y < height; y++) {
+        const row = pixels.subarray(y * stride, (y + 1) * stride);
         for (let x = 0; x < width; x++) {
-            const pixel = values.slice(x * channels, (x + 1) * channels);
+            const pixelOffset = x * channels;
+            const outputOffset = y * width + x;
             if (color === 3) {
-                const index = pixel[0];
+                const index = sample(row, pixelOffset, depth);
                 for (let c = 0; c < 3; c++)
-                    colorBytes.push(index * 3 + c < palette.length ? palette[index * 3 + c] : 0);
-                alpha.push(transparency && index < transparency.length ? transparency[index] : 255);
+                    rgb[outputOffset * 3 + c] = index * 3 + c < palette.length ? palette[index * 3 + c] : 0;
+                alpha[outputOffset] = transparency && index < transparency.length ? transparency[index] : 255;
             }
             else if (color === 4 || color === 6) {
-                colorBytes.push(...pixel.slice(0, -1));
-                alpha.push(pixel[pixel.length - 1]);
+                rgb[outputOffset * colorChannels] = sample(row, pixelOffset, depth) * scale;
+                if (color === 6) {
+                    rgb[outputOffset * 3 + 1] = sample(row, pixelOffset + 1, depth) * scale;
+                    rgb[outputOffset * 3 + 2] = sample(row, pixelOffset + 2, depth) * scale;
+                }
+                alpha[outputOffset] = sample(row, pixelOffset + channels - 1, depth);
             }
             else {
-                colorBytes.push(...pixel.map((value) => value * scale));
-                alpha.push(key && pixel.every((value, i) => value === key[i]) ? 0 : 255);
+                let transparent = Boolean(key);
+                for (let c = 0; c < channels; c++) {
+                    const value = sample(row, pixelOffset + c, depth);
+                    rgb[outputOffset * colorChannels + c] = value * scale;
+                    if (key && value !== key[c])
+                        transparent = false;
+                }
+                alpha[outputOffset] = transparent ? 0 : 255;
             }
         }
     }
-    return { rgb: Buffer.from(colorBytes), alpha: Buffer.from(alpha), gray: color === 0 || color === 4 };
+    return { rgb, alpha, gray };
 }
 /** 一页的 PDF：页面 width × height 点，图片铺满（同 pdf-lib 的 addPage([w, h]) 加 drawImage）。 */
 function documentOf(width, height, image, imageData, mask) {

@@ -7,6 +7,7 @@
     "wjx-mcp-server": "dist/index.js"
   },
   "files": [
+    "CHANGELOG.md",
     "dist",
     "README.md",
     ".env.example"

@@ -1,8 +1,10 @@
 # 更新日志
 
-## [0.4.7] - 2026-12-10
+## [0.4.7]
 
 - SDK 版本及其默认客户端版本标识更新为 `0.4.7`。
+- 建卷时统一校验 `requir` 和 `required`，拒绝互相冲突的必答标记，避免将显式选填题误设为必答题。
+- 导出 `validateExplicitOptionalQuestionsInJsonl` 和 `normalizeResponseScore`，供调用方复用选填题校验和十进制分数比较逻辑。
 
 ## [0.4.6] - 2026-11-11
 

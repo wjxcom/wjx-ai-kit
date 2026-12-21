@@ -446,6 +446,64 @@ describe("wjx agent asset upload", () => {
     });
   });
 
+  test("CLI signing upload reuses the PDF prepared before requesting the form", async () => {
+    await withTempDir(async dir => {
+      const values = { file: join(dir, "doc.png"), purpose: "online_sign", surveyId: "42" };
+      await writeFile(values.file, tinyPng());
+      const binding = AGENT_COMMAND_BINDINGS.find(b => b.operation === "asset_upload");
+      const args = binding.buildArgs(values);
+      assert.equal(args.file_name, "doc.pdf");
+      assert.doesNotMatch(JSON.stringify(args), /content":|%PDF/);
+      await rm(values.file);
+      const form = { upload_id: "c".repeat(32), host: "https://oss.example", fields: { "Content-Type": "application/pdf" } };
+      const { fetchImpl, calls } = mockFetch((_, n) => n === 1 ? { status: 204 } : { body: envelope({ data: { asset: { asset_id: "doc1" } } }) });
+      const result = await binding.afterResult(envelope({ data: { upload: form } }), values, manifest, options(fetchImpl));
+      assert.equal(result.ok, true);
+      const sent = calls[0].body.get("file");
+      assert.equal(sent.size, args.size);
+      assert.equal(await sent.slice(0, 4).text(), "%PDF");
+    });
+  });
+
+  test("PNG conversion bounds dimensions and decompression and reconstructs filtered RGBA scanlines", () => {
+    assert.throws(() => imageToPdf(tinyPng(6, Buffer.alloc(8), 0, 4096, 2049)), /像素/);
+    assert.throws(() => imageToPdf(tinyPng(2, Buffer.alloc(6), 0, 65536, 65536)), /像素/);
+    assert.throws(() => imageToPdf(tinyPng(6, Buffer.alloc(8), 0, 2, 1, 4)), /色深/);
+    assert.throws(() => imageToPdf(tinyPng(6, Buffer.alloc(7))), /不完整/);
+    assert.throws(() => imageToPdf(tinyPng(6, Buffer.alloc(100000))), /损坏/);
+    const pixels = Buffer.from([
+      10,20,30,40, 50,60,70,80,
+      1, 10,20,30,40, 40,40,40,40,
+      2, 0,0,0,0, 0,0,0,0,
+      3, 5,10,15,20, 20,20,20,20,
+      4, 0,0,0,0, 0,0,0,0,
+    ]);
+    const pdf = imageToPdf(tinyPng(6, pixels, 0, 2, 5)).toString("latin1");
+    const streams = [...pdf.matchAll(/\/Subtype \/Image .*?\/Length (\d+) >>\nstream\n/g)].map(match => {
+      const pos = match.index + match[0].length;
+      return [...zlibModule.inflateSync(Buffer.from(pdf.slice(pos, pos + Number(match[1])), "latin1"))];
+    });
+    assert.deepEqual(streams, [Array(5).fill([10,20,30,50,60,70]).flat(), Array(5).fill([40,80]).flat()]);
+  });
+
+  test("only a 409 FileAlreadyExists completes the original upload without a second OSS request", async () => {
+    await withTempDir(async dir => {
+      const file = join(dir, "photo.png");
+      await writeFile(file, png);
+      const form = { upload_id: "a".repeat(32), host: "https://oss.example", fields: { key: "photo.png" } };
+      for (const [status, code, ok] of [[409, "FileAlreadyExists", true], [409, "Other", false], [403, "FileAlreadyExists", false]]) {
+        const { fetchImpl, calls } = mockFetch((_, n) => n === 1 ? { body: envelope({ data: { upload: form } }) }
+          : n === 2 ? { status, body: "<Error><Code>" + code + "</Code></Error>" }
+          : { body: envelope({ data: { asset: { asset_id: "img_3" } } }) });
+        const result = await uploadAssetFile(file, image, manifest, options(fetchImpl));
+        assert.equal(result.ok, ok);
+        assert.equal(calls.length, ok ? 3 : 2);
+        if (ok) assert.equal(new URL(calls[2].url).pathname, "/agent/v1/assets/uploads/" + form.upload_id + "/complete");
+        else assert.equal(result.data.oss_code, code);
+      }
+    });
+  });
+
   test("image to PDF: passthrough PNG, alpha into SMask, JPEG as is, unsupported PNG explained", () => {
     const rgb = imageToPdf(tinyPng()).toString("latin1");
     assert.match(rgb, /\/Predictor 15 \/Colors 3 \/BitsPerComponent 8 \/Columns 2/);
@@ -990,6 +1048,29 @@ describe("wjx agent request building and retries", () => {
     const result = await executeAgentOperation(operation("survey_copy"), { survey_id: "1" }, { ...base, token: PAT, idempotencyKey: "same-key-002", fetchImpl, maxRetries: 2, sleep: noSleep() });
     assert.equal(calls.length, 2);
     assert.equal(result.envelope.ok, true);
+  });
+
+  test("invalid successful responses leave actual writes unknown without replay, unlike reads and validation", async () => {
+    const input = { survey_id: "42", url: "https://files.example/data.csv" };
+    for (const [status, body] of [[200, ""], [200, '{"ok":'], [201, { data: {} }], [204, ""]]) {
+      for (const [name, args, state] of [
+        ["survey_responses_import", input, "unknown"],
+        ["survey_create", {}, "unknown"],
+        ["survey_responses_import", { ...input, dry_run: true }, "not_written"],
+        ["survey_get", { survey_id: "42" }, undefined],
+      ]) {
+        const { fetchImpl, calls } = mockFetch(() => ({ status, body }));
+        const { envelope: reply } = await executeAgentOperation(operation(name), args, {
+          ...base, token: PAT, fetchImpl, maxRetries: 2, sleep: noSleep(),
+          ...(name === "survey_create" ? { idempotencyKey: "same-key-004" } : {}),
+        });
+        assert.equal(calls.length, 1);
+        assert.equal(reply.code, "INVALID_RESPONSE");
+        assert.equal(reply.write_state, state);
+        assert.equal(reply.retryable, false);
+        assert.equal(agentExitCode(reply), state === "unknown" ? 5 : 1);
+      }
+    }
   });
 
   test("WRITE_OUTCOME_UNKNOWN and non-retryable failures are never retried", async () => {
@@ -1688,6 +1769,22 @@ describe("wjx agent CLI", () => {
     return JSON.parse(result.stdout);
   }
 
+  test("response import keeps the signed URL out of previews and sends the original only to the API", async () => {
+    const url = "https://files.example/a.csv?Expires=4102444800&OSSAccessKeyId=test-key&Signature=fixture-signature";
+    await withAgentFixture(() => envelope({ data: { imported_rows: 1 } }), async ({ fixture, runAgent }) => {
+      const args = ["agent", "response", "import", "--survey-id", "42", "--url", url];
+      for (const flag of ["--dry-run", "--non-interactive", "--yes"]) {
+        const result = await runAgent([flag, ...args]);
+        if (flag === "--non-interactive") assert.equal(parseStdout(result).code, "CONFIRMATION_REQUIRED");
+        else assert.equal(result.exitCode, 0, result.stderr);
+        assert.doesNotMatch(result.stdout + result.stderr, /fixture-signature|OSSAccessKeyId|4102444800/);
+        if (flag === "--dry-run") assert.match(JSON.parse(result.stdout).data.plans[0].body, /下载链接/);
+      }
+      assert.equal(fixture.requests().length, 1);
+      assert.equal(JSON.parse(fixture.requests()[0].body).url, url);
+    });
+  });
+
   test("response import previews locally without uploading, then validates or imports using only the registered URL", async () => {
     let host;
     let failedCompletion = false;
@@ -2384,8 +2481,8 @@ describe("wjx agent CLI", () => {
   });
 });
 
-/** 2×1 PNG（filter 0）：color 2 RGB by default; pixels are the raw samples of the one row. */
-function tinyPng(color = 2, pixels = Buffer.from([255, 0, 0, 0, 255, 0]), interlace = 0) {
+/** Defaults to a 2×1 RGB PNG. The first filter byte is implicit, subsequent rows include their filter. */
+function tinyPng(color = 2, pixels = Buffer.from([255, 0, 0, 0, 255, 0]), interlace = 0, width = 2, height = 1, depth = 8) {
   const { deflateSync, crc32 } = zlibModule;
   const chunk = (kind, body) => {
     const length = Buffer.alloc(4);
@@ -2395,9 +2492,9 @@ function tinyPng(color = 2, pixels = Buffer.from([255, 0, 0, 0, 255, 0]), interl
     return Buffer.concat([length, Buffer.from(kind, "latin1"), body, crc]);
   };
   const header = Buffer.alloc(13);
-  header.writeUInt32BE(2, 0);
-  header.writeUInt32BE(1, 4);
-  header[8] = 8;
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = depth;
   header[9] = color;
   header[12] = interlace;
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", header),

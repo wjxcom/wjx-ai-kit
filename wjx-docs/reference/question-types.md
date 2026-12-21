@@ -1,6 +1,8 @@
 # 题型与 JSONL
 
-`create_survey_by_json` 的输入是 JSONL：每行一个 JSON 对象，不是 JSON 数组。首行必须是问卷元数据，题目从第二行开始。
+本页适用于兼容命令 `wjx survey create` 和独立 MCP 工具 `create_survey_by_json`。JSONL 每行一个 JSON 对象，首行是问卷元数据，题目从第二行开始。
+
+原生命令 `wjx agent survey create` 需要包含 `survey` 和 `questions` 的[单个 JSON 对象](cli.md)。请按 `wjx schema agent.survey.create` 核对支持的题型和字段。
 
 ```jsonl
 {"qtype":"问卷基础信息","title":"客户满意度调查","atype":1}
@@ -14,7 +16,8 @@
 - `qtype` 必须是 SDK 支持的中文题型名。不要把旧 API 的 `q_type`、`q_subtype`、`q_title`、`items` 直接复制到 JSONL。
 - `title` 是题目标题；选择题通常使用 `select`，矩阵题使用 `rowtitle` 和 `select`。
 - 表格/自增表格使用 `rowtitle` 和 `columntitle` 描述行列；自增表格的 `selects` 只有一行模板，行数边界使用 `min_rows` / `max_rows`。
-- 题目默认必答；需要选填时使用 `requir:false`，并在调用参数中声明 `optionalTitles`（MCP 字段为 `optional_titles`，CLI 选项为 `--optional_titles`）。
+- 题目默认必答。选填题写 `"requir":false` 或 `"required":false`，并在 `optionalTitles` 中列出完整题目标题。MCP 使用 `optional_titles`，CLI 传 JSON 数组，例如 Bash 中的 `--optional_titles '["其他建议"]'`。
+- 两个字段都接受布尔值、数字 `0` 和 `1`，以及字符串 `"true"`、`"false"`、`"0"` 和 `"1"`。两个字段同时出现时含义必须一致。显式选填但未列出标题时，校验会拒绝该题。
 - 每行都必须是合法 JSON；空行会被忽略。JSONL 总大小上限为 1 MB。
 - `问卷基础信息` 行可设置 `title`、`introduction`、`endpageinformation`、`language` 和 `atype`。显式调用参数的 `atype` 优先级更高。创建接口支持 `1/2/3/4/5/6/7/9/10/11`，`8` 用户体系不能新建。
 

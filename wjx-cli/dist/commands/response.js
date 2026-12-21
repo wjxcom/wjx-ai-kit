@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { queryResponses, queryResponsesRealtime, downloadResponses, getReport, submitResponse, getWinners, modifyResponse, parseScorePatch, get360Report, clearResponses, getSurvey, normalizeSubmitdata, buildSubmitTemplate, Action, } from "wjx-api-sdk";
+import { queryResponses, queryResponsesRealtime, downloadResponses, getReport, submitResponse, getWinners, modifyResponse, parseScorePatch, normalizeResponseScore, get360Report, clearResponses, getSurvey, normalizeSubmitdata, buildSubmitTemplate, Action, } from "wjx-api-sdk";
 import { CliError, ensureApiSuccess } from "../lib/errors.js";
 import { strictInt, requireField, requirePositiveInt, requireEnum, requireIntRange, ensureJsonArray, getMerged, createCapturingFetch, printDryRunPreview } from "../lib/command-helpers.js";
 import { applyProfileCredentials, getCredentials } from "../lib/auth.js";
@@ -154,20 +154,6 @@ function responseAnswer(row, key) {
         }
     }
     return { found: false };
-}
-function comparableAnswer(value) {
-    if (typeof value === "string")
-        return value.trim();
-    if (typeof value === "number" && Number.isFinite(value))
-        return String(value);
-    if (typeof value === "boolean" || value === null)
-        return String(value);
-    try {
-        return JSON.stringify(value);
-    }
-    catch {
-        return String(value);
-    }
 }
 function findResponseByJid(data, jid) {
     const expected = String(jid);
@@ -526,8 +512,13 @@ export function registerResponseCommands(program) {
                         continue;
                     }
                     verifiedAnswers[key] = actual.value;
-                    if (comparableAnswer(actual.value) !== comparableAnswer(expected))
+                    try {
+                        if (normalizeResponseScore(key, actual.value) !== expected)
+                            mismatched.push(key);
+                    }
+                    catch {
                         mismatched.push(key);
+                    }
                 }
                 const structure = responseJid(target) === String(input.jid);
                 const status = structure && missing.length === 0 && mismatched.length === 0;
