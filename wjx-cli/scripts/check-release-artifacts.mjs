@@ -42,7 +42,9 @@ try {
     }
   }
 
-  const npmArgs = ["pack", "--ignore-scripts", "--pack-destination", outputStage, "--json"];
+  // npm publish --dry-run propagates to child commands. Only the local pack
+  // and install steps need real files in the temporary staging directory.
+  const npmArgs = ["pack", "--dry-run=false", "--ignore-scripts", "--pack-destination", outputStage, "--json"];
   // npm.cmd is not directly spawnable with shell=false on Windows. Invoke its
   // JS entry point with the current Node process so paths remain unambiguous.
   const bundledNpmCli = resolve(dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js");
@@ -58,10 +60,7 @@ try {
   if (!tarball) throw new Error("npm pack did not produce a tarball");
   const tarballPath = join(outputStage, tarball);
   const sdkRoot = resolve(cwd, "..", "wjx-api-sdk");
-  const sdkPackOutput = execFileSync(npmCommand, [
-    ...npmBaseArgs,
-    "pack", "--ignore-scripts", "--pack-destination", outputStage, "--json",
-  ], { cwd: sdkRoot, encoding: "utf8" });
+  const sdkPackOutput = execFileSync(npmCommand, npmCommandArgs, { cwd: sdkRoot, encoding: "utf8" });
   const sdkTarball = JSON.parse(sdkPackOutput)[0]?.filename;
   if (!sdkTarball) throw new Error("wjx-api-sdk npm pack did not produce a tarball");
   const sdkTarballPath = join(outputStage, sdkTarball);
@@ -91,7 +90,7 @@ try {
   // prefix and exercise only side-effect-free published entry points.
   execFileSync(npmCommand, [
     ...npmBaseArgs,
-    "install", "--ignore-scripts", "--no-audit", "--no-fund",
+    "install", "--dry-run=false", "--ignore-scripts", "--no-audit", "--no-fund",
     "--prefix", installStage, sdkTarballPath, tarballPath,
   ], { cwd: installStage, stdio: "pipe", encoding: "utf8", timeout: 300_000 });
   const installedCli = join(installStage, "node_modules", packageJson.name, "dist", "index.js");
