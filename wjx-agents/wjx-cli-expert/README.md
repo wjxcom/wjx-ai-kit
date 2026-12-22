@@ -18,7 +18,7 @@ Agent 不重复 Skill 中的命令参数内容，而是在需要时读取对应�
 |---|---|---|
 | **交互方式** | MCP 工具调用 | `wjx` 命令行执行 |
 | **适用场景** | 支持 MCP 的 AI 客户端 | 任意终端 / CI / 通用 Agent |
-| **依赖** | wjx-mcp-server 运行中 | `wjx-cli >= 0.4.7` |
+| **依赖** | wjx-mcp-server 运行中 | `wjx-cli >= 0.4.8` |
 
 ## 前置条件
 
@@ -26,7 +26,7 @@ Agent 不重复 Skill 中的命令参数内容，而是在需要时读取对应�
 
 从 npm 安装后，用 `wjx init --help` 和 `wjx agent --help` 确认当前版本支持的凭据和命令。
 
-> 安装后命令名是 `wjx`。请用 `wjx --version` 和 `wjx agent --help` 检查，缺失或版本过低时运行 `npm install -g wjx-cli@latest`。确认版本达到 0.4.7 且帮助可用后，再执行 `wjx skill install --force`。若 `wjx init` 再次询问是否安装该技能，选择 `n`。
+> 安装后命令名是 `wjx`。请用 `wjx --version` 和 `wjx agent --help` 检查，缺失或版本过低时运行 `npm install -g wjx-cli@latest`。确认版本达到 0.4.8 且帮助可用后，再执行 `wjx skill install --force`。若 `wjx init` 再次询问是否安装该技能，选择 `n`。
 
 ```bash
 npm install -g wjx-cli@latest
@@ -46,7 +46,7 @@ wjx doctor
 
 1. 若绝对路径能找到 Node.js，直接用该路径验证版本；若只是当前 shell 的 PATH 未刷新，刷新 PATH 或启动新的 shell 后重新检查。只有确认 Node.js 不存在时才引导我从 https://nodejs.org 安装 LTS；版本低于 20 时停止并引导升级。不要在证据不足时运行 winget、安装器或后台安装进程。安装/升级后必须在新进程再次验证 `node --version` 和 `npm --version`。
 
-2. Node.js >= 20 且 npm 可用后，先检查 `wjx --version`。若 wjx 已存在且版本 >= 0.4.7，并且 `wjx agent --help` 可用，跳过重复安装；若 wjx 缺失、版本过低或命令不可用，才执行 `npm install -g wjx-cli@latest`。npm 包名是 `wjx-cli`，安装后的命令名是 `wjx`；npm 退出码为 0 不等于安装完成，必须刷新 PATH（如有需要）并再次运行 `wjx --version`。每个命令都要读取自身的真实退出码，不要用 `head`/`tail` 管道的退出码代替。禁止运行 `wjx-cli --version`。确认版本达到 0.4.7 且 `wjx agent --help` 可用后，再执行 `wjx skill install --force`，并确认技能文件已落盘。
+2. Node.js >= 20 且 npm 可用后，先检查 `wjx --version`。若 wjx 已存在且版本 >= 0.4.8，并且 `wjx agent --help` 可用，跳过重复安装；若 wjx 缺失、版本过低或命令不可用，才执行 `npm install -g wjx-cli@latest`。npm 包名是 `wjx-cli`，安装后的命令名是 `wjx`；npm 退出码为 0 不等于安装完成，必须刷新 PATH（如有需要）并再次运行 `wjx --version`。每个命令都要读取自身的真实退出码，不要用 `head`/`tail` 管道的退出码代替。禁止运行 `wjx-cli --version`。确认版本达到 0.4.8 且 `wjx agent --help` 可用后，再执行 `wjx skill install --force`，并确认技能文件已落盘。
 
 3. 建议主账号同时配置 AgentToken 和 ApiKey。只用智能体 API 时可仅配 AgentToken，只用 OpenAPI 时可仅配 ApiKey。子账号只能配置自己的 AgentToken。在本机终端运行 wjx init。需要 AgentToken 时请到 https://www.wjx.cn/NewWjx/manage/AgentTokens.aspx 按用途创建。私有化部署用户请换成自己的站点域名。粘贴完整令牌原文，看到 **** 后按回车。不要在回复、日志或文件中回显完整 API Key 或令牌，勿要求我把凭据发到聊天里。
 

@@ -2,7 +2,7 @@
 
 - Node.js：要求 20+。
 - CLI：以 `wjx --version` 和 `--help` 为准；文档不承诺未在源码出现的旧参数。
-- MCP Server：当前源码版本为 `0.4.7`；发布前从 GitHub 构建和运行。
+- MCP Server：当前源码版本为 `0.4.8`；发布前从 GitHub 构建和运行。
 - 个人令牌可用 `wjx agent survey create` 提交一个包含 `survey` 和 `questions` 的 JSON 对象，默认保存草稿。修改题目用 `survey content edit`，修改逻辑用 `survey logic set`，先读取当前版本。
 - 兼容命令 `survey create` 和 `survey update` 继续接受 JSONL 和可选的 `dsl.logic`。只有走 OpenAPI 时才对应 action `1000106` 和 `1000109`。SDK 对应 `createSurveyByJson` 和 `updateSurveyByJson`，独立 MCP 对应 `create_survey_by_json` 和 `update_survey_by_json`。
 

@@ -4,7 +4,7 @@ MCP 适用于原生支持 Model Context Protocol 的客户端。若客户端只�
 
 ## 用个人令牌接入本地 MCP
 
-按 [CLI 快速开始](cli.md) 安装 wjx-cli 0.4.7 或更高版本。在本机运行 `wjx agent login` 和 `wjx agent capabilities` 核对当前账号。子账号使用自己的 AgentToken。支持 stdio 的客户端可以启动以下服务。
+按 [CLI 快速开始](cli.md) 安装 wjx-cli 0.4.8 或更高版本。在本机运行 `wjx agent login` 和 `wjx agent capabilities` 核对当前账号。子账号使用自己的 AgentToken。支持 stdio 的客户端可以启动以下服务。
 
 ```json
 {
@@ -23,8 +23,8 @@ Cursor 用户可运行 `wjx agent mcp --cursor-config` 获取本机绝对路径�
 - Claude Desktop、Claude Code、Cursor 等 MCP 客户端
 - 已部署 HTTP 服务分配的访问令牌（HTTP 模式）
 
-当前源码版本为 `0.4.7`。发布到 npm 后，registry 的 `latest` 将指向
-`wjx-mcp-server@0.4.7`。直接安装：
+当前源码版本为 `0.4.8`。发布到 npm 后，registry 的 `latest` 将指向
+`wjx-mcp-server@0.4.8`。直接安装：
 
 ```bash
 npm install -g wjx-mcp-server

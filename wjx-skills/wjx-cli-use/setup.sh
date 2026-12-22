@@ -15,7 +15,7 @@ NC='\033[0m'
 
 # 脚本所在目录
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-MIN_WJX_CLI_VERSION="0.4.7"
+MIN_WJX_CLI_VERSION="0.4.8"
 DEFAULT_WJX_BASE_URL="https://www.wjx.cn"
 NODE_BIN=""
 NPM_BIN=""

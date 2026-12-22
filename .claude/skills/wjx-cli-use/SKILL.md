@@ -7,7 +7,7 @@ name_en: wjx-cli-use
 description: "Guide for using wjx-cli (Wenjuanxing CLI) to create AI homepages, posters, PPTs, and surveys, query responses, and analyze data. Use when the user mentions: AI主页, AI海报, AI PPT, 问卷, 调查, 收集, 表单, 投票, 考试, 测评, 满意度, NPS, 问卷星, wjx, survey, questionnaire, or wants to create or update those resources."
 description_zh: "使用 wjx-cli 创建或修改 AI主页、AI海报、AI PPT、问卷，查询回复及分析数据的指南。当用户提到 AI主页、AI海报、AI PPT、问卷、调查、收集、表单、投票、考试、测评、满意度、NPS、问卷星时使用。"
 description_en: "Guide for using wjx-cli (Wenjuanxing CLI) to create AI homepages, posters, PPTs, and surveys, query responses, and analyze data. Use when the user mentions AI homepages, AI posters, AI PPTs, surveys, forms, exams, NPS, Wenjuanxing, wjx, or related creation and update tasks."
-version: 0.4.7
+version: 0.4.8
 author: 问卷星
 ---
 
@@ -15,7 +15,7 @@ author: 问卷星
 
 wjx-cli 可通过智能体 API 操作问卷和 AI 主页，也支持用企业 ApiKey 调用 OpenAPI。先看本机 `wjx init --help` 和 `wjx agent --help`。用 `wjx reference agent` 离线查找智能体 API 命令、操作名和基础 scope；每条结果的 `schema` 命令可查看参数与回包。旧版本未列出该主题时，用目标命令的 `--help`。
 
-> 安装后命令名是 `wjx`。请用 `wjx --version` 和 `wjx agent --help` 检查，缺失或版本过低时运行 `npm install -g wjx-cli@latest`。确认版本达到 0.4.7 且帮助可用后，再执行 `wjx skill install --force`。若 `wjx init` 再次询问是否安装该技能，选择 `n`。
+> 安装后命令名是 `wjx`。请用 `wjx --version` 和 `wjx agent --help` 检查，缺失或版本过低时运行 `npm install -g wjx-cli@latest`。确认版本达到 0.4.8 且帮助可用后，再执行 `wjx skill install --force`。若 `wjx init` 再次询问是否安装该技能，选择 `n`。
 
 先检查 `wjx doctor` 的凭据状态。建议主账号同时配置 AgentToken 和 ApiKey。只用智能体 API 时可仅配 AgentToken，只用 OpenAPI 时可仅配 ApiKey。子账号只能配置自己的 AgentToken。两项均未配置时两项都显示失败，引导用户按实际用途配置。需要令牌时，提供 CLI 返回的当前站点令牌页，让用户在本机终端执行 `wjx init` 或 `wjx agent login`，粘贴令牌原文，看到 `****` 后按回车。不要索取或接收聊天中的令牌或 ApiKey。配置后运行 `wjx agent capabilities` 查询账号能力。向用户展示权限时优先使用 `data.token.scope_names` 中的中文功能名，程序判断仍使用 `data.token.scopes`。查询能力和 AI 点数余额（`wjx agent points get`）只需默认的 `account:read`，查询点数用量和交易明细需 `points:read`。不要用 `doctor` 或 `whoami` 的连接结果代替账号能力。
 
@@ -32,7 +32,7 @@ wjx-cli 可通过智能体 API 操作问卷和 AI 主页，也支持用企业 Ap
 
 1. 若绝对路径能找到 Node.js，直接用该路径验证版本；若只是当前 shell 的 PATH 未刷新，刷新 PATH 或启动新的 shell 后重新检查。只有确认 Node.js 不存在时才引导我从 https://nodejs.org 安装 LTS；版本低于 20 时停止并引导升级。不要在证据不足时运行 winget、安装器或后台安装进程。安装/升级后必须在新进程再次验证 `node --version` 和 `npm --version`。
 
-2. Node.js >= 20 且 npm 可用后，先检查 `wjx --version`。若 wjx 已存在且版本 >= 0.4.7，并且 `wjx agent --help` 可用，跳过重复安装；若 wjx 缺失、版本过低或命令不可用，才执行 `npm install -g wjx-cli@latest`。npm 包名是 `wjx-cli`，安装后的命令名是 `wjx`；npm 退出码为 0 不等于安装完成，必须刷新 PATH（如有需要）并再次运行 `wjx --version`。每个命令都要读取自身的真实退出码，不要用 `head`/`tail` 管道的退出码代替。禁止运行 `wjx-cli --version`。确认版本达到 0.4.7 且 `wjx agent --help` 可用后，再执行 `wjx skill install --force`，并确认技能文件已落盘。
+2. Node.js >= 20 且 npm 可用后，先检查 `wjx --version`。若 wjx 已存在且版本 >= 0.4.8，并且 `wjx agent --help` 可用，跳过重复安装；若 wjx 缺失、版本过低或命令不可用，才执行 `npm install -g wjx-cli@latest`。npm 包名是 `wjx-cli`，安装后的命令名是 `wjx`；npm 退出码为 0 不等于安装完成，必须刷新 PATH（如有需要）并再次运行 `wjx --version`。每个命令都要读取自身的真实退出码，不要用 `head`/`tail` 管道的退出码代替。禁止运行 `wjx-cli --version`。确认版本达到 0.4.8 且 `wjx agent --help` 可用后，再执行 `wjx skill install --force`，并确认技能文件已落盘。
 
 3. 建议主账号同时配置 AgentToken 和 ApiKey。只用智能体 API 时可仅配 AgentToken，只用 OpenAPI 时可仅配 ApiKey。子账号只能配置自己的 AgentToken。在本机终端运行 wjx init。需要 AgentToken 时请到 https://www.wjx.cn/NewWjx/manage/AgentTokens.aspx 按用途创建。私有化部署用户请换成自己的站点域名。粘贴完整令牌原文，看到 **** 后按回车。不要在回复、日志或文件中回显完整 API Key 或令牌，勿要求我把凭据发到聊天里。
 
@@ -45,7 +45,7 @@ wjx-cli 可通过智能体 API 操作问卷和 AI 主页，也支持用企业 Ap
 
 OpenAPI 的默认域名是 `www.wjx.cn`。私有化部署使用同域名的 ApiKey 获取入口和 `--base-url`。智能体 API 的地址由 `WJX_AGENT_BASE_URL` 指定。
 
-`--api-key <key>` 只覆盖 OpenAPI 凭据。旧命令支持 `--format table` 表格输出和 `--stdin` 输入。`--dry-run` 打印请求计划，不发送业务请求。使用本版技能前，确认版本达到 `0.4.7` 且 `wjx agent --help` 可用。
+`--api-key <key>` 只覆盖 OpenAPI 凭据。旧命令支持 `--format table` 表格输出和 `--stdin` 输入。`--dry-run` 打印请求计划，不发送业务请求。使用本版技能前，确认版本达到 `0.4.8` 且 `wjx agent --help` 可用。
 
 ## 智能体 API 与旧命令
 
@@ -266,7 +266,7 @@ node --version
 
 如果 Node.js 未安装或版本 < 20，需要先安装。参见 [references/install-nodejs.md](references/install-nodejs.md)，根据操作系统选择安装方式。
 
-Node.js 就绪后，检查 CLI 版本和 `wjx agent --help`。若未安装、版本低于 `0.4.7` 或帮助不可用，安装或升级后重新检查，再安装技能。
+Node.js 就绪后，检查 CLI 版本和 `wjx agent --help`。若未安装、版本低于 `0.4.8` 或帮助不可用，安装或升级后重新检查，再安装技能。
 
 ```bash
 npm install -g wjx-cli@latest

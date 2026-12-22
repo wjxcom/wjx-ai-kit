@@ -17,7 +17,7 @@
 
 ```powershell
 $dir = Join-Path ([IO.Path]::GetTempPath()) ("wjx-check-" + [guid]::NewGuid())
-npm.cmd install --prefix $dir --no-audit --no-fund --registry=https://registry.npmjs.org wjx-cli@0.4.7
+npm.cmd install --prefix $dir --no-audit --no-fund --registry=https://registry.npmjs.org wjx-cli@0.4.8
 if ($LASTEXITCODE -ne 0) { throw "安装失败" }
 $env:WJX_ACCEPTANCE_CLI = Join-Path $dir "node_modules/wjx-cli/dist/index.js"
 try {
