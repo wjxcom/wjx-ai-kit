@@ -779,6 +779,8 @@ export const AGENT_COMMAND_BINDINGS: readonly AgentCommandBinding[] = Object.fre
       url: requiredString(values.url, "<url>", "图片的公网 https 网址"),
       name: optionalString(values.name, "--name"),
     }),
+    // Download URLs may carry a temporary signature. Only the API needs the original.
+    previewArgs: args => ({ ...args, url: "<图片下载链接>" }),
   },
   {
     command: "agent.company.settings.get",

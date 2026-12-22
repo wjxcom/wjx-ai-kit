@@ -1,0 +1,20 @@
+{
+  "survey": {"title":"自助借阅服务体验调查","type":"survey","introduction":"仅用于自动化功能验收，请勿发布或填写。以下为模拟借阅场景。"},
+  "questions": [
+    {"qtype":"段落说明","title":"第一部分　近期使用情况"},
+    {"qtype":"单选","title":"近 30 天是否使用过自助借阅？","select":["用过","没有用过"],"required":true},
+    {"qtype":"多选","title":"使用过哪些自助功能？","select":["检索图书","自助借出","自助归还","办理续借"],"required":true},
+    {"qtype":"下拉框","title":"您最近通常在哪个时段到馆？","select":["上午","下午","晚间","不固定"],"required":false},
+    {"qtype":"单项填空","title":"未使用自助借阅的主要原因是什么？","required":false},
+    {"qtype":"分页栏","title":"服务体验"},
+    {"qtype":"矩阵量表","title":"请评价下面各个环节的体验","rowtitle":["检索结果准确","操作流程清晰","反馈信息及时"],"select":["很不满意","不满意","一般","满意","很满意"],"required":true},
+    {"qtype":"矩阵单选","title":"您更希望如何获得各项服务的帮助？","rowtitle":["办理借出","办理归还"],"select":["现场指引","视频教程","自助问答"],"required":true},
+    {"qtype":"排序","title":"请按改进优先级从高到低排序","select":["延长开放时间","增加借阅设备","优化检索速度","完善无障碍设施"],"required":true},
+    {"qtype":"滑动条","title":"您对下一次自助操作有多大把握？","minvalue":0,"maxvalue":100,"steps":5,"minvaluetext":"没有把握","maxvaluetext":"非常有把握","required":false},
+    {"qtype":"分页栏","title":"总体评价"},
+    {"qtype":"NPS量表","select":["0","1","2","3","4","5","6","7","8","9","10"],"title":"您愿意向朋友推荐这项服务吗？","required":true},
+    {"qtype":"量表题","title":"您对图书馆自助借阅服务的整体评价如何？","select":["很差","较差","一般","较好","很好"],"required":true},
+    {"qtype":"简答题","title":"还有哪些值得改进的细节？","required":false},
+    {"qtype":"表格填空","title":"请补充两条可行的改进建议","rowtitle":["建议一","建议二"],"columntitle":["场景","期望改进"],"required":false}
+  ]
+}

@@ -221,6 +221,8 @@ npm run build --workspace=wjx-cli
 npm test --workspace=wjx-cli
 ```
 
+构建后可运行 `npm run test:acceptance --workspace=wjx-cli`，在本机验证内置的 49 个智能体 API 操作和复杂建卷流程。默认无需令牌。如何对照 npm 安装包、用真实服务校验问卷和检查已有草稿，见[功能验收测试集](https://github.com/wjxcom/wjx-ai-kit/blob/master/wjx-cli/TESTING.md)。
+
 在测试站验收只读操作时，选择一份标题唯一、有题目、可查看答卷数的普通测试问卷。建议用草稿或已暂停的问卷，验收期间保持内容、状态和答卷数不变。设置 `WJX_AGENT_E2E=1`、`WJX_AGENT_BASE_URL`（测试站地址）、`WJX_AGENT_E2E_SURVEY_ID`（测试问卷的数字 `survey_id`），并通过环境变量 `WJX_TOKEN` 提供有 `survey:read` 权限的测试令牌。
 
 构建后在仓库根目录运行 `node --test wjx-cli/__tests__/agent-real-e2e.test.mjs`。测试先核对 PAT 授权，再将旧命令 `survey list`、`survey get`、`survey settings`、`response count` 与对应的 `wjx agent` 读取结果比较，检查通道、列表顺序、题目、设置块版本和有效/总答卷数。测试隔离本机的 ApiKey 和 profile，输出各命令的 `request_id`。常规测试会跳过真实站点验收。

@@ -17,6 +17,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "node scripts/test.mjs",
+    "test:acceptance": "node --test __tests__/agent-operation-matrix.test.mjs __tests__/agent-survey-journey.test.mjs",
     "perf:startup": "node scripts/benchmark-startup.mjs --enforce",
     "manifest:export": "node scripts/export-manifest.mjs",
     "manifest:check": "node scripts/export-manifest.mjs --check",

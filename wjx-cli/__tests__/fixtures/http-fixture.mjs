@@ -22,6 +22,7 @@ function closeServer(server) {
  * The returned object owns all resources and must be closed by the caller.
  */
 export async function startFixture({
+  cli = CLI,
   response = { result: true, data: {} },
   timeout = 10_000,
   tempRoot = tmpdir(),
@@ -94,7 +95,7 @@ export async function startFixture({
     },
     run(args = [], { input, cwd, env: extraEnv = {}, timeout: runTimeout = timeout } = {}) {
       return new Promise((resolveRun) => {
-        const child = execFile(process.execPath, [CLI, ...args], {
+        const child = execFile(process.execPath, [cli, ...args], {
           cwd,
           env: { ...fixture.env, ...extraEnv },
           encoding: "utf8",
