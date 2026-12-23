@@ -4,7 +4,7 @@
 
 ## 安装
 
-当前源码版本为 `0.4.8`。发布到 npm 后，registry 的 `latest` 将指向 `0.4.8`。直接安装：
+当前源码版本为 `0.4.9`。发布到 npm 后，registry 的 `latest` 将指向 `0.4.9`。直接安装：
 
 ```bash
 npm install wjx-api-sdk

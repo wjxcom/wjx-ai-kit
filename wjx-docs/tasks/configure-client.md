@@ -4,7 +4,7 @@
 
 ## CLI 配置
 
-CLI 当前源码版本为 `0.4.8`，发布到 npm 后可直接安装并配置：
+CLI 当前源码版本为 `0.4.9`，发布到 npm 后可直接安装并配置：
 
 ```bash
 npm install -g wjx-cli@latest

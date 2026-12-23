@@ -6,7 +6,7 @@
 
 ## 升级后缺少 agent 或读到了其他账号
 
-用 `wjx --version` 和 `wjx agent --help` 确认实际执行的是 0.4.8 或更新版本。Windows 用 `where.exe wjx`，macOS/Linux 用 `type -a wjx` 检查多个安装路径。核对 `WJX_TOKEN` 和 `WJX_AGENT_TOKEN_PATH` 的来源，`wjx agent logout` 不清除环境变量。`--profile` 只切换 OpenAPI，参见[配置参考](../reference/config.md)。
+用 `wjx --version` 和 `wjx agent --help` 确认实际执行的是 0.4.9 或更新版本。Windows 用 `where.exe wjx`，macOS/Linux 用 `type -a wjx` 检查多个安装路径。核对 `WJX_TOKEN` 和 `WJX_AGENT_TOKEN_PATH` 的来源，`wjx agent logout` 不清除环境变量。`--profile` 只切换 OpenAPI，参见[配置参考](../reference/config.md)。
 
 ## 原生业务命令返回非零
 

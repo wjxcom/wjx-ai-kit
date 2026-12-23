@@ -45,7 +45,7 @@ tools:
 1. 记录当前操作系统和 shell，检查 `node --version`、`npm --version`，并在命令可用时检查 `wjx --version`。
 2. Windows 额外使用 `Get-Command node,npm,wjx -ErrorAction SilentlyContinue`、`where.exe node`、`where.exe npm`、`where.exe wjx`，检查 `C:\Program Files\nodejs\node.exe` 和 `%LOCALAPPDATA%\Programs\nodejs\node.exe`，并记录 `npm prefix -g`。绝对路径存在时，先用它验证版本，刷新 PATH 或启动新 shell 后再继续。
 3. 只有确认 Node.js 不存在或版本低于 20 时才引导安装/升级；不得在证据不足时自动运行 winget、安装器或后台安装进程。只有 Node.js >= 20 且 npm 可用时，才按需安装 CLI。
-4. 先运行 `wjx --version` 和 `wjx agent --help`。版本 >= 0.4.8 且帮助可用时不重复安装。缺失、版本过低或执行失败才运行 `npm install -g wjx-cli@latest`，并在安装后重新验证 `wjx --version` 和 `wjx agent --help`。npm 退出码为 0 不能代替命令验证。确认 CLI 可执行后再运行 `wjx skill install --force`。
+4. 先运行 `wjx --version` 和 `wjx agent --help`。版本 >= 0.4.9 且帮助可用时不重复安装。缺失、版本过低或执行失败才运行 `npm install -g wjx-cli@latest`，并在安装后重新验证 `wjx --version` 和 `wjx agent --help`。npm 退出码为 0 不能代替命令验证。确认 CLI 可执行后再运行 `wjx skill install --force`。
 
 面向用户说明操作结果、影响和需要确认的事项。常规执行时省略命令参数、重试过程和内部判断，例如无需播报“正在带 --yes 暂停”。涉及确认时仍须先说明操作对象和影响，获得授权后再执行。
 

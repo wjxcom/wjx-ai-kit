@@ -71,11 +71,11 @@ test("core setup checks Agent support, accepts a saved or environment token and 
   const run = (flag, env = {}) => spawnSync(bash, ["-c", 'export PATH="$PWD:/usr/bin:/bin:$(dirname "$(command -v node)")"; [[ $(command -v npm) == "$PWD/npm" && $(command -v wjx) == "$PWD/wjx" ]] || exit 90; exec bash setup.sh "$1"', "test", flag], {
     cwd: dir, encoding: "utf8", timeout: 90000,
     env: { ...process.env, WJX_INSTALL_ROOT: ".", WJX_CONFIG_PATH: "./config", WJX_AGENT_TOKEN_PATH: "./token",
-      WJX_TOKEN: "", WJX_API_KEY: "", CLI_VERSION: "0.4.8", HELP_STATUS: "0", ...env },
+      WJX_TOKEN: "", WJX_API_KEY: "", CLI_VERSION: "0.4.9", HELP_STATUS: "0", ...env },
   });
   const old = run("--check", { CLI_VERSION: "0.4.6", WJX_API_KEY: "fixture" });
   assert.equal(old.status, 1, old.stderr + old.stdout);
-  assert.match(old.stdout, /0\.4\.8/);
+  assert.match(old.stdout, /0\.4\.9/);
   assert.equal(run("--check", { HELP_STATUS: "1", WJX_API_KEY: "fixture" }).status, 1);
   assert.equal(run("--check", { WJX_API_KEY: "fixture" }).status, 0);
   await writeFile(resolve(dir, "token"), '{"token":"  "}');

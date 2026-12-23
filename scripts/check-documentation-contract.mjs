@@ -146,7 +146,7 @@ for (const file of installationPromptFiles) {
   const promptEnd = promptStart >= 0 ? text.indexOf("\n```", promptStart) : -1;
   if (promptStart >= 0 && promptEnd > promptStart) {
     const prompt = text.slice(promptStart, promptEnd);
-    if (!prompt.includes("版本 >= 0.4.8") || !prompt.includes("wjx agent --help")) {
+    if (!prompt.includes("版本 >= 0.4.9") || !prompt.includes("wjx agent --help")) {
       failures.push(`${file}: verify the minimum Agent CLI version and command group`);
     }
     if (!/本机.{0,12}终端|宿主.{0,8}(?:密钥|凭据)设置/.test(prompt)) {
@@ -242,7 +242,7 @@ for (const file of ["wjx-skills/wjx-cli-use/SKILL.md", "wjx-skills/wjx-mcp-use/S
 
 const cliSetup = readNormalized("wjx-skills/wjx-cli-use/setup.sh");
 for (const required of [
-  'MIN_WJX_CLI_VERSION="0.4.8"',
+  'MIN_WJX_CLI_VERSION="0.4.9"',
   "npm install -g wjx-cli@latest",
   "run_wjx skill install --force",
   "wjx --version",
