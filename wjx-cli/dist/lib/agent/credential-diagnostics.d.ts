@@ -3,6 +3,7 @@ export declare function checkPersonalToken(token: string): Promise<{
     account: {
         plan?: string;
         is_sub_account?: boolean;
+        openapi_key_allowed?: boolean;
     };
     scope_names: string[];
     scopes: string[];
@@ -17,6 +18,7 @@ export declare function readCapabilities(token: string): Promise<{
     account?: {
         plan?: string;
         is_sub_account?: boolean;
+        openapi_key_allowed?: boolean;
     };
     token?: {
         scopes?: unknown;
@@ -27,11 +29,13 @@ export declare function readCapabilities(token: string): Promise<{
 export declare function fetchAgentAccount(token: string): Promise<{
     plan?: string;
     is_sub_account?: boolean;
+    openapi_key_allowed?: boolean;
 }>;
 export declare function checkAgentToken(token: string): Promise<{
     account: {
         plan?: string;
         is_sub_account?: boolean;
+        openapi_key_allowed?: boolean;
     };
     scope_names: string[];
     scopes: string[];

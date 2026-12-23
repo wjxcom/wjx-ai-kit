@@ -10,7 +10,7 @@ import { formatOutput } from "../lib/output.js";
 import { CliError } from "../lib/errors.js";
 import { getMerged } from "../lib/command-helpers.js";
 import type { WjxConfig } from "../lib/config.js";
-import { inspectApiKey } from "../lib/auth.js";
+import { FREE_EDITION_HINT, inspectApiKey } from "../lib/auth.js";
 import { agentTokenSetup, MAIN_ACCOUNT_SETUP, resolveAgentToken, saveAgentToken, savedTokenProblem } from "../lib/agent/credentials.js";
 import { createCredentialPrompt } from "../lib/agent/credential-prompt.js";
 import { checkAgentToken, checkPersonalToken, fetchAgentAccount } from "../lib/agent/credential-diagnostics.js";
@@ -69,14 +69,15 @@ function saveVerifiedToken(token: string, identity: Awaited<ReturnType<typeof ch
 type TokenIdentity = Awaited<ReturnType<typeof checkPersonalToken>>;
 
 /** A new PAT replaces the saved file, but WJX_TOKEN continues to select the active account. */
-async function canConfigureApiKey(token?: string, identity?: TokenIdentity): Promise<boolean> {
-  if (identity && identity.account.is_sub_account !== false) return false;
+async function apiKeyAccount(token?: string, identity?: TokenIdentity): Promise<{ allowed: boolean; openapiKeyAllowed?: boolean }> {
+  if (identity && identity.account.is_sub_account !== false) return { allowed: false };
   const active = resolveAgentToken();
-  if (identity && (active.source !== "env" || active.token === token)) return true;
+  if (identity && (active.source !== "env" || active.token === token)) return { allowed: true, openapiKeyAllowed: identity.account.openapi_key_allowed };
   const problem = savedTokenProblem(active);
   if (problem) throw new CliError("AUTH_ERROR", problem);
-  if (!active.token) return true;
-  return (await fetchAgentAccount(active.token)).is_sub_account === false;
+  if (!active.token) return { allowed: true };
+  const account = await fetchAgentAccount(active.token);
+  return { allowed: account.is_sub_account === false, openapiKeyAllowed: account.openapi_key_allowed };
 }
 
 function preserveTokenOnKeyFailure(error: unknown, token?: string, identity?: TokenIdentity): never {
@@ -113,7 +114,7 @@ async function initWithArgs(opts: {
   const identity = token ? await checkPersonalToken(token) : undefined;
   if (apiKey) {
     try {
-      if (!await canConfigureApiKey(token, identity)) {
+      if (!(await apiKeyAccount(token, identity)).allowed) {
         throw new CliError("AUTH_ERROR", "仅已确认的主账号可以配置 ApiKey，当前账号请使用个人访问令牌。");
       }
       await validateApiKey(apiKey, baseUrl);
@@ -189,7 +190,11 @@ async function initInteractive(opts: { targetDir?: string; profile?: string }): 
     }
     let apiKey: string | undefined;
     let baseUrl = defaultUrl;
-    if (await canConfigureApiKey(token, identity)) {
+    const account = await apiKeyAccount(token, identity);
+    if (account.allowed && account.openapiKeyAllowed === false) {
+      // The server rejects this account's keys, so asking for one would abort the wizard.
+      stderr.write(`已跳过 ApiKey 配置。${FREE_EDITION_HINT}\n`);
+    } else if (account.allowed) {
       if (saved.token) stderr.write(`${MAIN_ACCOUNT_SETUP}\n`);
       if (!currentApiKey) stderr.write(`主账号可在 ${buildApiKeyLoginUrl(defaultUrl)} 获取 ApiKey。\n`);
       const prompt = currentApiKey ? `WJX_API_KEY [${maskApiKey(currentApiKey)}] > `

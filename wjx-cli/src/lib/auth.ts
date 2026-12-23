@@ -72,6 +72,9 @@ export function applyProfileCredentials(
 
 type CredentialOptions = { apiKey?: string; profile?: string };
 
+/** Shown when an OpenAPI-only request has no usable key. A supplied key is still judged by the server. */
+export const FREE_EDITION_HINT = "此功能基于开放接口（OpenAPI），免费版不能使用 ApiKey，请改用 wjx agent 命令，或升级后使用。";
+
 export function inspectApiKey(globalOpts: CredentialOptions): {
   profile: ResolvedProfile; credentials?: WjxCredentials; source?: string;
 } {
@@ -108,8 +111,8 @@ export async function getCredentials(globalOpts: CredentialOptions, supplied?: W
   if (problem) throw new CliError("AUTH_ERROR", problem);
   const credentials = supplied ?? inspectApiKey(globalOpts).credentials;
   if (!credentials) {
-    if (active.token) throw new CliError("AUTH_ERROR", "此功能仅支持主账号的 ApiKey。子账号只能使用自己的 AgentToken，请由主账号处理此操作。");
-    throw new CliError("AUTH_ERROR", "此功能需要主账号的 ApiKey。WJX_API_KEY 未设置，请使用 --api-key、WJX_API_KEY 或 wjx init --api-key 配置。");
+    if (active.token) throw new CliError("AUTH_ERROR", "此功能仅支持主账号的 ApiKey。子账号只能使用自己的 AgentToken，请由主账号处理此操作。" + FREE_EDITION_HINT);
+    throw new CliError("AUTH_ERROR", "此功能需要主账号的 ApiKey。WJX_API_KEY 未设置，请使用 --api-key、WJX_API_KEY 或 wjx init --api-key 配置。" + FREE_EDITION_HINT);
   }
   if (active.token) {
     const { fetchAgentAccount } = await import("./agent/credential-diagnostics.js");

@@ -2,7 +2,7 @@
 
 ## CLI 和账号权限
 
-建议主账号同时配置 AgentToken 和 ApiKey。只用智能体 API 时可仅配 AgentToken，只用 OpenAPI 时可仅配 ApiKey。子账号只能配置自己的 AgentToken。运行 `wjx init`，粘贴完整的令牌原文，看到 `****` 后按回车。格式有误可重新输入，通过验证后立即保存。若已设置 `WJX_TOKEN`，当前终端优先使用环境变量。
+建议主账号同时配置 AgentToken 和 ApiKey。只用智能体 API 时可仅配 AgentToken，只用 OpenAPI 时可仅配 ApiKey。子账号只能配置自己的 AgentToken，免费版不能获取和使用 ApiKey，也只配置 AgentToken。运行 `wjx init`，粘贴完整的令牌原文，看到 `****` 后按回车。格式有误可重新输入，通过验证后立即保存。若已设置 `WJX_TOKEN`，当前终端优先使用环境变量。
 
 `wjx doctor` 在两种凭据都没配置时把两项都标为失败。已配置令牌时，`wjx agent capabilities` 返回的 `data.token.scope_names` 按顺序列出中文功能名，如“创建和编辑问卷”。脚本仍可读取原始权限标识 `data.token.scopes`。
 

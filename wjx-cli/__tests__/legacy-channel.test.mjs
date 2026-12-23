@@ -110,6 +110,63 @@ test("a main account uses its key only for an unsupported request or a missing A
   }
 });
 
+test("OpenAPI-only requests tell free edition users what to do, and a server rejection is shown verbatim", async (t) => {
+  const rejected = "ApiKey主要用于基于OpenApi的接口调用，您目前是免费版，请改用个人访问令牌（智能体 API），或升级后使用";
+  const fixture = await startFixture({ response: ({ request }) => request.path.startsWith("/agent/")
+    ? { ok: true, code: "OK", data: { account: { plan: "免费版", is_sub_account: false }, token: { scopes: ["account:read"] } } }
+    : { result: false, errormsg: rejected } });
+  t.after(() => fixture.close());
+  for (const pat of ["", token]) {
+    for (const args of [["response", "query", "--vid", "42"], ["survey", "list", "--status", "4"]]) {
+      const missing = await fixture.run(args, { env: { WJX_API_KEY: "", WJX_TOKEN: pat } });
+      const { error } = JSON.parse(missing.stderr);
+      assert.equal(error.code, "AUTH_ERROR", missing.stderr);
+      assert.match(error.message, /此功能基于开放接口（OpenAPI），免费版不能使用 ApiKey，请改用 wjx agent 命令/);
+    }
+  }
+  assert.equal(fixture.requests().length, 0);
+  for (const pat of ["", token]) {
+    const denied = await fixture.run(["response", "query", "--vid", "42"], { env: { WJX_API_KEY: apiKey, WJX_TOKEN: pat } });
+    assert.equal(denied.exitCode, 1);
+    assert.equal(JSON.parse(denied.stderr).error.message, rejected);
+  }
+});
+
+test("an account whose keys are rejected keeps the Agent error instead of switching", async (t) => {
+  const fixture = await startFixture({ env: dual, response: ({ request }) => request.path === "/agent/v1/capabilities"
+    ? { ok: true, code: "OK", data: { account: { plan: "免费版", is_sub_account: false, openapi_key_allowed: false }, token: { scopes: ["account:read", "survey:write"] } } }
+    : request.path.startsWith("/agent/v1/")
+      ? { ok: false, code: "INSUFFICIENT_SCOPE", write_state: "not_written", message: "令牌缺少权限", request_id: "fixture-id" }
+      : { result: false, errormsg: "openapi fixture" } });
+  t.after(() => fixture.close());
+  for (const args of [["survey", "list"], ["--yes", "--non-interactive", "survey", "create", "--jsonl", jsonl, "--publish"]]) {
+    const result = await fixture.run(args);
+    assert.notEqual(result.exitCode, 0);
+    const { error } = JSON.parse(result.stderr);
+    assert.match(error.message, /令牌缺少权限/);
+    assert.doesNotMatch(error.message, /openapi fixture/);
+  }
+  assert.ok(fixture.requests().every(r => r.path.startsWith("/agent/v1/")));
+});
+
+test("the Agent plan alone never disables the key fallback", async (t) => {
+  // 缺企业记录的企业版主账号：智能体 API 展示为免费版，开放接口仍接受它的 ApiKey。旧服务端没有 openapi_key_allowed，也照常切换。
+  for (const openapi_key_allowed of [true, undefined]) {
+    const fixture = await startFixture({ env: dual, response: ({ request }) => request.path === "/agent/v1/capabilities"
+      ? { ok: true, code: "OK", data: { account: { plan: "免费版", is_sub_account: false, openapi_key_allowed }, token: { scopes: ["account:read"] } } }
+      : request.path.startsWith("/agent/v1/")
+        ? { ok: false, code: "INSUFFICIENT_SCOPE", write_state: "not_written", message: "令牌缺少权限", request_id: "fixture-id" }
+        : { result: true, data: { total_count: 0, activitys: {} } } });
+    try {
+      const result = await fixture.run(["survey", "list"]);
+      assert.equal(result.exitCode, 0, result.stderr);
+      assert.equal(fixture.requests().at(-1).headers.authorization, `Bearer ${apiKey}`);
+    } finally {
+      await fixture.close();
+    }
+  }
+});
+
 test("switching channels never publishes a draft or replays a partial or ambiguous write", async (t) => {
   let reply;
   const fixture = await startFixture({ env: dual, response: ({ request }) => {

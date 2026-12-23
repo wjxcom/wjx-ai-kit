@@ -30,7 +30,7 @@ export async function readCapabilities(token: string) {
       `个人访问令牌检查失败：${envelope.code}${auth ? "。" + agentTokenSetup().hint : ""}`,
       { agent_code: envelope.code, request_id: envelope.request_id });
   }
-  return envelope.data as { account?: { plan?: string; is_sub_account?: boolean }; token?: { scopes?: unknown; expires_at?: string } } | null;
+  return envelope.data as { account?: { plan?: string; is_sub_account?: boolean; openapi_key_allowed?: boolean }; token?: { scopes?: unknown; expires_at?: string } } | null;
 }
 
 /** Routing uses the server's identity, including for site tokens supplied via WJX_TOKEN. */

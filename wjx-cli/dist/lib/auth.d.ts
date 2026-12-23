@@ -19,6 +19,8 @@ type CredentialOptions = {
     apiKey?: string;
     profile?: string;
 };
+/** Shown when an OpenAPI-only request has no usable key. A supplied key is still judged by the server. */
+export declare const FREE_EDITION_HINT = "\u6B64\u529F\u80FD\u57FA\u4E8E\u5F00\u653E\u63A5\u53E3\uFF08OpenAPI\uFF09\uFF0C\u514D\u8D39\u7248\u4E0D\u80FD\u4F7F\u7528 ApiKey\uFF0C\u8BF7\u6539\u7528 wjx agent \u547D\u4EE4\uFF0C\u6216\u5347\u7EA7\u540E\u4F7F\u7528\u3002";
 export declare function inspectApiKey(globalOpts: CredentialOptions): {
     profile: ResolvedProfile;
     credentials?: WjxCredentials;

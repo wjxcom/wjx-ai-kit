@@ -79,6 +79,7 @@ AI 主页是独立的纯展示内容，与表单/问卷创建互斥：
 
 - **api_key 未设置**：如果工具返回未配置错误，停止当前业务操作，不要继续调用创建、查询、导出等需要鉴权的工具；引导用户在 AI 工具的 MCP 配置中添加 `WJX_API_KEY` 环境变量
 - **api_key 错误或过期**：提醒用户重新获取 API Key，更新 MCP 配置后再继续原任务
+- **返回“您目前是免费版”**：免费版不能获取和使用 API Key，不要再引导重新获取。告诉用户改用个人访问令牌（安装 wjx-cli 后使用 `wjx agent mcp`），或升级后再使用本 MCP
 - **已返回 API Key 相关错误**：如果工具返回 `API Key is required`、`Invalid API Key`、`appkey error` 或类似鉴权错误，必须立刻向用户说明需要处理 API Key，并给出获取/更新 `WJX_API_KEY` 的下一步；不要只复述错误信息，也不要继续调用其他业务工具反复尝试
 - **base_url 与用户域名不符**：引导添加 `WJX_BASE_URL` 环境变量（如 `https://xxx.sojump.cn`）
 - **获取 API Key**：让用户访问 `https://<域名>/weixinlogin.aspx?redirecturl=%2Fnewwjx%2Fmanage%2Fuserinfo.aspx%3FshowApiKey%3D1`，微信扫码登录后复制 Key

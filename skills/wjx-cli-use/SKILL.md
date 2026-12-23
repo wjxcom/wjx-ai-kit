@@ -158,6 +158,7 @@ CLI 是你（AI）在后台执行的工具，**不要**在回复中展示命令�
 
 - `AUTH_REQUIRED` 或 `TOKEN_EXPIRED` 时引导当前用户在本机配置有效 AgentToken。`INSUFFICIENT_SCOPE` 表示令牌缺权限，先查看命令是否已自动切换。仍缺权限时，按该账号的业务需要补充授权。
 - OpenAPI 返回 `API Key is required`、`Invalid API Key` 或 `appkey error` 时，仅引导已确认的主账号在自己的站点获取或更新 ApiKey。子账号遇到 OpenAPI 专属任务，请主账号本人处理。
+- 返回“您目前是免费版”时，不要再引导获取或更新 ApiKey，免费版不能使用。改用 `wjx agent` 命令，没有对应命令的，告诉用户需要升级。
 
 ### 规则 6：OpenAPI 发布与提交答卷
 
@@ -290,7 +291,7 @@ npm link ./wjx-cli
 
 使用智能体 API 时，通过上文的令牌页创建 PAT，并在本机终端按 `wjx init` 的提示输入。非交互环境可设置 `WJX_TOKEN`。CLI 先取环境变量，再读取 `wjx init --token` 或 `wjx agent login --token` 保存的文件。可用 `WJX_AGENT_TOKEN_PATH` 切换令牌文件。
 
-仅当当前操作者已确认为主账号且任务需要 OpenAPI 时，才按下列步骤配置该主账号的企业 ApiKey。子账号跳过这部分。
+仅当当前操作者已确认为主账号且任务需要 OpenAPI 时，才按下列步骤配置该主账号的企业 ApiKey。子账号和免费版跳过这部分。
 
 **确定域名**：默认 `www.wjx.cn`。如果用户使用自定义域名（如 `xxx.sojump.cn`），替换下方链接中的域名。
 

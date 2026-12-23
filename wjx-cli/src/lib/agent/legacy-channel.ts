@@ -1,6 +1,6 @@
 import type { Command } from "commander";
 import type { WjxCredentials } from "wjx-api-sdk";
-import { inspectApiKey } from "../auth.js";
+import { FREE_EDITION_HINT, inspectApiKey } from "../auth.js";
 import { type CommandMetadata } from "../command-metadata.js";
 import { CliError } from "../errors.js";
 import { ensureConfirmation } from "../runtime/confirmation.js";
@@ -40,7 +40,7 @@ export async function routeLegacyCommand(
       return { channel: "openapi", credentials, warning };
     }
     throw new CliError("AUTH_ERROR", replacement ? agentTokenSetup({ profile: options.profile }).hint
-      : "此用法需要主账号的 ApiKey。子账号只能使用自己的 AgentToken。");
+      : "此用法需要主账号的 ApiKey。子账号只能使用自己的 AgentToken。" + FREE_EDITION_HINT);
   }
 
   // Avoid a capabilities round trip for simple Agent requests that succeed.
@@ -48,6 +48,10 @@ export async function routeLegacyCommand(
   let identity: ReturnType<typeof readCapabilities> | undefined;
   const capabilities = () => identity ??= readCapabilities(token);
   const canSwitch = async () => !!credentials && (await capabilities())?.account?.is_sub_account === false;
+  // After an Agent rejection, a key the server will not accept only hides the actual reason,
+  // such as a missing token scope. Keep the Agent error instead. Only the server can tell:
+  // account.plan follows Agent rules and must not be used here. Older servers omit the field.
+  const canFallBack = async () => await canSwitch() && (await capabilities())?.account?.openapi_key_allowed !== false;
   const openApi = (): LegacyRoute => {
     // A fallback must not turn a draft into an implicit publication.
     if ((metadata.path === "survey.create" || metadata.path === "survey.create-ai-page") && input.publish === undefined) {
@@ -58,7 +62,7 @@ export async function routeLegacyCommand(
 
   if (!replacement) {
     if (options.dryRun) return openApi();
-    if (!credentials) throw new CliError("AUTH_ERROR", "此用法需要主账号的 ApiKey。子账号只能使用自己的 AgentToken。");
+    if (!credentials) throw new CliError("AUTH_ERROR", "此用法需要主账号的 ApiKey。子账号只能使用自己的 AgentToken。" + FREE_EDITION_HINT);
     if (await canSwitch()) return openApi();
     throw new CliError("AUTH_ERROR", (await capabilities())?.account?.is_sub_account === true
       ? "子账号只能使用自己的 AgentToken。此用法需要 ApiKey，请由主账号处理。"
@@ -71,14 +75,14 @@ export async function routeLegacyCommand(
       ["survey.create", "survey.create-ai-page", "survey.update"].includes(metadata.path)) {
     const data = await capabilities();
     const scopes = data?.token?.scopes;
-    if (data?.account?.is_sub_account === false && Array.isArray(scopes) &&
+    if (await canFallBack() && Array.isArray(scopes) &&
         (!scopes.includes("survey:publish") || !scopes.includes("survey:write"))) return openApi();
   }
 
   const fallback = await executeLegacyAgent({
     command: metadata.path, input, options, streams: context.streams, token,
     siteBaseUrl: typeof context.profile?.baseUrl === "string" ? context.profile.baseUrl : undefined,
-    canSwitch: needsContentEdit ? async () => false : canSwitch,
+    canSwitch: needsContentEdit ? async () => false : canFallBack,
     confirm: async ({ outward, afterPreview, requireFresh } = {}) => {
       await ensureConfirmation({
         command: metadata.path,
