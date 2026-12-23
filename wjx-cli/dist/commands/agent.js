@@ -1,5 +1,5 @@
 import { CliErrorHandled } from "../lib/errors.js";
-import { findAgentCommandBinding } from "../lib/agent/bindings.js";
+import { findAgentCommandBinding, SETTINGS_READ_BLOCKS } from "../lib/agent/bindings.js";
 import { AgentInputError, AGENT_BASE_URL_ENV, DEFAULT_AGENT_BASE_URL } from "../lib/agent/client.js";
 import { AGENT_TOKEN_ENV, SUB_ACCOUNT_LOGIN_HINT } from "../lib/agent/credentials.js";
 import { errorEnvelope } from "../lib/agent/failures.js";
@@ -426,7 +426,7 @@ export function registerAgentCommands(program) {
         .command("get")
         .description("读取问卷设置块与发布、审核状态，回包的 versions 是修改设置、暂停、删除时的 if_match")
         .argument("<survey_id>", "问卷编号")
-        .option("--sections <list>", "要读取的块，逗号分隔。签到用 checkin；外观用 appearance,ai_theme（摘要见 appearance_display，空字段不代表网页无图）；自定义结果页用 custom_result。其他块有 publish_status、review_status、time、password、after_submit、answer_limits、submit_control、share_query、wechat、url_params 等")
+        .option("--sections <list>", `要读取的块，逗号分隔。签到用 checkin；外观用 appearance,ai_theme（摘要见 appearance_display，空字段不代表网页无图）；自定义结果页用 custom_result。全部块名：${SETTINGS_READ_BLOCKS.join("、")}。只传和问题相关的块；不认识的块名会被服务端拒绝并列出可用的块`)
         .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
         .action(async (surveyId, _opts, cmd) => {
         await runAgentOperationCommand(program, cmd, settingsGet, { survey_id: surveyId });

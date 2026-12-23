@@ -125,6 +125,12 @@ export const SETTINGS_BLOCKS = Object.freeze([
     "appearance", "share_images", "result_images", "informed_consent", "ai_theme", "custom_result",
 ]);
 /**
+ * Blocks accepted by survey_settings_get: the updatable blocks plus the two
+ * read-only status blocks. The command help lists all of them, so a caller
+ * does not have to guess a name the server rejects.
+ */
+export const SETTINGS_READ_BLOCKS = Object.freeze(["publish_status", "review_status", ...SETTINGS_BLOCKS]);
+/**
  * Read the settings request file: blocks to change plus an optional `if_match`
  * object, sent as the request body unchanged. The survey comes from the
  * command line; a different `survey_id` in the file is rejected.

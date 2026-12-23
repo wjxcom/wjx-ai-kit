@@ -48,6 +48,12 @@ export declare function readSurveyRequestFile(value: unknown): Record<string, un
  */
 export declare const SETTINGS_BLOCKS: readonly string[];
 /**
+ * Blocks accepted by survey_settings_get: the updatable blocks plus the two
+ * read-only status blocks. The command help lists all of them, so a caller
+ * does not have to guess a name the server rejects.
+ */
+export declare const SETTINGS_READ_BLOCKS: readonly string[];
+/**
  * Read the settings request file: blocks to change plus an optional `if_match`
  * object, sent as the request body unchanged. The survey comes from the
  * command line; a different `survey_id` in the file is rejected.

@@ -36,7 +36,7 @@ import {
   getAgentBaseUrl,
   toDryRunPlan,
 } from "../dist/lib/agent/client.js";
-import { AGENT_COMMAND_BINDINGS, SETTINGS_BLOCKS, findAgentBindingDrift } from "../dist/lib/agent/bindings.js";
+import { AGENT_COMMAND_BINDINGS, SETTINGS_BLOCKS, SETTINGS_READ_BLOCKS, findAgentBindingDrift } from "../dist/lib/agent/bindings.js";
 import { buildAgentMcpTools, createAgentMcpServer, envelopeToToolResult } from "../dist/lib/agent/mcp-server.js";
 import { MAX_BROWSER_CONFIRM_ATTEMPTS, runBrowserConfirmedWrite } from "../dist/lib/agent/browser-confirmation.js";
 import { confirmationHint } from "../dist/lib/agent/failures.js";
@@ -2399,6 +2399,23 @@ describe("wjx agent CLI", () => {
       assert.match(help.stdout, /失败时同样写到 stdout/);
       assert.match(help.stdout, /0 成功；2 需修正输入；3 需重新授权；4 可重试/);
       assert.match(help.stdout, /5 写入结果未知/);
+    });
+  });
+
+  test("settings get help lists every block the server accepts", async () => {
+    await withAgentFixture(envelope(), async ({ runAgent, fixture }) => {
+      const described = manifest.schemas.SurveySettingsGetInput.properties.sections.description;
+      assert.deepEqual([...SETTINGS_READ_BLOCKS].sort(), [...new Set([...SETTINGS_BLOCKS, "publish_status", "review_status"])].sort());
+      for (const block of SETTINGS_READ_BLOCKS) {
+        assert.ok(described.includes(block), `内置清单的说明里没有 ${block}`);
+      }
+      const help = await runAgent(["agent", "survey", "settings", "get", "--help"]);
+      assert.equal(help.exitCode, 0, help.stderr);
+      for (const block of SETTINGS_READ_BLOCKS) {
+        assert.match(help.stdout, new RegExp(`\\b${block}\\b`), `帮助里没有 ${block}`);
+      }
+      assert.match(help.stdout, /appearance_display/);
+      assert.equal(fixture.requests().length, 0, "help never calls the API");
     });
   });
 
