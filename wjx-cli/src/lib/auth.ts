@@ -75,6 +75,36 @@ type CredentialOptions = { apiKey?: string; profile?: string };
 /** Shown when an OpenAPI-only request has no usable key. A supplied key is still judged by the server. */
 export const FREE_EDITION_HINT = "此功能基于开放接口（OpenAPI），免费版不能使用 ApiKey，请改用 wjx agent 命令，或升级后使用。";
 
+/** How long the wording lookup may take before the original message is used. */
+const NO_API_KEY_LOOKUP_TIMEOUT_MS = 5_000;
+
+/**
+ * Wording for an OpenAPI-only request that has no key. A free-edition main account cannot obtain
+ * or use a key at all, so it gets that sentence alone (RPD 第 5 节的文案); every other account keeps
+ * the existing wording in `existing`. Only the server can tell: `account.plan` follows Agent rules
+ * (an enterprise main account without a company row shows as free edition while its key still works),
+ * so the free edition is decided by `openapi_key_allowed` together with `is_sub_account`.
+ *
+ * This runs on a path that is about to fail, so the lookup is one read, capped at
+ * `NO_API_KEY_LOOKUP_TIMEOUT_MS` and never retried: without a token, on any failure, or when the
+ * account cannot be identified the existing wording is returned unchanged.
+ */
+export async function noApiKeyMessage(token: string | undefined, existing: string): Promise<string> {
+  if (!token) return existing;
+  try {
+    const { executeAgentOperation, getAgentBaseUrl } = await import("./agent/client.js");
+    const { findAgentOperation, loadBundledAgentManifest } = await import("./agent/manifest.js");
+    const capabilities = findAgentOperation(loadBundledAgentManifest(), "capabilities_get");
+    if (!capabilities) return existing;
+    const { envelope } = await executeAgentOperation(capabilities, {}, {
+      token, baseUrl: getAgentBaseUrl(), timeoutMs: NO_API_KEY_LOOKUP_TIMEOUT_MS, maxRetries: 0,
+    });
+    const account = (envelope.data as { account?: { is_sub_account?: boolean; openapi_key_allowed?: boolean } } | null)?.account;
+    if (envelope.ok && account?.is_sub_account === false && account.openapi_key_allowed === false) return FREE_EDITION_HINT;
+  } catch { /* 查不到账号时保留原提示 */ }
+  return existing;
+}
+
 export function inspectApiKey(globalOpts: CredentialOptions): {
   profile: ResolvedProfile; credentials?: WjxCredentials; source?: string;
 } {
@@ -111,8 +141,10 @@ export async function getCredentials(globalOpts: CredentialOptions, supplied?: W
   if (problem) throw new CliError("AUTH_ERROR", problem);
   const credentials = supplied ?? inspectApiKey(globalOpts).credentials;
   if (!credentials) {
-    if (active.token) throw new CliError("AUTH_ERROR", "此功能仅支持主账号的 ApiKey。子账号只能使用自己的 AgentToken，请由主账号处理此操作。" + FREE_EDITION_HINT);
-    throw new CliError("AUTH_ERROR", "此功能需要主账号的 ApiKey。WJX_API_KEY 未设置，请使用 --api-key、WJX_API_KEY 或 wjx init --api-key 配置。" + FREE_EDITION_HINT);
+    const existing = (active.token
+      ? "此功能仅支持主账号的 ApiKey。子账号只能使用自己的 AgentToken，请由主账号处理此操作。"
+      : "此功能需要主账号的 ApiKey。WJX_API_KEY 未设置，请使用 --api-key、WJX_API_KEY 或 wjx init --api-key 配置。") + FREE_EDITION_HINT;
+    throw new CliError("AUTH_ERROR", await noApiKeyMessage(active.token, existing));
   }
   if (active.token) {
     const { fetchAgentAccount } = await import("./agent/credential-diagnostics.js");

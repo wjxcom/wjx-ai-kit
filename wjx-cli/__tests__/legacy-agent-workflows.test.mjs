@@ -236,10 +236,12 @@ test("settings map only supplied fields while retaining unmodified daily windows
     partner_limits: { per_api_joiner: null, block_after_passing: { passing_score: 75 } },
     if_match: { time: "vt", data_push: "vd", partner_limits: "vp" },
   });
+  const beforeRejected = f.requests().length;
   const rejected = await run(["--yes", "survey", "update-settings", "--vid", "42", "--msg_setting", '{"post_url_global":"https://example.test"}']);
   assert.equal(rejected.exitCode, 1);
   assert.match(JSON.parse(rejected.stderr).error.message, /主账号.*ApiKey/);
-  assert.equal(f.requests().length, 2);
+  // 没有 ApiKey：只读一次账号能力选文案，没有发出开放接口请求
+  assert.deepEqual(f.requests().slice(beforeRejected).map(r => `${r.method} ${r.path.split("?")[0]}`), ["GET /agent/v1/capabilities"]);
 });
 
 test("the legacy exam timer checks applicability and carries the time version on the write", async (t) => {

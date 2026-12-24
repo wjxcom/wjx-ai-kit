@@ -8,6 +8,21 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
+/**
+ * A Bash that actually starts. On Windows the default Git install can be missing or
+ * be a leftover launcher whose usr/bin/bash.exe is gone, so also try the Git on PATH.
+ * WSL's bash.exe is not a candidate: it does not see Windows paths the same way.
+ */
+function findBash() {
+  const candidates = ["bash"];
+  if (process.platform === "win32") {
+    candidates[0] = resolve(process.env.ProgramFiles || "C:/Program Files", "Git/bin/bash.exe");
+    const git = spawnSync("git", ["--exec-path"], { encoding: "utf8" });
+    if (git.status === 0) candidates.push(resolve(git.stdout.trim(), "../../../bin/bash.exe"));
+  }
+  return candidates.find((bash) => spawnSync(bash, ["-c", "exit 0"]).status === 0);
+}
+
 test("core skill installer fails closed when wjx version probing fails", async () => {
   const source = await readFile(resolve(ROOT, "..", "wjx-skills", "wjx-cli-use", "setup.sh"), "utf8");
   assert.match(source, /if ! WJX_VERSION=/);
@@ -48,8 +63,8 @@ test("shell installer distinguishes stale PATH from a missing runtime", async ()
 });
 
 test("core setup checks Agent support, accepts a saved or environment token and never asks for a key", async (t) => {
-  const bash = process.platform === "win32" ? resolve(process.env.ProgramFiles || "C:/Program Files", "Git/bin/bash.exe") : "bash";
-  if (spawnSync(bash, ["--version"]).error?.code === "ENOENT") return t.skip("requires Bash");
+  const bash = findBash();
+  if (!bash) return t.skip("requires Bash");
   const dir = await mkdtemp(resolve(tmpdir(), "wjx-setup-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   for (const name of ["skills/wjx-cli-use/SKILL.md", ".claude/skills/wjx-cli-use/SKILL.md", ".claude/agents/wjx-cli-expert.md"]) {

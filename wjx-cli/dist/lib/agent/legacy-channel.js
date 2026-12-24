@@ -1,4 +1,4 @@
-import { FREE_EDITION_HINT, inspectApiKey } from "../auth.js";
+import { FREE_EDITION_HINT, inspectApiKey, noApiKeyMessage } from "../auth.js";
 import { CliError } from "../errors.js";
 import { ensureConfirmation } from "../runtime/confirmation.js";
 import { agentTokenSetup, resolveAgentToken, savedTokenProblem } from "./credentials.js";
@@ -48,8 +48,9 @@ export async function routeLegacyCommand(metadata, input, options, context) {
     if (!replacement) {
         if (options.dryRun)
             return openApi();
-        if (!credentials)
-            throw new CliError("AUTH_ERROR", "此用法需要主账号的 ApiKey。子账号只能使用自己的 AgentToken。" + FREE_EDITION_HINT);
+        if (!credentials) {
+            throw new CliError("AUTH_ERROR", await noApiKeyMessage(token, "此用法需要主账号的 ApiKey。子账号只能使用自己的 AgentToken。" + FREE_EDITION_HINT));
+        }
         if (await canSwitch())
             return openApi();
         throw new CliError("AUTH_ERROR", (await capabilities())?.account?.is_sub_account === true

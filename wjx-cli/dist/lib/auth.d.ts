@@ -21,6 +21,18 @@ type CredentialOptions = {
 };
 /** Shown when an OpenAPI-only request has no usable key. A supplied key is still judged by the server. */
 export declare const FREE_EDITION_HINT = "\u6B64\u529F\u80FD\u57FA\u4E8E\u5F00\u653E\u63A5\u53E3\uFF08OpenAPI\uFF09\uFF0C\u514D\u8D39\u7248\u4E0D\u80FD\u4F7F\u7528 ApiKey\uFF0C\u8BF7\u6539\u7528 wjx agent \u547D\u4EE4\uFF0C\u6216\u5347\u7EA7\u540E\u4F7F\u7528\u3002";
+/**
+ * Wording for an OpenAPI-only request that has no key. A free-edition main account cannot obtain
+ * or use a key at all, so it gets that sentence alone (RPD 第 5 节的文案); every other account keeps
+ * the existing wording in `existing`. Only the server can tell: `account.plan` follows Agent rules
+ * (an enterprise main account without a company row shows as free edition while its key still works),
+ * so the free edition is decided by `openapi_key_allowed` together with `is_sub_account`.
+ *
+ * This runs on a path that is about to fail, so the lookup is one read, capped at
+ * `NO_API_KEY_LOOKUP_TIMEOUT_MS` and never retried: without a token, on any failure, or when the
+ * account cannot be identified the existing wording is returned unchanged.
+ */
+export declare function noApiKeyMessage(token: string | undefined, existing: string): Promise<string>;
 export declare function inspectApiKey(globalOpts: CredentialOptions): {
     profile: ResolvedProfile;
     credentials?: WjxCredentials;

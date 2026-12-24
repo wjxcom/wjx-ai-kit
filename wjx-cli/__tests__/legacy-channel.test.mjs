@@ -118,18 +118,69 @@ test("OpenAPI-only requests tell free edition users what to do, and a server rej
   t.after(() => fixture.close());
   for (const pat of ["", token]) {
     for (const args of [["response", "query", "--vid", "42"], ["survey", "list", "--status", "4"]]) {
+      const before = fixture.requests().length;
       const missing = await fixture.run(args, { env: { WJX_API_KEY: "", WJX_TOKEN: pat } });
       const { error } = JSON.parse(missing.stderr);
       assert.equal(error.code, "AUTH_ERROR", missing.stderr);
       assert.match(error.message, /此功能基于开放接口（OpenAPI），免费版不能使用 ApiKey，请改用 wjx agent 命令/);
+      // 有令牌时为选文案读一次账号能力；没有令牌不读。两种情况都不发开放接口请求
+      const added = fixture.requests().slice(before).map(r => `${r.method} ${r.path.split("?")[0]}`);
+      assert.deepEqual(added, pat ? ["GET /agent/v1/capabilities"] : [], args.join(" "));
     }
   }
-  assert.equal(fixture.requests().length, 0);
   for (const pat of ["", token]) {
     const denied = await fixture.run(["response", "query", "--vid", "42"], { env: { WJX_API_KEY: apiKey, WJX_TOKEN: pat } });
     assert.equal(denied.exitCode, 1);
     assert.equal(JSON.parse(denied.stderr).error.message, rejected);
   }
+});
+
+test("without a key the wording follows the account behind the token", async (t) => {
+  const prd = "此功能基于开放接口（OpenAPI），免费版不能使用 ApiKey，请改用 wjx agent 命令，或升级后使用。";
+  const openApiOnly = [
+    ["response", "query", "--vid", "42"],
+    ["survey", "list", "--status", "4"],
+    ["response", "submit", "--vid", "42", "--inputcosttime", "30", "--submitdata", "1$男"],
+    ["response", "submit-template", "--vid", "42"],
+    ["api", "--service", "default", "--action", "1000002"],
+  ];
+  const accounts = {
+    free: { reported: { plan: "免费版", is_sub_account: false, openapi_key_allowed: false }, wording: prd },
+    sub: { reported: { plan: "旗舰版", is_sub_account: true, openapi_key_allowed: false }, wording: /子账号只能使用自己的 AgentToken/ },
+    pro: { reported: { plan: "专业版", is_sub_account: false, openapi_key_allowed: true }, wording: /主账号的 ApiKey/ },
+    // 旧服务端没有 openapi_key_allowed：不能由 plan 推断，保留原提示
+    old: { reported: { plan: "免费版", is_sub_account: false }, wording: /主账号的 ApiKey/ },
+  };
+  for (const [name, { reported, wording }] of Object.entries(accounts)) {
+    const fixture = await startFixture({ response: ({ request }) => request.path.startsWith("/agent/")
+      ? { ok: true, code: "OK", data: { account: reported, token: { scopes: ["account:read"] } } }
+      : { result: false, errormsg: "openapi fixture" } });
+    try {
+      for (const args of openApiOnly) {
+        const before = fixture.requests().length;
+        const result = await fixture.run(args, { env: { WJX_API_KEY: "", WJX_TOKEN: token } });
+        const { error } = JSON.parse(result.stderr);
+        const label = name + " " + args.join(" ");
+        assert.equal(error.code, "AUTH_ERROR", label);
+        if (typeof wording === "string") assert.equal(error.message, wording, label);
+        else assert.match(error.message, wording, label);
+        // 只读一次账号能力选文案，没有发出开放接口请求
+        assert.deepEqual(fixture.requests().slice(before).map(r => `${r.method} ${r.path.split("?")[0]}`), ["GET /agent/v1/capabilities"], label);
+      }
+    } finally {
+      await fixture.close();
+    }
+  }
+  // 查不到账号时保留原提示，不让报错路径卡住；没有令牌时不读账号
+  const down = await startFixture({ response: () => ({ ok: false, code: "SERVICE_UNAVAILABLE", retryable: true, message: "暂时不可用" }) });
+  t.after(() => down.close());
+  const unreachable = await down.run(["response", "query", "--vid", "42"], { env: { WJX_API_KEY: "", WJX_TOKEN: token } });
+  assert.equal(JSON.parse(unreachable.stderr).error.code, "AUTH_ERROR");
+  assert.match(JSON.parse(unreachable.stderr).error.message, /主账号的 ApiKey/);
+  assert.equal(down.requests().length, 1, "查不到就停，不重试");
+  const none = await down.run(["response", "query", "--vid", "42"], { env: { WJX_API_KEY: "", WJX_TOKEN: "" } });
+  assert.match(JSON.parse(none.stderr).error.message, /WJX_API_KEY 未设置/);
+  assert.equal(down.requests().length, 1, "没有令牌不读账号");
 });
 
 test("an account whose keys are rejected keeps the Agent error instead of switching", async (t) => {
@@ -226,10 +277,13 @@ test("a PAT cannot replace a tenant credential or authorize OpenAPI-only command
   }
   const profiles = join(fixture.tempDir, "profiles.json");
   await writeFile(profiles, JSON.stringify({ version: 1, profiles: { tenant: { credentialRef: "UNSET_ROUTING_TEST" } } }));
+  const beforeSelected = fixture.requests().length;
   const selected = await fixture.run(["--profile", "tenant", "survey", "list"], { env: { WJX_PROFILES_PATH: profiles, WJX_CREDENTIAL_UNSET_ROUTING_TEST: "" } });
   assert.equal(selected.exitCode, 1);
   assert.match(selected.stderr, /WJX_CREDENTIAL_UNSET_ROUTING_TEST/);
-  assert.equal(fixture.requests().length, 0);
+  assert.equal(fixture.requests().length, beforeSelected, "凭据引用没配好时直接报错，不读账号");
+  // 没有 ApiKey 的命令只读账号能力选文案，没有发出任何开放接口请求
+  assert.ok(fixture.requests().every(r => r.method === "GET" && r.path.startsWith("/agent/v1/capabilities")));
 });
 
 test("PAT-backed shortcuts preserve successful responses and the complete upload sequence", async (t) => {
@@ -381,9 +435,9 @@ test("a username condition survives deletion and never falls back for a sub-acco
   t.after(() => fixture.close());
   const args = ["--yes", "--non-interactive", "survey", "delete", "--vid", "42", "--username", "owner"];
   assert.equal((await fixture.run(args, { env: { WJX_API_KEY: "" } })).exitCode, 1);
-  assert.equal(fixture.requests().length, 0);
+  assert.deepEqual(fixture.requests().map(r => r.path), ["/agent/v1/capabilities"], "没有 ApiKey：只读账号能力选文案");
   assert.equal((await fixture.run(args)).exitCode, 1);
-  assert.deepEqual(fixture.requests().map(r => r.path), ["/agent/v1/capabilities"]);
+  assert.deepEqual(fixture.requests().map(r => r.path), ["/agent/v1/capabilities", "/agent/v1/capabilities"]);
   sub = false;
   const mismatch = await fixture.run(args);
   assert.equal(mismatch.exitCode, 1);
@@ -420,7 +474,7 @@ test("company defaults use their own snapshot and push nulls retain OpenAPI valu
   const global = [...args, "--sojumpparm_setting", '{"global_set":true,"join_limit":2}'];
   const refused = await fixture.run(global, { env: { WJX_API_KEY: "" } });
   assert.equal(refused.exitCode, 1);
-  assert.equal(fixture.requests().length, 0);
+  assert.deepEqual(fixture.requests().map(r => r.path), ["/agent/v1/capabilities"], "没有 ApiKey：只读账号能力选文案");
   const changed = await fixture.run(global);
   assert.equal(changed.exitCode, 0, changed.stderr);
   assert.deepEqual(JSON.parse(writes[0].sojumpparm_setting), { ...company, global_set: true, join_limit: 2 });

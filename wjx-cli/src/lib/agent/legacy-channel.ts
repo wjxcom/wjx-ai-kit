@@ -1,6 +1,6 @@
 import type { Command } from "commander";
 import type { WjxCredentials } from "wjx-api-sdk";
-import { FREE_EDITION_HINT, inspectApiKey } from "../auth.js";
+import { FREE_EDITION_HINT, inspectApiKey, noApiKeyMessage } from "../auth.js";
 import { type CommandMetadata } from "../command-metadata.js";
 import { CliError } from "../errors.js";
 import { ensureConfirmation } from "../runtime/confirmation.js";
@@ -62,7 +62,9 @@ export async function routeLegacyCommand(
 
   if (!replacement) {
     if (options.dryRun) return openApi();
-    if (!credentials) throw new CliError("AUTH_ERROR", "此用法需要主账号的 ApiKey。子账号只能使用自己的 AgentToken。" + FREE_EDITION_HINT);
+    if (!credentials) {
+      throw new CliError("AUTH_ERROR", await noApiKeyMessage(token, "此用法需要主账号的 ApiKey。子账号只能使用自己的 AgentToken。" + FREE_EDITION_HINT));
+    }
     if (await canSwitch()) return openApi();
     throw new CliError("AUTH_ERROR", (await capabilities())?.account?.is_sub_account === true
       ? "子账号只能使用自己的 AgentToken。此用法需要 ApiKey，请由主账号处理。"
