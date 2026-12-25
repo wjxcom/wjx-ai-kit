@@ -8,3 +8,6 @@
 # Bash installers must run directly under Git Bash as well as on Unix.
 /wjx-skills/wjx-cli-use/setup.sh text eol=lf
 /skills/wjx-cli-use/setup.sh text eol=lf
+# Compilers and export scripts write LF; keep tracked build output the same on every platform.
+/wjx-*/dist/** text eol=lf
+/wjx-*/manifest/** text eol=lf
