@@ -1,4 +1,4 @@
-import { CliError } from "../errors.js";
+import { CliError, isCompanyMismatch } from "../errors.js";
 import { AgentInputError } from "./client.js";
 import { agentTokenSetup, savedTokenProblem } from "./credentials.js";
 import { localEnvelope } from "./envelope.js";
@@ -78,6 +78,14 @@ export function errorEnvelope(error, options = {}) {
             message: `${error.message}${suffix}`,
             writeState,
             nextActions: [{ type: "stop", hint: "本地策略禁止执行该命令，向用户说明原因。" }],
+        });
+    }
+    if (isCompanyMismatch(error)) {
+        return localEnvelope({
+            code: "COMPANY_MISMATCH",
+            message: error.message,
+            writeState,
+            nextActions: [{ type: "ask_user", hint: "向用户说明两项凭据不属于同一企业，由用户决定更换哪一项；不要自行删除或替换凭据。" }],
         });
     }
     return localEnvelope({

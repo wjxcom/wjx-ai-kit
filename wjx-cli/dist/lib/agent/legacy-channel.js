@@ -1,4 +1,4 @@
-import { FREE_EDITION_HINT, inspectApiKey, noApiKeyMessage } from "../auth.js";
+import { bindTokenCompany, ENTERPRISE_ONLY_HINT, inspectApiKey, noApiKeyMessage } from "../auth.js";
 import { CliError } from "../errors.js";
 import { ensureConfirmation } from "../runtime/confirmation.js";
 import { agentTokenSetup, resolveAgentToken, savedTokenProblem } from "./credentials.js";
@@ -27,7 +27,7 @@ export async function routeLegacyCommand(metadata, input, options, context) {
             return { channel: "openapi", credentials, warning };
         }
         throw new CliError("AUTH_ERROR", replacement ? agentTokenSetup({ profile: options.profile }).hint
-            : "此用法需要主账号的 ApiKey。子账号只能使用自己的 AgentToken。" + FREE_EDITION_HINT);
+            : "此用法需要主账号的 ApiKey。子账号只能使用自己的 AgentToken。" + ENTERPRISE_ONLY_HINT);
     }
     // Avoid a capabilities round trip for simple Agent requests that succeed.
     const { readCapabilities } = await import("./credential-diagnostics.js");
@@ -38,18 +38,25 @@ export async function routeLegacyCommand(metadata, input, options, context) {
     // such as a missing token scope. Keep the Agent error instead. Only the server can tell:
     // account.plan follows Agent rules and must not be used here. Older servers omit the field.
     const canFallBack = async () => await canSwitch() && (await capabilities())?.account?.openapi_key_allowed !== false;
-    const openApi = () => {
+    let rejected = undefined;
+    const openApi = async () => {
         // A fallback must not turn a draft into an implicit publication.
         if ((metadata.path === "survey.create" || metadata.path === "survey.create-ai-page") && input.publish === undefined) {
             input.publish = false;
         }
-        return { channel: "openapi", credentials, switched: true };
+        // A dry run stays offline. Otherwise the identity was already read to allow the switch.
+        const account = options.dryRun || context.credentials ? undefined : (await capabilities())?.account;
+        return {
+            channel: "openapi", switched: true,
+            credentials: credentials && bindTokenCompany(credentials, account, options),
+            ...(rejected ? { agentError: { code: rejected.code, message: rejected.message, request_id: rejected.request_id, next_actions: rejected.next_actions } } : {}),
+        };
     };
     if (!replacement) {
         if (options.dryRun)
             return openApi();
         if (!credentials) {
-            throw new CliError("AUTH_ERROR", await noApiKeyMessage(token, "此用法需要主账号的 ApiKey。子账号只能使用自己的 AgentToken。" + FREE_EDITION_HINT));
+            throw new CliError("AUTH_ERROR", await noApiKeyMessage(token, "此用法需要主账号的 ApiKey。子账号只能使用自己的 AgentToken。" + ENTERPRISE_ONLY_HINT));
         }
         if (await canSwitch())
             return openApi();
@@ -70,7 +77,12 @@ export async function routeLegacyCommand(metadata, input, options, context) {
     const fallback = await executeLegacyAgent({
         command: metadata.path, input, options, streams: context.streams, token,
         siteBaseUrl: typeof context.profile?.baseUrl === "string" ? context.profile.baseUrl : undefined,
-        canSwitch: needsContentEdit ? async () => false : canFallBack,
+        canSwitch: async (envelope) => {
+            if (needsContentEdit || !await canFallBack())
+                return false;
+            rejected = envelope;
+            return true;
+        },
         confirm: async ({ outward, afterPreview, requireFresh } = {}) => {
             await ensureConfirmation({
                 command: metadata.path,

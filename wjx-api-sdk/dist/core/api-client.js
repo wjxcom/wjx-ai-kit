@@ -67,11 +67,15 @@ function normalizeCredentials(credentials) {
     const clientIp = typeof credentials.clientIp === "string" && credentials.clientIp.trim()
         ? credentials.clientIp.trim()
         : undefined;
+    const companyId = typeof credentials.companyId === "string" && credentials.companyId.trim()
+        ? credentials.companyId.trim()
+        : undefined;
     return {
         apiKey,
         ...(baseUrl ? { baseUrl } : {}),
         ...(corpId ? { corpId } : {}),
         ...(clientIp ? { clientIp } : {}),
+        ...(companyId ? { companyId } : {}),
     };
 }
 function resolveBaseUrl(explicit, credentialBaseUrl) {
@@ -161,6 +165,9 @@ async function _callApi(baseUrl, params, opts = {}) {
                 }
                 if (credentials.clientIp) {
                     headers["X-Forwarded-For"] = credentials.clientIp;
+                }
+                if (credentials.companyId) {
+                    headers["X-WJX-Company-Id"] = credentials.companyId;
                 }
                 const response = await Promise.race([
                     fetchImpl(url, {

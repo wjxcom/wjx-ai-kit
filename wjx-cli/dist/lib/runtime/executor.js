@@ -58,6 +58,7 @@ function verificationErrorDetails(verified) {
 }
 /** Internal facade used by migrated commands; it has no public protocol of its own. */
 export async function executeRuntimeCommand(program, actionCommand, spec) {
+    let agentError;
     try {
         const merged = getMerged(actionCommand);
         const normalized = normalizeInput({ values: merged });
@@ -74,6 +75,7 @@ export async function executeRuntimeCommand(program, actionCommand, spec) {
         const route = await routeLegacyCommand(metadata, routedInput, program.opts(), context);
         if (route.handled)
             return;
+        agentError = route.agentError;
         const plans = spec.buildPlans(routedInput, { apiUrl: getProfileApiUrl(context.profile) });
         if (program.opts().dryRun) {
             const dryRun = renderDryRun(plans);
@@ -165,7 +167,7 @@ export async function executeRuntimeCommand(program, actionCommand, spec) {
             context.streams.stderr.write(`${route.warning}\n`);
     }
     catch (error) {
-        handleError(error);
+        handleError(error, agentError && { agent_error: agentError });
     }
 }
 /**
@@ -176,6 +178,7 @@ export async function executeRuntimeCommand(program, actionCommand, spec) {
  * while auth, dry-run, confirmation, transport and output remain centralized.
  */
 export async function executeRuntimeAction(program, actionCommand, sdkFn, buildInput, options = {}) {
+    let agentError;
     try {
         const merged = getMerged(actionCommand);
         const input = buildInput(merged);
@@ -204,6 +207,7 @@ export async function executeRuntimeAction(program, actionCommand, sdkFn, buildI
         const route = await routeLegacyCommand(metadata, routedInput, globalOpts, context);
         if (route.handled)
             return;
+        agentError = route.agentError;
         const creds = globalOpts.dryRun ? undefined : applyProfileCredentials(route.credentials ?? await getCredentials(globalOpts, context.credentials), context.profile);
         const warning = route.warning ?? options.deprecationWarning;
         await ensureConfirmation({
@@ -304,7 +308,7 @@ export async function executeRuntimeAction(program, actionCommand, sdkFn, buildI
         formatOutput(verified === undefined ? output : appendVerification(output, verified), globalOpts, route.switched ? route.channel : undefined);
     }
     catch (error) {
-        handleError(error);
+        handleError(error, agentError && { agent_error: agentError });
     }
 }
 /** Run a pure/local command through the same output and error boundary. */

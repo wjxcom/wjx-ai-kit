@@ -5,6 +5,8 @@ export interface WjxCredentials {
     baseUrl?: string;
     /** Optional enterprise id carried by profile-aware callers. */
     corpId?: string;
+    /** Company the key is expected to belong to; the server refuses a key of any other company. */
+    companyId?: string;
 }
 export interface WjxApiSuccess<T = unknown> {
     result: true;
@@ -16,6 +18,8 @@ export interface WjxApiFailure {
     errormsg: string;
     errorcode?: number | string;
     data?: unknown;
+    /** Structured rejection details, such as `{ code: "COMPANY_MISMATCH" }`. */
+    errors?: unknown;
     traceid?: string;
 }
 export type WjxApiResponse<T = unknown> = WjxApiSuccess<T> | WjxApiFailure;

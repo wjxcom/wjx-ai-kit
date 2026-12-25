@@ -126,10 +126,20 @@ function isRetryableTransportError(err: unknown): boolean {
 
 /**
  * Central error handler. Classifies the error and writes one stderr envelope.
+ * `context` adds what happened before the failing request, such as the reason for changing channels.
  */
-export function handleError(err: unknown): never {
+export function handleError(err: unknown, context?: ErrorDetails): never {
   const cliErr = classifyError(err);
-  stderrJson(cliErr.code, cliErr.message, cliErr.details);
+  stderrJson(cliErr.code, cliErr.message, { ...cliErr.details, ...context });
+}
+
+/** The server refused the request because the ApiKey and the token belong to different companies. */
+export function rejectedForCompany(response: { errors?: unknown }): boolean {
+  return (response.errors as { code?: unknown } | null | undefined)?.code === "COMPANY_MISMATCH";
+}
+
+export function isCompanyMismatch(error: unknown): error is CliError & { details: { reason: "COMPANY_MISMATCH" } } {
+  return error instanceof CliError && error.details?.reason === "COMPANY_MISMATCH";
 }
 
 /** Convert a WJX response failure without dropping upstream diagnostics. */
@@ -152,6 +162,9 @@ export function ensureApiSuccess<T>(response: WjxApiResponse<T>): asserts respon
       if (data[key] !== undefined) details[key] = data[key];
     }
     if (Array.isArray(data.diagnostics)) details.diagnostics = data.diagnostics.slice(0, 50);
+  }
+  if (rejectedForCompany(failure)) {
+    throw new CliError("AUTH_ERROR", failure.errormsg || "ApiKey 与个人访问令牌不属于同一企业", { ...details, reason: "COMPANY_MISMATCH" });
   }
   const upgrade = detectUpgradeRequirement(failure.errorcode, failure.data);
   if (upgrade) {

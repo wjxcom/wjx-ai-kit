@@ -1,7 +1,7 @@
 import type { Command } from "commander";
 import { WjxAmbiguousOutcomeError, type WjxCredentials, type WjxApiResponse, type RequestOverrides } from "wjx-api-sdk";
 import { applyProfileCredentials, applyProfileDefaults, getCredentials, getProfileApiUrl, getProfileBaseUrl } from "../auth.js";
-import { CliError, ensureApiSuccess, handleError } from "../errors.js";
+import { CliError, ensureApiSuccess, handleError, type ErrorDetails } from "../errors.js";
 import { formatOutput } from "../output.js";
 import { createCapturingFetch, getMerged, redactCapturedRequest } from "../command-helpers.js";
 import { normalizeInput } from "./input.js";
@@ -147,6 +147,7 @@ export async function executeRuntimeCommand(
   actionCommand: Command,
   spec: RuntimeCommandSpec,
 ): Promise<void> {
+  let agentError: ErrorDetails | undefined;
   try {
     const merged = getMerged(actionCommand);
     const normalized = normalizeInput({ values: merged });
@@ -162,6 +163,7 @@ export async function executeRuntimeCommand(
     const metadata = getCommandMetadata(command, routedInput);
     const route = await routeLegacyCommand(metadata, routedInput, program.opts(), context);
     if (route.handled) return;
+    agentError = route.agentError;
     const plans = spec.buildPlans(routedInput, { apiUrl: getProfileApiUrl(context.profile) });
 
     if (program.opts().dryRun) {
@@ -263,7 +265,7 @@ export async function executeRuntimeCommand(
     formatOutput(verified === undefined ? output : appendVerification(output, verified), program.opts(), route.switched ? route.channel : undefined);
     if (route.warning) context.streams.stderr.write(`${route.warning}\n`);
   } catch (error) {
-    handleError(error);
+    handleError(error, agentError && { agent_error: agentError });
   }
 }
 
@@ -281,6 +283,7 @@ export async function executeRuntimeAction(
   buildInput: (merged: Record<string, unknown>) => Record<string, unknown>,
   options: RuntimeActionOptions = {},
 ): Promise<void> {
+  let agentError: ErrorDetails | undefined;
   try {
     const merged = getMerged(actionCommand);
     const input = buildInput(merged);
@@ -310,6 +313,7 @@ export async function executeRuntimeAction(
     const metadata = getCommandMetadata(command, routedInput);
     const route = await routeLegacyCommand(metadata, routedInput, globalOpts, context);
     if (route.handled) return;
+    agentError = route.agentError;
     const creds = globalOpts.dryRun ? undefined : applyProfileCredentials(
       route.credentials ?? await getCredentials(globalOpts, context.credentials), context.profile,
     );
@@ -423,7 +427,7 @@ export async function executeRuntimeAction(
     if (warning) context.streams.stderr.write(`${warning}\n`);
     formatOutput(verified === undefined ? output : appendVerification(output, verified), globalOpts, route.switched ? route.channel : undefined);
   } catch (error) {
-    handleError(error);
+    handleError(error, agentError && { agent_error: agentError });
   }
 }
 

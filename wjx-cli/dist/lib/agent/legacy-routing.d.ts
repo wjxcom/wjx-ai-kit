@@ -1,5 +1,6 @@
 import { type OutputOpts } from "../output.js";
 import type { RuntimeStreams } from "../runtime/streams.js";
+import { type AgentEnvelope } from "./envelope.js";
 type Fields = Record<string, unknown>;
 /** Cross-check an explicit JSONL title after an OpenAPI write. Never replay the update. */
 export declare function checkAgentSurveyTitle(surveyId: string, title: string): Promise<string | undefined>;
@@ -16,7 +17,7 @@ interface Execution {
         yes?: boolean;
     };
     streams: RuntimeStreams;
-    canSwitch: () => Promise<boolean>;
+    canSwitch: (rejected: AgentEnvelope) => Promise<boolean>;
     confirm: (request?: {
         outward?: boolean;
         afterPreview?: boolean;

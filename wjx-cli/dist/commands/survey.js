@@ -3,7 +3,7 @@ import { parseRuleRemovals } from "../lib/agent/rule-removal.js";
 import { SUB_ACCOUNT_LOGIN_HINT } from "../lib/agent/credentials.js";
 import { createSurveyByJson, updateSurveyByJson, prepareSurveyDslJson, surveyLogicReadOptions, validateSurveyLogicTargets, verifySurveyJsonUpdate, createAiPage, updateAiPage, AI_PAGE_MAX_HTML_LENGTH, AI_PAGE_PAGE_TYPES, CREATABLE_SURVEY_ATYPES, getSurvey, listSurveys, updateSurveyStatus, getSurveySettings, updateSurveySettings, deleteSurvey, getQuestionTags, getTagDetails, clearRecycleBin, uploadFile, buildSurveyUrl, buildPreviewUrl, getShortLink, getWjxShortLinkUrl, MAX_JSONL_SIZE, preflightJsonl, parseJsonl, jsonToSurvey, extractJsonlQuestionTypeExpectations, getJsonlQuestionTypeCode, Action, } from "wjx-api-sdk";
 import { enrichSurveyListOutput, formatOutput } from "../lib/output.js";
-import { CliError, ensureApiSuccess, handleError } from "../lib/errors.js";
+import { CliError, ensureApiSuccess, handleError, rejectedForCompany } from "../lib/errors.js";
 import { getProfileBaseUrl } from "../lib/auth.js";
 import { resolveProfile } from "../lib/profiles.js";
 import { strictInt, requireField, requirePositiveInt, requireEnum, getMerged, ensureJsonObject, ensureStringArray } from "../lib/command-helpers.js";
@@ -762,6 +762,8 @@ export function registerSurveyCommands(program) {
             preRead: async (input, credentials, requestOptions) => {
                 const current = await getSurvey({ vid: input.vid, get_questions: false, get_items: false, showtitle: true, nocache: 1 }, credentials, undefined, requestOptions);
                 if (current.result !== true) {
+                    if (rejectedForCompany(current))
+                        ensureApiSuccess(current);
                     const details = [current.errormsg, current.errorcode, current.traceid]
                         .filter((value) => value !== undefined && value !== null && String(value).trim())
                         .map(String)

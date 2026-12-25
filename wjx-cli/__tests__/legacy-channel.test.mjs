@@ -110,8 +110,8 @@ test("a main account uses its key only for an unsupported request or a missing A
   }
 });
 
-test("OpenAPI-only requests tell free edition users what to do, and a server rejection is shown verbatim", async (t) => {
-  const rejected = "ApiKey主要用于基于OpenApi的接口调用，您目前是免费版，请改用个人访问令牌（智能体 API），或升级后使用";
+test("OpenAPI-only requests tell accounts without key access what to do, and a server rejection is shown verbatim", async (t) => {
+  const rejected = "ApiKey主要用于基于OpenApi的接口调用，只有企业版能使用，您目前是专业版。请改用个人访问令牌（智能体 API），或升级到企业版";
   const fixture = await startFixture({ response: ({ request }) => request.path.startsWith("/agent/")
     ? { ok: true, code: "OK", data: { account: { plan: "免费版", is_sub_account: false }, token: { scopes: ["account:read"] } } }
     : { result: false, errormsg: rejected } });
@@ -122,7 +122,7 @@ test("OpenAPI-only requests tell free edition users what to do, and a server rej
       const missing = await fixture.run(args, { env: { WJX_API_KEY: "", WJX_TOKEN: pat } });
       const { error } = JSON.parse(missing.stderr);
       assert.equal(error.code, "AUTH_ERROR", missing.stderr);
-      assert.match(error.message, /此功能基于开放接口（OpenAPI），免费版不能使用 ApiKey，请改用 wjx agent 命令/);
+      assert.match(error.message, /此功能基于开放接口（OpenAPI），只有企业版能使用 ApiKey。免费版、专业版请改用 wjx agent 命令/);
       // 有令牌时为选文案读一次账号能力；没有令牌不读。两种情况都不发开放接口请求
       const added = fixture.requests().slice(before).map(r => `${r.method} ${r.path.split("?")[0]}`);
       assert.deepEqual(added, pat ? ["GET /agent/v1/capabilities"] : [], args.join(" "));
@@ -136,7 +136,7 @@ test("OpenAPI-only requests tell free edition users what to do, and a server rej
 });
 
 test("without a key the wording follows the account behind the token", async (t) => {
-  const prd = "此功能基于开放接口（OpenAPI），免费版不能使用 ApiKey，请改用 wjx agent 命令，或升级后使用。";
+  const enterpriseOnly = "此功能基于开放接口（OpenAPI），只有企业版能使用 ApiKey。免费版、专业版请改用 wjx agent 命令，或升级到企业版后使用。";
   const openApiOnly = [
     ["response", "query", "--vid", "42"],
     ["survey", "list", "--status", "4"],
@@ -145,9 +145,10 @@ test("without a key the wording follows the account behind the token", async (t)
     ["api", "--service", "default", "--action", "1000002"],
   ];
   const accounts = {
-    free: { reported: { plan: "免费版", is_sub_account: false, openapi_key_allowed: false }, wording: prd },
+    free: { reported: { plan: "免费版", is_sub_account: false, openapi_key_allowed: false }, wording: enterpriseOnly },
+    pro: { reported: { plan: "专业版", is_sub_account: false, openapi_key_allowed: false }, wording: enterpriseOnly },
     sub: { reported: { plan: "旗舰版", is_sub_account: true, openapi_key_allowed: false }, wording: /子账号只能使用自己的 AgentToken/ },
-    pro: { reported: { plan: "专业版", is_sub_account: false, openapi_key_allowed: true }, wording: /主账号的 ApiKey/ },
+    enterprise: { reported: { plan: "企业版", is_sub_account: false, openapi_key_allowed: true }, wording: /主账号的 ApiKey/ },
     // 旧服务端没有 openapi_key_allowed：不能由 plan 推断，保留原提示
     old: { reported: { plan: "免费版", is_sub_account: false }, wording: /主账号的 ApiKey/ },
   };
@@ -201,7 +202,7 @@ test("an account whose keys are rejected keeps the Agent error instead of switch
 });
 
 test("the Agent plan alone never disables the key fallback", async (t) => {
-  // 缺企业记录的企业版主账号：智能体 API 展示为免费版，开放接口仍接受它的 ApiKey。旧服务端没有 openapi_key_allowed，也照常切换。
+  // 能不能用 ApiKey 只看 openapi_key_allowed，不由 plan 推断。旧服务端没有这个字段，也照常切换。
   for (const openapi_key_allowed of [true, undefined]) {
     const fixture = await startFixture({ env: dual, response: ({ request }) => request.path === "/agent/v1/capabilities"
       ? { ok: true, code: "OK", data: { account: { plan: "免费版", is_sub_account: false, openapi_key_allowed }, token: { scopes: ["account:read"] } } }

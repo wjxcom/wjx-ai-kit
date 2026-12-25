@@ -19,7 +19,7 @@ Cursor 用户可运行 `wjx agent mcp --cursor-config` 获取本机绝对路径�
 ## 独立 OpenAPI 服务的前置条件
 
 - Node.js 20 或更高版本（仅本地 stdio 模式）
-- 下文的 `wjx-mcp-server` 使用 OpenAPI，由主账号配置自己的 ApiKey。
+- 下文的 `wjx-mcp-server` 使用 OpenAPI，由企业版主账号配置自己的 ApiKey。
 - Claude Desktop、Claude Code、Cursor 等 MCP 客户端
 - 已部署 HTTP 服务分配的访问令牌（HTTP 模式）
 

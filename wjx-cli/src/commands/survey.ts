@@ -38,7 +38,7 @@ import {
 } from "wjx-api-sdk";
 import type { JsonlQuestionTypeExpectation } from "wjx-api-sdk";
 import { enrichSurveyListOutput, formatOutput } from "../lib/output.js";
-import { CliError, ensureApiSuccess, handleError } from "../lib/errors.js";
+import { CliError, ensureApiSuccess, handleError, rejectedForCompany } from "../lib/errors.js";
 import { applyProfileCredentials, getCredentials, getProfileBaseUrl } from "../lib/auth.js";
 import { resolveProfile } from "../lib/profiles.js";
 import { strictInt, requireField, requirePositiveInt, requireEnum, getMerged, createCapturingFetch, printDryRunPreview, ensureNonEmptyJsonArray, ensureJsonObject, ensureStringArray } from "../lib/command-helpers.js";
@@ -791,6 +791,7 @@ export function registerSurveyCommands(program: Command): void {
             requestOptions,
           );
           if (current.result !== true) {
+            if (rejectedForCompany(current)) ensureApiSuccess(current);
             const details = [current.errormsg, current.errorcode, current.traceid]
               .filter((value) => value !== undefined && value !== null && String(value).trim())
               .map(String)

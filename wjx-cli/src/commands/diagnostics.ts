@@ -1,7 +1,7 @@
 import { Command } from "commander";
 import { createRequire } from "node:module";
 import { listSurveys } from "wjx-api-sdk";
-import { inspectApiKey } from "../lib/auth.js";
+import { bindTokenCompany, inspectApiKey } from "../lib/auth.js";
 import { CliError, ensureApiSuccess } from "../lib/errors.js";
 import { agentTokenSetup, MAIN_ACCOUNT_SETUP, PAT_PREFIX, personalAccessTokenProblem, resolveAgentToken, savedTokenProblem } from "../lib/agent/credentials.js";
 import { checkAgentToken, checkPersonalToken } from "../lib/agent/credential-diagnostics.js";
@@ -52,10 +52,12 @@ async function checkCredentials(options: { apiKey?: string; profile?: string }) 
   const allowKey = pat.source === "missing" || identity?.account.is_sub_account === false;
   if (allowKey) {
     checks.push({ check: "WJX_API_KEY", status: key.credentials ? "ok" : pat.token ? "info" : "fail",
-      detail: key.source ?? "未配置。" + (identity ? MAIN_ACCOUNT_SETUP : "") + "主账号可用 wjx init 配置 ApiKey。子账号只使用自己的 AgentToken。" });
+      detail: key.source ?? (identity?.account.openapi_key_allowed === false
+        ? "未配置。当前账号不能获取或使用 ApiKey，只使用个人访问令牌即可。需要 ApiKey 时请升级到企业版。"
+        : "未配置。" + (identity ? MAIN_ACCOUNT_SETUP : "") + "企业版主账号可用 wjx init 配置 ApiKey。子账号只使用自己的 AgentToken。") });
     if (key.credentials) {
       try {
-        const result = await listSurveys({ page_index: 1, page_size: 1 }, key.credentials);
+        const result = await listSurveys({ page_index: 1, page_size: 1 }, bindTokenCompany(key.credentials, identity?.account, options));
         ensureApiSuccess(result);
         const raw = result as unknown as Record<string, unknown>;
         const payload = result.data as Record<string, unknown> | undefined;

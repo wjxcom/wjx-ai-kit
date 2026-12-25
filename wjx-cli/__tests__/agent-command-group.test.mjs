@@ -2325,7 +2325,8 @@ describe("wjx agent CLI", () => {
 
   test("login validates and saves the PAT, the saved PAT is used, and logout removes it", async () => {
     await withAgentFixture(envelope(), async ({ fixture, runAgent, tokenPath }) => {
-      const noEnv = { env: { WJX_TOKEN: "" } };
+      // Without a configured ApiKey, login stays local. credential-company.test.mjs covers the other case.
+      const noEnv = { env: { WJX_TOKEN: "", WJX_API_KEY: "" } };
       const bad = await runAgent(["agent", "login", "--token", `${SERVER_PAT.slice(0, -1)}0`], noEnv);
       assert.equal(bad.exitCode, 2);
       assert.equal(parseStdout(bad).code, "REQUEST_INVALID");

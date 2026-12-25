@@ -17,7 +17,7 @@ wjx-cli 可通过智能体 API 操作问卷和 AI 主页，也支持用企业 Ap
 
 > 安装后命令名是 `wjx`。请用 `wjx --version` 和 `wjx agent --help` 检查，缺失或版本过低时运行 `npm install -g wjx-cli@latest`。确认版本达到 0.4.9 且帮助可用后，再执行 `wjx skill install --force`。若 `wjx init` 再次询问是否安装该技能，选择 `n`。
 
-先检查 `wjx doctor` 的凭据状态。建议主账号同时配置 AgentToken 和 ApiKey。只用智能体 API 时可仅配 AgentToken，只用 OpenAPI 时可仅配 ApiKey。子账号只能配置自己的 AgentToken。两项均未配置时两项都显示失败，引导用户按实际用途配置。需要令牌时，提供 CLI 返回的当前站点令牌页，让用户在本机终端执行 `wjx init` 或 `wjx agent login`，粘贴令牌原文，看到 `****` 后按回车。不要索取或接收聊天中的令牌或 ApiKey。配置后运行 `wjx agent capabilities` 查询账号能力。向用户展示权限时优先使用 `data.token.scope_names` 中的中文功能名，程序判断仍使用 `data.token.scopes`。查询能力和 AI 点数余额（`wjx agent points get`）只需默认的 `account:read`，查询点数用量和交易明细需 `points:read`。不要用 `doctor` 或 `whoami` 的连接结果代替账号能力。
+先检查 `wjx doctor` 的凭据状态。建议企业版主账号同时配置 AgentToken 和 ApiKey，两者必须属于同一企业。只用智能体 API 时可仅配 AgentToken，只用 OpenAPI 时可仅配 ApiKey。子账号、免费版和专业版只能配置自己的 AgentToken。两项均未配置时两项都显示失败，引导用户按实际用途配置。需要令牌时，提供 CLI 返回的当前站点令牌页，让用户在本机终端执行 `wjx init` 或 `wjx agent login`，粘贴令牌原文，看到 `****` 后按回车。不要索取或接收聊天中的令牌或 ApiKey。配置后运行 `wjx agent capabilities` 查询账号能力。向用户展示权限时优先使用 `data.token.scope_names` 中的中文功能名，程序判断仍使用 `data.token.scopes`。查询能力和 AI 点数余额（`wjx agent points get`）只需默认的 `account:read`，查询点数用量和交易明细需 `points:read`。不要用 `doctor` 或 `whoami` 的连接结果代替账号能力。
 
 面向用户说明操作结果、影响和需要确认的事项。常规执行时省略命令参数、重试过程和内部判断，不要播报内部思考、确认标志或工具调用细节。若宿主在 CLI 启动前取消请求，说明未执行并按宿主提示处理，不要改写命令规避确认。涉及确认时仍须先说明操作对象和影响，获得授权后再执行。
 
@@ -34,7 +34,7 @@ wjx-cli 可通过智能体 API 操作问卷和 AI 主页，也支持用企业 Ap
 
 2. Node.js >= 20 且 npm 可用后，先检查 `wjx --version`。若 wjx 已存在且版本 >= 0.4.9，并且 `wjx agent --help` 可用，跳过重复安装；若 wjx 缺失、版本过低或命令不可用，才执行 `npm install -g wjx-cli@latest`。npm 包名是 `wjx-cli`，安装后的命令名是 `wjx`；npm 退出码为 0 不等于安装完成，必须刷新 PATH（如有需要）并再次运行 `wjx --version`。每个命令都要读取自身的真实退出码，不要用 `head`/`tail` 管道的退出码代替。禁止运行 `wjx-cli --version`。确认版本达到 0.4.9 且 `wjx agent --help` 可用后，再执行 `wjx skill install --force`，并确认技能文件已落盘。
 
-3. 建议主账号同时配置 AgentToken 和 ApiKey。只用智能体 API 时可仅配 AgentToken，只用 OpenAPI 时可仅配 ApiKey。子账号只能配置自己的 AgentToken。在本机终端运行 wjx init。需要 AgentToken 时请到 https://www.wjx.cn/NewWjx/manage/AgentTokens.aspx 按用途创建。私有化部署用户请换成自己的站点域名。粘贴完整令牌原文，看到 **** 后按回车。不要在回复、日志或文件中回显完整 API Key 或令牌，勿要求我把凭据发到聊天里。
+3. 建议企业版主账号同时配置 AgentToken 和 ApiKey，两者必须属于同一企业。只用智能体 API 时可仅配 AgentToken，只用 OpenAPI 时可仅配 ApiKey。子账号、免费版和专业版只能配置自己的 AgentToken。在本机终端运行 wjx init。需要 AgentToken 时请到 https://www.wjx.cn/NewWjx/manage/AgentTokens.aspx 按用途创建。私有化部署用户请换成自己的站点域名。粘贴完整令牌原文，看到 **** 后按回车。不要在回复、日志或文件中回显完整 API Key 或令牌，勿要求我把凭据发到聊天里。
 
 4. 所有账号都优先使用自己的 AgentToken。只有确认当前操作者是主账号，且智能体 API 不支持该操作或明确返回权限不足时，支持切换的命令才会自动使用该主账号已配置的 ApiKey。子账号只能使用自己的 AgentToken，不能生成、借用或切换到 ApiKey。OpenAPI 专属操作请由主账号本人执行。请勿要求我把凭据发到聊天里，也不要在回复、日志或文件中回显完整 API Key 或令牌。
 
@@ -157,8 +157,11 @@ CLI 是你（AI）在后台执行的工具，**不要**在回复中展示命令�
 不要只复述错误信息。说明当前使用的凭据、操作是否已执行，以及用户可以采取的下一步。
 
 - `AUTH_REQUIRED` 或 `TOKEN_EXPIRED` 时引导当前用户在本机配置有效 AgentToken。`INSUFFICIENT_SCOPE` 表示令牌缺权限，先查看命令是否已自动切换。仍缺权限时，按该账号的业务需要补充授权。
-- OpenAPI 返回 `API Key is required`、`Invalid API Key` 或 `appkey error` 时，仅引导已确认的主账号在自己的站点获取或更新 ApiKey。子账号遇到 OpenAPI 专属任务，请主账号本人处理。
-- 返回“您目前是免费版”时，不要再引导获取或更新 ApiKey，免费版不能使用。改用 `wjx agent` 命令，没有对应命令的，告诉用户需要升级。
+- OpenAPI 返回 `API Key is required`、`Invalid API Key` 或 `appkey error` 时，仅引导已确认的企业版主账号在自己的站点获取或更新 ApiKey。子账号遇到 OpenAPI 专属任务，请主账号本人处理。
+- 只有企业版主账号能获取和使用 ApiKey。提供 ApiKey 获取链接前，先看 `wjx agent capabilities` 的 `data.account.openapi_key_allowed`。为 `false` 时不要给出获取链接，包括用户要求列出地址和凭据的场合。告诉用户当前账号使用个人访问令牌即可，免费版、专业版确实需要 ApiKey 时，可在 `https://<域名>/register/upgradevip.aspx` 升级到企业版。
+- 返回“您目前是免费版”或“您目前是专业版”时，不要再引导获取或更新 ApiKey。改用 `wjx agent` 命令，没有对应命令的，告诉用户需要升级到企业版。
+- 返回 `COMPANY_MISMATCH` 或“不属于同一企业”时，说明 ApiKey 与令牌属于不同企业，请用户决定更换哪一项。不要自行删除、替换凭据，也不要改用 `--api-key` 或 `--profile` 绕过。
+- 用户要求查看已配置的凭据时，只说明来源和掩码，不要读取配置文件输出原文。
 
 ### 规则 6：OpenAPI 发布与提交答卷
 
@@ -291,7 +294,7 @@ npm link ./wjx-cli
 
 使用智能体 API 时，通过上文的令牌页创建 PAT，并在本机终端按 `wjx init` 的提示输入。非交互环境可设置 `WJX_TOKEN`。CLI 先取环境变量，再读取 `wjx init --token` 或 `wjx agent login --token` 保存的文件。可用 `WJX_AGENT_TOKEN_PATH` 切换令牌文件。
 
-仅当当前操作者已确认为主账号且任务需要 OpenAPI 时，才按下列步骤配置该主账号的企业 ApiKey。子账号和免费版跳过这部分。
+仅当当前操作者已确认为企业版主账号且任务需要 OpenAPI 时，才按下列步骤配置该主账号的企业 ApiKey。子账号、免费版和专业版跳过这部分，也不要向他们提供下面的链接。ApiKey 必须与已配置的令牌属于同一企业，否则 CLI 不保存，并提示怎样更换。
 
 **确定域名**：默认 `www.wjx.cn`。如果用户使用自定义域名（如 `xxx.sojump.cn`），替换下方链接中的域名。
 

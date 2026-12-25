@@ -1,10 +1,7 @@
+import { type WjxCredentials } from "wjx-api-sdk";
 /** Validate the exact PAT supplied by the caller before trusting or saving it. */
 export declare function checkPersonalToken(token: string): Promise<{
-    account: {
-        plan?: string;
-        is_sub_account?: boolean;
-        openapi_key_allowed?: boolean;
-    };
+    account: AgentAccount;
     scope_names: string[];
     scopes: string[];
     expires_at: string | null;
@@ -14,29 +11,38 @@ export declare function checkPersonalToken(token: string): Promise<{
         commands: string[];
     }[];
 }>;
-export declare function readCapabilities(token: string): Promise<{
-    account?: {
-        plan?: string;
-        is_sub_account?: boolean;
-        openapi_key_allowed?: boolean;
-    };
+export interface AgentAccount {
+    plan?: string;
+    is_sub_account?: boolean;
+    /** The company behind the token, 0 for a personal account. Older servers omit it. */
+    company_id?: number;
+    openapi_key_allowed?: boolean;
+}
+export declare function readCapabilities(token: string, limits?: {
+    timeoutMs?: number;
+    maxRetries?: number;
+}): Promise<{
+    account?: AgentAccount;
     token?: {
         scopes?: unknown;
         expires_at?: string;
     };
 } | null>;
 /** Routing uses the server's identity, including for site tokens supplied via WJX_TOKEN. */
-export declare function fetchAgentAccount(token: string): Promise<{
-    plan?: string;
-    is_sub_account?: boolean;
-    openapi_key_allowed?: boolean;
-}>;
+export declare function fetchAgentAccount(token: string): Promise<AgentAccount>;
+/** One read with the key. Only the server knows which company a key belongs to. */
+export declare function probeApiKey(credentials: WjxCredentials): Promise<void>;
+/**
+ * A token and the configured ApiKey must belong to the same company. The saved token serves every
+ * profile, so it is compared with the key used by default, never with a profile named in the command.
+ * Throws only when the server says they differ. Any other failure, such as an old key the edition no
+ * longer accepts, says nothing about the company, so it is returned as a note and must not keep the
+ * token from being saved.
+ * `readAccount` runs only when a key is configured.
+ */
+export declare function checkConfiguredKey(readAccount: () => Promise<AgentAccount> | AgentAccount, saving?: boolean): Promise<string | undefined>;
 export declare function checkAgentToken(token: string): Promise<{
-    account: {
-        plan?: string;
-        is_sub_account?: boolean;
-        openapi_key_allowed?: boolean;
-    };
+    account: AgentAccount;
     scope_names: string[];
     scopes: string[];
     expires_at: string | null;

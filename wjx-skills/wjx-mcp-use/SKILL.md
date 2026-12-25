@@ -79,16 +79,16 @@ AI 主页是独立的纯展示内容，与表单/问卷创建互斥：
 
 - **api_key 未设置**：如果工具返回未配置错误，停止当前业务操作，不要继续调用创建、查询、导出等需要鉴权的工具；引导用户在 AI 工具的 MCP 配置中添加 `WJX_API_KEY` 环境变量
 - **api_key 错误或过期**：提醒用户重新获取 API Key，更新 MCP 配置后再继续原任务
-- **返回“您目前是免费版”**：免费版不能获取和使用 API Key，不要再引导重新获取。告诉用户改用个人访问令牌（安装 wjx-cli 后使用 `wjx agent mcp`），或升级后再使用本 MCP
+- **返回“您目前是免费版”或“您目前是专业版”**：只有企业版主账号能获取和使用 API Key，不要再引导重新获取。告诉用户改用个人访问令牌（安装 wjx-cli 后使用 `wjx agent mcp`），或在 `https://<域名>/register/upgradevip.aspx` 升级到企业版后再使用本 MCP
 - **已返回 API Key 相关错误**：如果工具返回 `API Key is required`、`Invalid API Key`、`appkey error` 或类似鉴权错误，必须立刻向用户说明需要处理 API Key，并给出获取/更新 `WJX_API_KEY` 的下一步；不要只复述错误信息，也不要继续调用其他业务工具反复尝试
 - **base_url 与用户域名不符**：引导添加 `WJX_BASE_URL` 环境变量（如 `https://xxx.sojump.cn`）
-- **获取 API Key**：让用户访问 `https://<域名>/weixinlogin.aspx?redirecturl=%2Fnewwjx%2Fmanage%2Fuserinfo.aspx%3FshowApiKey%3D1`，微信扫码登录后复制 Key
+- **获取 API Key**：仅企业版主账号可以获取。让用户访问 `https://<域名>/weixinlogin.aspx?redirecturl=%2Fnewwjx%2Fmanage%2Fuserinfo.aspx%3FshowApiKey%3D1`，微信扫码登录后复制 Key
 - **cli_version 未安装**：可选；CLI 当前源码版本为 `0.4.9`，发布后先执行 `npm install -g wjx-cli@latest`，成功后再执行 `wjx skill install --force`，然后用 `wjx init --api-key <key>` 统一配置
 
 收到 API Key 相关错误后的用户提醒应使用自然语言，不暴露 MCP 工具调用细节，例如：
 
 ```
-刚才的操作返回了 API Key 相关错误，所以我暂时不能继续创建或查询问卷。请先打开下面的链接获取/重新获取 API Key，然后在 MCP 配置中添加或更新 WJX_API_KEY 环境变量：
+刚才的操作返回了 API Key 相关错误，所以我暂时不能继续创建或查询问卷。只有企业版主账号能使用 API Key。如果您是企业版主账号，请先打开下面的链接获取/重新获取 API Key，然后在 MCP 配置中添加或更新 WJX_API_KEY 环境变量：
 https://www.wjx.cn/weixinlogin.aspx?redirecturl=%2Fnewwjx%2Fmanage%2Fuserinfo.aspx%3FshowApiKey%3D1
 ```
 

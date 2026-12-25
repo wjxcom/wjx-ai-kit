@@ -36,5 +36,5 @@ CLI 内置 {{AGENT_OPERATION_COUNT}} 项智能体操作，包含部分基于 Ope
 
 - [GitHub 仓库](https://github.com/wjxcom/wjx-ai-kit)
 - [创建自己的 AgentToken](https://www.wjx.cn/NewWjx/manage/AgentTokens.aspx)
-- [主账号获取 OpenAPI 的 ApiKey](https://www.wjx.cn/weixinlogin.aspx?redirecturl=%2Fnewwjx%2Fmanage%2Fuserinfo.aspx%3FshowApiKey%3D1)
+- [企业版主账号获取 OpenAPI 的 ApiKey](https://www.wjx.cn/weixinlogin.aspx?redirecturl=%2Fnewwjx%2Fmanage%2Fuserinfo.aspx%3FshowApiKey%3D1)
 - [变更记录](changelog.md) · [迁移指南](migration.md)

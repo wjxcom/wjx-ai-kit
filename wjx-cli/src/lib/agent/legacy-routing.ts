@@ -254,7 +254,7 @@ interface Execution {
   siteBaseUrl?: string;
   options: OutputOpts & { dryRun?: boolean; nonInteractive?: boolean; yes?: boolean };
   streams: RuntimeStreams;
-  canSwitch: () => Promise<boolean>;
+  canSwitch: (rejected: AgentEnvelope) => Promise<boolean>;
   confirm: (request?: { outward?: boolean; afterPreview?: boolean; requireFresh?: boolean }) => Promise<unknown>;
 }
 
@@ -569,7 +569,7 @@ export async function executeLegacyAgent({ command, input, options, token, siteB
     if (!dry && !wrote && !createdId && last && !last.ok &&
         ["INSUFFICIENT_SCOPE", "UNSUPPORTED_OPERATION", "OPERATION_NOT_SUPPORTED"].includes(last.code) &&
         (last.write_state === "not_written" || (readOrPreview && last.write_state === undefined)) &&
-        await canSwitch()) return "openapi";
+        await canSwitch(last)) return "openapi";
     const error = e instanceof AgentInputError ? new CliError("INPUT_ERROR", e.message) : e;
     if (createdId && error instanceof Error) {
       const details = error instanceof CliError ? error.details : undefined;

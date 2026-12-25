@@ -69,7 +69,7 @@ wjx doctor
 
 AgentToken 和 ApiKey 的权限相互独立，调整一方的授权不会改变另一方的权限，也不能从一方的授权推断另一方能否执行操作。`wjx account` 的 `--subuser` 表示管理对象。不要依据这个参数或本地已有 ApiKey 判断操作者身份。写入超时、断线或结果不确定时，先查询实际状态，不要换凭据重复提交。
 
-用户可在本机 `wjx init` 向导中输入 PAT，也可在宿主的密钥设置中配置 `WJX_TOKEN`。需要 OpenAPI 的主账号可另外在本机配置 `WJX_API_KEY`。
+用户可在本机 `wjx init` 向导中输入 PAT，也可在宿主的密钥设置中配置 `WJX_TOKEN`。需要 OpenAPI 的企业版主账号可另外在本机配置 `WJX_API_KEY`，它必须与 PAT 属于同一企业。`wjx agent capabilities` 的 `data.account.openapi_key_allowed` 为 `false` 时，当前账号不能使用 ApiKey，不要提供 ApiKey 获取链接。
 
 若 `survey create` 返回 `error.code=UPGRADE_REQUIRED`，停止重试；服务端提供 `error.min_client_version` 或 `error.upgrade_command` 时，向用户说明并使用该字段给出升级动作，不要自行臆造默认版本或命令。
 

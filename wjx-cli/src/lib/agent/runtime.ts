@@ -200,14 +200,20 @@ export async function runAgentLogin(program: Command, actionCommand: Command, en
       dryRunOutput({ plans: [], note: "本地命令，不会发送 API 请求，也不会写入文件", input: { token: "****", path } });
       return;
     }
+    // Local only, unless an ApiKey is configured as well: both must belong to the same company.
+    const { checkConfiguredKey, readCapabilities } = await import("./credential-diagnostics.js");
+    const keyNote = await checkConfiguredKey(
+      async () => (await readCapabilities(token, { timeoutMs: 10_000, maxRetries: 0 }))?.account ?? {},
+    );
     saveAgentToken(token, env);
     const envActive = Boolean(env[AGENT_TOKEN_ENV]?.trim());
     writeAgentEnvelope(localSuccess(
       "已保存个人访问令牌。可运行 wjx agent capabilities 核对账号和权限。",
       { token: maskApiKey(token), path, active_source: envActive ? "env" : "file" },
-      envActive
-        ? [{ code: "ENV_TOKEN_OVERRIDES", message: `环境变量 ${AGENT_TOKEN_ENV} 已设置并优先生效；取消该变量后才会使用刚保存的令牌。` }]
-        : undefined,
+      [
+        ...(envActive ? [{ code: "ENV_TOKEN_OVERRIDES", message: `环境变量 ${AGENT_TOKEN_ENV} 已设置并优先生效；取消该变量后才会使用刚保存的令牌。` }] : []),
+        ...(keyNote ? [{ code: "API_KEY_NOT_CHECKED", message: keyNote }] : []),
+      ],
     ));
   } catch (error) {
     writeAgentEnvelope(errorEnvelope(error, { local: true }));

@@ -1,4 +1,8 @@
-import { CliError, detectUpgradeRequirement, formatUpgradeHint } from "../errors.js";
+import { listSurveys } from "wjx-api-sdk";
+import { bindTokenCompany, inspectApiKey } from "../auth.js";
+import { getConfigPath } from "../config.js";
+import { CliError, detectUpgradeRequirement, ensureApiSuccess, formatUpgradeHint, isCompanyMismatch } from "../errors.js";
+import { maskApiKey } from "../mask.js";
 import { AGENT_COMMAND_BINDINGS } from "./bindings.js";
 import { executeAgentOperation, getAgentBaseUrl, getAgentTimeoutMs } from "./client.js";
 import { agentTokenSetup, personalAccessTokenProblem, scopeName } from "./credentials.js";
@@ -11,12 +15,12 @@ export async function checkPersonalToken(token) {
         throw new CliError("INPUT_ERROR", problem);
     return checkAgentToken(token);
 }
-export async function readCapabilities(token) {
+export async function readCapabilities(token, limits = {}) {
     const manifest = loadBundledAgentManifest();
     const capabilities = findAgentOperation(manifest, "capabilities_get");
     if (!capabilities)
         throw new CliError("API_ERROR", "内置清单缺少 capabilities_get");
-    const { envelope } = await executeAgentOperation(capabilities, {}, { token, baseUrl: getAgentBaseUrl(), timeoutMs: getAgentTimeoutMs() });
+    const { envelope } = await executeAgentOperation(capabilities, {}, { token, baseUrl: getAgentBaseUrl(), timeoutMs: getAgentTimeoutMs(), ...limits });
     if (!envelope.ok) {
         const upgrade = envelope.code === "UPGRADE_REQUIRED" ? detectUpgradeRequirement(envelope.code, envelope.data) : undefined;
         if (upgrade) {
@@ -33,6 +37,46 @@ export async function readCapabilities(token) {
 /** Routing uses the server's identity, including for site tokens supplied via WJX_TOKEN. */
 export async function fetchAgentAccount(token) {
     return (await readCapabilities(token))?.account ?? {};
+}
+/** One read with the key. Only the server knows which company a key belongs to. */
+export async function probeApiKey(credentials) {
+    ensureApiSuccess(await listSurveys({ page_index: 1, page_size: 1 }, credentials, fetch, { timeoutMs: 10_000, idempotency: "safe", maxRetries: 0 }));
+}
+/**
+ * A token and the configured ApiKey must belong to the same company. The saved token serves every
+ * profile, so it is compared with the key used by default, never with a profile named in the command.
+ * Throws only when the server says they differ. Any other failure, such as an old key the edition no
+ * longer accepts, says nothing about the company, so it is returned as a note and must not keep the
+ * token from being saved.
+ * `readAccount` runs only when a key is configured.
+ */
+export async function checkConfiguredKey(readAccount, saving = true) {
+    let key;
+    let account = {};
+    try {
+        key = inspectApiKey({});
+        if (!key.credentials)
+            return undefined;
+        account = await readAccount();
+        if (typeof account.company_id !== "number")
+            return undefined;
+        await probeApiKey(bindTokenCompany(key.credentials, account, {}));
+        return undefined;
+    }
+    catch (error) {
+        if (!key?.credentials || !isCompanyMismatch(error)) {
+            return `未能确认已配置的 ApiKey 与令牌是否属于同一企业：${error instanceof Error ? error.message : String(error)}`;
+        }
+        const saved = getConfigPath();
+        throw new CliError("AUTH_ERROR", [
+            `个人访问令牌与已配置的 ApiKey 不属于同一企业${saving ? "，令牌未保存" : ""}。`,
+            `ApiKey 来源：${key.source}（${maskApiKey(key.credentials.apiKey)}）。`,
+            account.company_id === 0 ? "令牌属于个人账号，不能与企业的 ApiKey 一起使用。" : "",
+            key.source === saved
+                ? `要换成另一企业，请同时更换两项：wjx init --token <令牌> --api-key <同一企业主账号的 ApiKey>。不再使用 ApiKey 时，先删除 ${saved} 中的 apiKey。`
+                : "请先更换或取消这把 ApiKey。",
+        ].join(""), { ...error.details, ...(saving ? { agent_token_saved: false } : {}) });
+    }
 }
 export async function checkAgentToken(token) {
     const manifest = loadBundledAgentManifest();

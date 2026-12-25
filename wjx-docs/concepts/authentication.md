@@ -2,9 +2,11 @@
 
 ## CLI 和账号权限
 
-建议主账号同时配置 AgentToken 和 ApiKey。只用智能体 API 时可仅配 AgentToken，只用 OpenAPI 时可仅配 ApiKey。子账号只能配置自己的 AgentToken，免费版不能获取和使用 ApiKey，也只配置 AgentToken。运行 `wjx init`，粘贴完整的令牌原文，看到 `****` 后按回车。格式有误可重新输入，通过验证后立即保存。若已设置 `WJX_TOKEN`，当前终端优先使用环境变量。
+建议企业版主账号同时配置 AgentToken 和 ApiKey，两者必须属于同一企业。只用智能体 API 时可仅配 AgentToken，只用 OpenAPI 时可仅配 ApiKey。子账号、免费版和专业版只能配置自己的 AgentToken。运行 `wjx init`，粘贴完整的令牌原文，看到 `****` 后按回车。格式有误可重新输入，通过验证后立即保存。若已设置 `WJX_TOKEN`，当前终端优先使用环境变量。
 
 `wjx doctor` 在两种凭据都没配置时把两项都标为失败。已配置令牌时，`wjx agent capabilities` 返回的 `data.token.scope_names` 按顺序列出中文功能名，如“创建和编辑问卷”。脚本仍可读取原始权限标识 `data.token.scopes`。
+
+`wjx init` 和 `wjx agent login` 保存令牌前，会用已配置的 ApiKey 查询一次，确认两者属于同一企业。不属于同一企业时不保存，并说明 ApiKey 的来源。换成另一企业时，用 `wjx init --token <令牌> --api-key <ApiKey>` 同时更换两项，也可以运行 `wjx init`，按提示接着输入令牌所属企业的 ApiKey。命令执行时服务端也会核对，不一致则拒绝并返回 `COMPANY_MISMATCH`。单次命令显式传入 `--api-key` 或 `--profile` 时，以传入的凭据为准，不做核对。
 
 所有账号都优先使用自己的 AgentToken。只有确认当前操作者是主账号，且智能体 API 不支持该操作或明确返回权限不足时，支持切换的命令才会自动使用该主账号已配置的 ApiKey。子账号只能使用自己的 AgentToken，不能生成、借用或切换到 ApiKey。OpenAPI 专属操作请由主账号本人执行。
 
@@ -16,7 +18,7 @@
 
 ## SDK 和本地 MCP
 
-个人令牌可配合 `wjx agent mcp` 使用。使用 OpenAPI 的 SDK 或 `wjx-mcp-server` 时，主账号在本机配置 `WJX_API_KEY`，SDK 也接受显式传入的凭据。请勿把凭据提交到 Git、写入示例日志或发送到聊天中。
+个人令牌可配合 `wjx agent mcp` 使用。使用 OpenAPI 的 SDK 或 `wjx-mcp-server` 时，企业版主账号在本机配置 `WJX_API_KEY`，SDK 也接受显式传入的凭据。请勿把凭据提交到 Git、写入示例日志或发送到聊天中。
 
 ## MCP HTTP
 

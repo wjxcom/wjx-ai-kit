@@ -178,6 +178,18 @@ describe("createSurveyByJson", () => {
     assert.equal(fetch.captured().init.headers["X-WJX-Client-Version"], SDK_VERSION);
   });
 
+  it("names the expected company only when the credentials carry one", async () => {
+    const jsonl = [
+      { qtype: "问卷基础信息", title: "企业核对测试" },
+      { qtype: "单选", title: "选择一个", select: ["A", "B"] },
+    ].map(JSON.stringify).join("\n");
+    for (const [companyId, expected] of [[" 101 ", "101"], ["0", "0"], ["  ", undefined], [undefined, undefined]]) {
+      const fetch = mockFetch({ result: true, data: { vid: 1 } });
+      await createSurveyByJson({ jsonl }, { ...credentials, companyId }, fetch);
+      assert.equal(fetch.captured().init.headers["X-WJX-Company-Id"], expected);
+    }
+  });
+
   it("honors a caller timeout override", async () => {
     const jsonl = [
       { qtype: "问卷基础信息", title: "超时覆盖测试" },

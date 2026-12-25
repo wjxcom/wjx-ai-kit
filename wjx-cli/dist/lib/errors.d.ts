@@ -18,8 +18,18 @@ export declare function isCliErrorHandled(err: unknown): err is CliErrorHandled;
 export declare function stderrJson(code: ErrorCode, message: string, details?: ErrorDetails): never;
 /**
  * Central error handler. Classifies the error and writes one stderr envelope.
+ * `context` adds what happened before the failing request, such as the reason for changing channels.
  */
-export declare function handleError(err: unknown): never;
+export declare function handleError(err: unknown, context?: ErrorDetails): never;
+/** The server refused the request because the ApiKey and the token belong to different companies. */
+export declare function rejectedForCompany(response: {
+    errors?: unknown;
+}): boolean;
+export declare function isCompanyMismatch(error: unknown): error is CliError & {
+    details: {
+        reason: "COMPANY_MISMATCH";
+    };
+};
 /** Convert a WJX response failure without dropping upstream diagnostics. */
 export declare function ensureApiSuccess<T>(response: WjxApiResponse<T>): asserts response is Extract<WjxApiResponse<T>, {
     result: true;
