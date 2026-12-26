@@ -2187,6 +2187,9 @@ describe("wjx agent CLI", () => {
       const missing = await runAgent(["agent", "survey", "settings", "get", "305186523"]);
       assert.equal(missing.exitCode, 2);
       assert.match(parseStdout(missing).message, /必须用 --sections/);
+      for (const block of SETTINGS_READ_BLOCKS) {
+        assert.match(parseStdout(missing).message, new RegExp(`\\b${block}\\b`), `报错里没有 ${block}`);
+      }
       assert.equal(fixture.requests().length, 1);
     });
   });
@@ -2430,6 +2433,10 @@ describe("wjx agent CLI", () => {
       assert.match(help.stdout, /qw\$.*¤企业编号.*不是密码/);
       assert.match(help.stdout, /单选、多选、下拉框.* → select\*/);
       assert.match(help.stdout, /考试（survey\.type 必须是 exam）/);
+      // 帮助里的题型例子是可以直接照抄的 JSON（12-26 在测试站校验通过）
+      const samples = [...help.stdout.matchAll(/^ {4}(\{"qtype": .*?\})(?:（|$)/gm)].map((match) => JSON.parse(match[1]));
+      assert.deepEqual(samples.map((sample) => sample.qtype), ["量表题", "NPS量表", "滑动条", "比重题", "分页栏", "考试多选", "考试单项填空"]);
+      assert.doesNotMatch(help.stdout, /content get <survey_id>.*→/, "限选不用先读取：版本在建卷回包里");
       assert.equal(fixture.requests().length, 0, "help never calls the API");
     });
   });

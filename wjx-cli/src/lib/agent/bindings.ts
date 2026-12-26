@@ -479,7 +479,9 @@ export const AGENT_COMMAND_BINDINGS: readonly AgentCommandBinding[] = Object.fre
     idempotencyKey: false,
     buildArgs: (values) => {
       const sections = optionalString(values.sections, "--sections");
-      if (!sections || !sections.trim()) throw new AgentInputError("必须用 --sections 指定要读取的块（逗号分隔），如 --sections time,share_query");
+      if (!sections || !sections.trim()) {
+        throw new AgentInputError(`必须用 --sections 指定要读取的块（逗号分隔），如 --sections time,share_query。只写和问题相关的块，可选：${SETTINGS_READ_BLOCKS.join("、")}`);
+      }
       return { survey_id: requiredId(values.survey_id), sections: sections.trim() };
     },
   },

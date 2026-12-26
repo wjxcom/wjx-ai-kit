@@ -137,8 +137,10 @@ test("OpenAPI-only requests tell accounts without key access what to do, and a s
 
 test("without a key the wording follows the account behind the token", async (t) => {
   const enterpriseOnly = "此功能基于开放接口（OpenAPI），只有企业版能使用 ApiKey。免费版、专业版请改用 wjx agent 命令，或升级到企业版后使用。";
+  const responseData = "答卷数据可用 wjx agent survey analysis prepare 生成下载链接（至少 5 份有效答卷），请先告诉用户，同意后再执行。";
   const openApiOnly = [
     ["response", "query", "--vid", "42"],
+    ["response", "download", "--vid", "42"],
     ["survey", "list", "--status", "4"],
     ["response", "submit", "--vid", "42", "--inputcosttime", "30", "--submitdata", "1$男"],
     ["response", "submit-template", "--vid", "42"],
@@ -163,7 +165,9 @@ test("without a key the wording follows the account behind the token", async (t)
         const { error } = JSON.parse(result.stderr);
         const label = name + " " + args.join(" ");
         assert.equal(error.code, "AUTH_ERROR", label);
-        if (typeof wording === "string") assert.equal(error.message, wording, label);
+        // 读答卷的命令在同一句后面补一条可走的路，其他命令只有那一句
+        const readsResponses = args[0] === "response" && args[1] === "query" || args[1] === "download";
+        if (typeof wording === "string") assert.equal(error.message, wording + (readsResponses ? responseData : ""), label);
         else assert.match(error.message, wording, label);
         // 只读一次账号能力选文案，没有发出开放接口请求
         assert.deepEqual(fixture.requests().slice(before).map(r => `${r.method} ${r.path.split("?")[0]}`), ["GET /agent/v1/capabilities"], label);

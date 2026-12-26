@@ -10,6 +10,8 @@ const AGENT_HELP = `
   按它写好文件直接创建即可，不需要先查 capabilities 或 --validate-only。
   例外：按调研需求表（带题号、选项编码、显示条件、终止、随机、配额说明）建卷或核对已建问卷时，
   支持调研指南的站点可用 wjx agent capabilities --guide research_spec；旧站点请用 capabilities 和 survey create --help。
+读取设置：wjx agent survey settings get <survey_id> --sections time,share_query（--sections 必须写，只列要看的块，全部块名见该命令的 --help）。
+看结果：某几道题各选项的人数、比例用 survey report get，直接返回；整卷分析或要答卷数据文件用 survey analysis prepare，在后台生成。
 
 输出（仅 wjx agent 命令组）：
   结果信封以 JSON 写到 stdout，失败时同样写到 stdout（其他 wjx 命令把失败写到 stderr）。
@@ -99,7 +101,8 @@ const CONTENT_EDIT_HELP = `
    {"op": "update_option", "index": 2, "option": 1, "set": {"title": "工作日午餐"}},
    {"op": "add_options", "index": 2, "options": [{"title": "其他"}]},
    {"op": "insert", "after": 2, "question": {"qtype": "单选", "title": "是否愿意回访", "select": ["愿意", "不愿意"]}}]
-  先 wjx agent survey content get <survey_id> --content-format full：index 用回包的 index，--if-match 用 data.editing.version。
+  --if-match 用最近一次建卷、复制、读取回包的 data.editing.version，或上次修改回包的 data.version；刚建好的问卷，题号就在建卷回包的 data.questions_map，
+  不用再读。没有版本或不清楚题目内容时，先 wjx agent survey content get <survey_id> --content-format full，index 用回包的 index。
   一批里的编号都指读取时的内容；整批全部生效或都不生效，问题一次列全。
   {"op": "move", "index": 5, "after": 0}（after 写题目编号，0 表示最前，"end" 表示末尾）
   {"op": "duplicate", "index": 3}、{"op": "convert_qtype", "index": 5, "qtype": "多选"}
@@ -111,8 +114,8 @@ const CONTENT_EDIT_HELP = `
   计分题（量表等）追加选项要带 value；改译文加 --language <语言代码>。
   整题自动计算可用 update 的 set.js_function：{"code":"function gs(q1,q2){return Number(q1)+Number(q2);}","allow_edit":false}。
   先用 content get --content-format full --include-js-code 核对原公式和题号。需企业尊享版，保存会替换目标题原公式。
-  保存后带相同读取参数核对，并在预览中验证结果。行或空上的 row_js_functions 只读。
-  先 --validate-only 查看 data.changes 与 data.impacts 并告诉用户，再带 --yes 正式修改；
+  改了 js_function 的，保存后带相同读取参数核对，并在预览中验证结果；其他修改的回包已带写入后的题目，不用再读。行或空上的 row_js_functions 只读。
+  没有答卷的草稿直接带 --yes 修改；已发布或已有答卷的问卷先 --validate-only 查看 data.changes 与 data.impacts 并告诉用户，再带 --yes 正式修改；
   返回 SURVEY_CHANGED 时重新 content get 后再改，不要原样重试。修改前的内容存为 data.history_version，
   可用 wjx agent survey content restore <survey_id> --history-version <n> --if-match <当前 data.editing.version> 撤销。
 `;
@@ -154,8 +157,7 @@ const HOMEPAGE_HELP = `
  */
 const LIMITS_HELP = `
 限选、字数、数值范围（如“最多选 3 项”）：建卷时不能写（写了回 FIELD_NOT_ALLOWED），建好后用 content edit 设置，不要只写进题干：
-  wjx agent survey content get <survey_id> --content-format full  → data.editing.version 作为 --if-match
-  wjx agent survey content edit <survey_id> --if-match <version> --file ops.json --yes，ops.json 如
+  wjx agent survey content edit <survey_id> --if-match <建卷回包的 data.editing.version> --file ops.json --yes（不用先读取），ops.json 如
   [{"op": "update", "index": 1, "set": {"limits": {"max_select": 3}}}]
   limits 的键：多选 min_select、max_select；矩阵多选 min_select_per_row、max_select_per_row；
   填空 min_length、max_length（数字、小数验证的填空为 min_value、max_value）。
@@ -176,6 +178,15 @@ function surveyCreateHelp() {
   {"survey": {"title": "门店满意度调查", "type": "survey"},
    "questions": [{"qtype": "单选", "title": "您光顾的门店", "select": ["人民广场店", "徐家汇店"]},
                  {"qtype": "简答题", "title": "其他建议", "required": false}]}
+  其他常用题型：
+    {"qtype": "量表题", "title": "请为服务打分", "select": ["1分", "2分", "3分", "4分", "5分"]}（打分、打星都用量表题）
+    {"qtype": "NPS量表", "title": "您有多大可能推荐给朋友"}（固定 0–10 分，不写 select）
+    {"qtype": "滑动条", "title": "每周使用几小时", "minvalue": 0, "maxvalue": 40}
+    {"qtype": "比重题", "title": "请分配预算", "rowtitle": ["餐饮", "交通", "住宿"], "total": 100}
+    {"qtype": "分页栏"}（插在两题之间，后面的题从新一页开始）
+  考试（type 写 exam）：
+    {"qtype": "考试多选", "title": "哪些是偶数", "select": ["1", "2", "4"], "correctselect": ["2", "4"], "score": "10"}
+    {"qtype": "考试单项填空", "title": "中国的首都是", "answer": "北京", "score": "5"}
   全部题目一次提交；survey.type 取 survey、assessment、vote、exam、form、democratic_review 或 checkin，缺省 survey。
   活动签到 checkin 的 questions 写 []，题目由签到设置生成。企业主账号代子账号建卷时填写 survey.owner
   （子账号登录名，需 survey:delegate 权限），给自己建卷时省略。
@@ -183,6 +194,7 @@ function surveyCreateHelp() {
 
 直接创建即可，不需要先 --validate-only 或 capabilities：校验不通过时不会创建任何问卷，
 并一次列出全部问题（path 定位、fix 给改法、example 是正确写法），改完重新提交一次即可。
+创建成功的回包已按写入结果给出题号、版本和预览链接，不用再读回题目核对。
 ${catalog}${LIMITS_HELP}`;
 }
 function bindingFor(command) {
@@ -300,7 +312,7 @@ export function registerAgentCommands(program) {
         .option("--content-format <format>", "text（默认，适合阅读）、full（修改用，带 index 与 editing）、create（整卷重建用，不能与 --questions 同用；先查看 omitted 中的差异）")
         .option("--include-page-html", "返回 AI 页面题的整页 HTML，需要 --content-format full")
         .option("--include-js-code", "返回题目 JS 源码，需要 --content-format full")
-        .option("--questions <range>", "题目编号范围，如 5、3-8、21-")
+        .option("--questions <range>", "只读这些题：单题 5、一段 3-8 或 21-，多段用逗号隔开，如 5,10-12")
         .option("--language <code>", "多语言问卷的语言版本代码")
         .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
         .action(async (surveyId, _opts, cmd) => {
@@ -312,7 +324,7 @@ export function registerAgentCommands(program) {
         .description("按题修改问卷题目（改字段、改选项、插入、复制、删除、移动题目，转换题型，追加、删除、重排选项，改译文）；需要 --yes 或交互确认")
         .argument("<survey_id>", "问卷编号")
         .option("--file <path>", "修改操作 JSON 文件：操作数组或 {\"operations\": [...]}（写法见下方）")
-        .option("--if-match <version>", "必填：content get --content-format full 回包的 data.editing.version，或上次修改回包的 data.version")
+        .option("--if-match <version>", "必填：最近一次建卷、复制或 content get 回包的 data.editing.version，或上次修改回包的 data.version")
         .option("--validate-only", "只校验并返回 changes、impacts，不写入（请求体 dry_run: true），不需要确认")
         .option("--language <code>", "改某个语言版本的译文（只能改文字）：语言代码；--if-match 用 content get 带同一个 --language 读到的 data.editing.version")
         .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
@@ -345,7 +357,7 @@ export function registerAgentCommands(program) {
     });
     const logic = survey.command("logic").description("读取或增量替换问卷逻辑");
     const quota = survey.command("quota").description("读取或设置问卷配额");
-    const report = survey.command("report").description("查询逐题统计或交叉分析");
+    const report = survey.command("report").description("看某道题各选项的人数、比例（逐题统计）或交叉分析，直接返回结果");
     const response = agent.command("response").description("导入答卷与管理答卷备注");
     const image = agent.command("image").description("生成图片并查询任务");
     const user = agent.command("user").description("当前账号的资源");
@@ -392,7 +404,7 @@ export function registerAgentCommands(program) {
         .option("--file <path>", "含 quotas 数组的 JSON 文件")
         .option("--if-match <version>", "quota get 返回的当前 version")
         .option("--validate-only", "校验并预演，不写入"), "agent.survey.quota.set", "survey_id");
-    bind(report.command("get").description("查询逐题统计或交叉分析")
+    bind(report.command("get").description("看某道题各选项的人数、比例（逐题统计）或交叉分析，直接返回结果")
         .option("--kind <kind>", "statistics 或 cross")
         .option("--topic <n>", "指定 --kind statistics 时必填，每次返回一道题的统计结果")
         .option("--x-questions <list>", "自变量题号，逗号分隔")
@@ -424,9 +436,9 @@ export function registerAgentCommands(program) {
     const settingsGet = bindingFor("agent.survey.settings.get");
     settings
         .command("get")
-        .description("读取问卷设置块与发布、审核状态，回包的 versions 是修改设置、暂停、删除时的 if_match")
+        .description("读取问卷设置块与发布、审核状态（必须带 --sections，如 --sections time,share_query），回包的 versions 是修改设置、暂停、删除时的 if_match")
         .argument("<survey_id>", "问卷编号")
-        .option("--sections <list>", `要读取的块，逗号分隔。签到用 checkin；外观用 appearance,ai_theme（摘要见 appearance_display，空字段不代表网页无图）；自定义结果页用 custom_result。全部块名：${SETTINGS_READ_BLOCKS.join("、")}。只传和问题相关的块；不认识的块名会被服务端拒绝并列出可用的块`)
+        .option("--sections <list>", `必填：要读取的块，逗号分隔。签到用 checkin；外观用 appearance,ai_theme（摘要见 appearance_display，空字段不代表网页无图）；自定义结果页用 custom_result。全部块名：${SETTINGS_READ_BLOCKS.join("、")}。只传和问题相关的块；不认识的块名会被服务端拒绝并列出可用的块`)
         .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
         .action(async (surveyId, _opts, cmd) => {
         await runAgentOperationCommand(program, cmd, settingsGet, { survey_id: surveyId });
@@ -467,11 +479,11 @@ export function registerAgentCommands(program) {
         .action(async (surveyId, _opts, cmd) => {
         await runAgentOperationCommand(program, cmd, remove, { survey_id: surveyId });
     });
-    const analysis = survey.command("analysis").description("问卷分析数据：逐题频数统计、开放题与人口学变量清单、答卷数据文件（智能体 API）");
+    const analysis = survey.command("analysis").description("整卷分析或下载答卷数据：在后台生成数据文件；只看某题的人数、比例用 survey report get（智能体 API）");
     const analysisPrepare = bindingFor("agent.survey.analysis.prepare");
     analysis
         .command("prepare")
-        .description("准备分析数据。已可用时返回 ready；后台处理中返回 preparing，用 analysis get --task-id 查看进度，不要重复准备")
+        .description("准备整卷分析数据与答卷数据文件（会在后台生成文件，至少 5 份有效答卷）。已可用时返回 ready；后台处理中返回 preparing，用 analysis get --task-id 查看进度，不要重复准备")
         .argument("<survey_id>", "要分析的问卷编号")
         .option("--mode <mode>", "auto（默认）与 async 相同：后台准备，立即返回")
         .option("--refresh", "已有可用数据时也重新生成；只在数据不对、要最新数据时使用")

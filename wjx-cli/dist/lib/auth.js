@@ -63,6 +63,13 @@ export function bindTokenCompany(credentials, account, options) {
         return credentials;
     return { ...credentials, companyId: String(account.company_id) };
 }
+/**
+ * Added after `ENTERPRISE_ONLY_HINT` when the refused command reads response rows: `wjx agent` has no
+ * command of the same name, so callers used to go back to the user empty-handed or start the analysis
+ * job unasked. It writes files on the server, hence "先告诉用户".
+ */
+export const RESPONSE_DATA_HINT = "答卷数据可用 wjx agent survey analysis prepare 生成下载链接（至少 5 份有效答卷），请先告诉用户，同意后再执行。";
+const RESPONSE_DATA_COMMANDS = ["response.query", "response.download"];
 /** How long the wording lookup may take before the original message is used. */
 const NO_API_KEY_LOOKUP_TIMEOUT_MS = 5_000;
 /**
@@ -74,8 +81,11 @@ const NO_API_KEY_LOOKUP_TIMEOUT_MS = 5_000;
  * This runs on a path that is about to fail, so the lookup is one read, capped at
  * `NO_API_KEY_LOOKUP_TIMEOUT_MS` and never retried: without a token, on any failure, or when the
  * account cannot be identified the existing wording is returned unchanged.
+ *
+ * `command` is the metadata path of the refused command; the two that read response rows also get
+ * `RESPONSE_DATA_HINT`.
  */
-export async function noApiKeyMessage(token, existing) {
+export async function noApiKeyMessage(token, existing, command) {
     if (!token)
         return existing;
     try {
@@ -88,8 +98,9 @@ export async function noApiKeyMessage(token, existing) {
             token, baseUrl: getAgentBaseUrl(), timeoutMs: NO_API_KEY_LOOKUP_TIMEOUT_MS, maxRetries: 0,
         });
         const account = envelope.data?.account;
-        if (envelope.ok && account?.is_sub_account === false && account.openapi_key_allowed === false)
-            return ENTERPRISE_ONLY_HINT;
+        if (envelope.ok && account?.is_sub_account === false && account.openapi_key_allowed === false) {
+            return ENTERPRISE_ONLY_HINT + (command && RESPONSE_DATA_COMMANDS.includes(command) ? RESPONSE_DATA_HINT : "");
+        }
     }
     catch { /* 查不到账号时保留原提示 */ }
     return existing;
@@ -120,8 +131,11 @@ export function inspectApiKey(globalOpts) {
         throw new CliError("AUTH_ERROR", error instanceof Error ? error.message : "WJX_API_KEY 未设置。请通过 --api-key 参数、WJX_API_KEY 环境变量、或运行 wjx init 配置。");
     }
 }
-/** Guard OpenAPI-only commands as well as raw API calls. A supplied key is not proof of the Agent user's role. */
-export async function getCredentials(globalOpts, supplied) {
+/**
+ * Guard OpenAPI-only commands as well as raw API calls. A supplied key is not proof of the Agent user's role.
+ * `command` is the metadata path, used only to word the missing-key error.
+ */
+export async function getCredentials(globalOpts, supplied, command) {
     const { resolveAgentToken, savedTokenProblem } = await import("./agent/credentials.js");
     const active = resolveAgentToken();
     const problem = savedTokenProblem(active);
@@ -132,7 +146,7 @@ export async function getCredentials(globalOpts, supplied) {
         const existing = (active.token
             ? "此功能仅支持主账号的 ApiKey。子账号只能使用自己的 AgentToken，请由主账号处理此操作。"
             : "此功能需要主账号的 ApiKey。WJX_API_KEY 未设置，请使用 --api-key、WJX_API_KEY 或 wjx init --api-key 配置。") + ENTERPRISE_ONLY_HINT;
-        throw new CliError("AUTH_ERROR", await noApiKeyMessage(active.token, existing));
+        throw new CliError("AUTH_ERROR", await noApiKeyMessage(active.token, existing, command));
     }
     if (active.token) {
         const { fetchAgentAccount } = await import("./agent/credential-diagnostics.js");

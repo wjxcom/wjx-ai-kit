@@ -87,7 +87,7 @@ export async function executeRuntimeCommand(program, actionCommand, spec) {
                 const baseUrl = getProfileBaseUrl(context.profile);
                 return { apiKey: "", ...(baseUrl ? { baseUrl } : {}) };
             })()
-            : applyProfileCredentials(route.credentials ?? await getCredentials(program.opts(), context.credentials), context.profile);
+            : applyProfileCredentials(route.credentials ?? await getCredentials(program.opts(), context.credentials, metadata.path), context.profile);
         await ensureConfirmation({
             command,
             metadata,
@@ -208,7 +208,7 @@ export async function executeRuntimeAction(program, actionCommand, sdkFn, buildI
         if (route.handled)
             return;
         agentError = route.agentError;
-        const creds = globalOpts.dryRun ? undefined : applyProfileCredentials(route.credentials ?? await getCredentials(globalOpts, context.credentials), context.profile);
+        const creds = globalOpts.dryRun ? undefined : applyProfileCredentials(route.credentials ?? await getCredentials(globalOpts, context.credentials, metadata.path), context.profile);
         const warning = route.warning ?? options.deprecationWarning;
         await ensureConfirmation({
             command,
