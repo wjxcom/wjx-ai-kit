@@ -113,7 +113,7 @@ const CONTENT_EDIT_HELP = `
    {"op": "update_option", "index": 2, "option": 1, "set": {"title": "工作日午餐"}},
    {"op": "add_options", "index": 2, "options": [{"title": "其他"}]},
    {"op": "insert", "after": 2, "question": {"qtype": "单选", "title": "是否愿意回访", "select": ["愿意", "不愿意"]}}]
-  --if-match 用最近一次建卷、复制、读取回包的 data.editing.version，或上次修改回包的 data.version；刚建好的问卷，题号就在建卷回包的 data.questions_map，
+  --if-match 用最近一次建卷、复制、读取回包的 data.editing.version，或上次修改回包的 data.editing.version；刚建好的问卷，题号就在建卷回包的 data.questions_map，
   不用再读。没有版本或不清楚题目内容时，先 wjx agent survey content get <survey_id> --content-format full，index 用回包的 index。
   一批里的编号都指读取时的内容；整批全部生效或都不生效，问题一次列全。
   {"op": "move", "index": 5, "after": 0}（after 写题目编号，0 表示最前，"end" 表示末尾）
@@ -126,7 +126,7 @@ const CONTENT_EDIT_HELP = `
   计分题（量表等）追加选项要带 value；改译文加 --language <语言代码>。
   整题自动计算可用 update 的 set.js_function：{"code":"function gs(q1,q2){return Number(q1)+Number(q2);}","allow_edit":false}。
   先用 content get --content-format full --include-js-code 核对原公式和题号。需企业尊享版，保存会替换目标题原公式。
-  改了 js_function 的，保存后带相同读取参数核对，并在预览中验证结果；其他修改的回包已带写入后的题目，不用再读。行或空上的 row_js_functions 只读。
+  改了 js_function 的，保存后带相同读取参数核对，并在预览中验证结果；其他修改看回包的 data.questions（改后的题目文本），要精确字段值（选项分值、limits）时用 content get 核对。行或空上的 row_js_functions 只读。
   没有答卷的草稿直接带 --yes 修改；已发布或已有答卷的问卷先 --validate-only 查看 data.changes 与 data.impacts 并告诉用户，再带 --yes 正式修改；
   返回 SURVEY_CHANGED 时重新 content get 后再改，不要原样重试。修改前的内容存为 data.history_version，
   可用 wjx agent survey content restore <survey_id> --history-version <n> --if-match <当前 data.editing.version> 撤销。
@@ -212,7 +212,7 @@ function surveyCreateHelp(): string {
 
 直接创建即可，不需要先 --validate-only 或 capabilities：校验不通过时不会创建任何问卷，
 并一次列出全部问题（path 定位、fix 给改法、example 是正确写法），改完重新提交一次即可。
-创建成功的回包已按写入结果给出题号、版本和预览链接，不用再读回题目核对。
+创建成功的回包已按写入结果给出题号与版本（data.questions_map），题目不多时带核对字段，题目多到超出回包体积上限时只有题号对照；预览链接在 data.links。
 ${catalog}${LIMITS_HELP}`;
 }
 
@@ -353,7 +353,7 @@ export function registerAgentCommands(program: Command): void {
     .description("按题修改问卷题目（改字段、改选项、插入、复制、删除、移动题目，转换题型，追加、删除、重排选项，改译文）；需要 --yes 或交互确认")
     .argument("<survey_id>", "问卷编号")
     .option("--file <path>", "修改操作 JSON 文件：操作数组或 {\"operations\": [...]}（写法见下方）")
-    .option("--if-match <version>", "必填：最近一次建卷、复制或 content get 回包的 data.editing.version，或上次修改回包的 data.version")
+    .option("--if-match <version>", "必填：最近一次建卷、复制或 content get 回包的 data.editing.version，或上次修改回包的 data.editing.version")
     .option("--validate-only", "只校验并返回 changes、impacts，不写入（请求体 dry_run: true），不需要确认")
     .option("--language <code>", "改某个语言版本的译文（只能改文字）：语言代码；--if-match 用 content get 带同一个 --language 读到的 data.editing.version")
     .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")

@@ -30,9 +30,10 @@ export declare function bindTokenCompany(credentials: WjxCredentials, account: {
     company_id?: number;
 } | undefined, options: CredentialOptions): WjxCredentials;
 /**
- * Added after `ENTERPRISE_ONLY_HINT` when the refused command reads response rows: `wjx agent` has no
- * command of the same name, so callers used to go back to the user empty-handed or start the analysis
- * job unasked. It writes files on the server, hence "先告诉用户".
+ * Added when the refused command reads response rows: `wjx agent` has no command of the same name, so
+ * callers used to go back to the user empty-handed or start the analysis job unasked. It writes files
+ * on the server, hence "先告诉用户". It follows the same sentence whether or not a token is configured;
+ * `wjx agent` prints how to log in when there is none.
  */
 export declare const RESPONSE_DATA_HINT = "\u7B54\u5377\u6570\u636E\u53EF\u7528 wjx agent survey analysis prepare \u751F\u6210\u4E0B\u8F7D\u94FE\u63A5\uFF08\u81F3\u5C11 5 \u4EFD\u6709\u6548\u7B54\u5377\uFF09\uFF0C\u8BF7\u5148\u544A\u8BC9\u7528\u6237\uFF0C\u540C\u610F\u540E\u518D\u6267\u884C\u3002";
 /**

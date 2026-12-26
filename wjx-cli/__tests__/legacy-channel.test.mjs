@@ -166,7 +166,7 @@ test("without a key the wording follows the account behind the token", async (t)
         const label = name + " " + args.join(" ");
         assert.equal(error.code, "AUTH_ERROR", label);
         // 读答卷的命令在同一句后面补一条可走的路，其他命令只有那一句
-        const readsResponses = args[0] === "response" && args[1] === "query" || args[1] === "download";
+        const readsResponses = args[0] === "response" && (args[1] === "query" || args[1] === "download");
         if (typeof wording === "string") assert.equal(error.message, wording + (readsResponses ? responseData : ""), label);
         else assert.match(error.message, wording, label);
         // 只读一次账号能力选文案，没有发出开放接口请求
@@ -185,6 +185,9 @@ test("without a key the wording follows the account behind the token", async (t)
   assert.equal(down.requests().length, 1, "查不到就停，不重试");
   const none = await down.run(["response", "query", "--vid", "42"], { env: { WJX_API_KEY: "", WJX_TOKEN: "" } });
   assert.match(JSON.parse(none.stderr).error.message, /WJX_API_KEY 未设置/);
+  assert.match(JSON.parse(none.stderr).error.message, /答卷数据可用 wjx agent survey analysis prepare/, "没有令牌时同样补上读答卷的路");
+  const noneOther = await down.run(["survey", "list", "--status", "4"], { env: { WJX_API_KEY: "", WJX_TOKEN: "" } });
+  assert.doesNotMatch(JSON.parse(noneOther.stderr).error.message, /survey analysis prepare/, "不读答卷的命令不补");
   assert.equal(down.requests().length, 1, "没有令牌不读账号");
 });
 

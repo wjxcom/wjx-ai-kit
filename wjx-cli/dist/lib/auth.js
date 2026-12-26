@@ -64,12 +64,14 @@ export function bindTokenCompany(credentials, account, options) {
     return { ...credentials, companyId: String(account.company_id) };
 }
 /**
- * Added after `ENTERPRISE_ONLY_HINT` when the refused command reads response rows: `wjx agent` has no
- * command of the same name, so callers used to go back to the user empty-handed or start the analysis
- * job unasked. It writes files on the server, hence "先告诉用户".
+ * Added when the refused command reads response rows: `wjx agent` has no command of the same name, so
+ * callers used to go back to the user empty-handed or start the analysis job unasked. It writes files
+ * on the server, hence "先告诉用户". It follows the same sentence whether or not a token is configured;
+ * `wjx agent` prints how to log in when there is none.
  */
 export const RESPONSE_DATA_HINT = "答卷数据可用 wjx agent survey analysis prepare 生成下载链接（至少 5 份有效答卷），请先告诉用户，同意后再执行。";
 const RESPONSE_DATA_COMMANDS = ["response.query", "response.download"];
+const responseDataHint = (command) => command && RESPONSE_DATA_COMMANDS.includes(command) ? RESPONSE_DATA_HINT : "";
 /** How long the wording lookup may take before the original message is used. */
 const NO_API_KEY_LOOKUP_TIMEOUT_MS = 5_000;
 /**
@@ -87,7 +89,7 @@ const NO_API_KEY_LOOKUP_TIMEOUT_MS = 5_000;
  */
 export async function noApiKeyMessage(token, existing, command) {
     if (!token)
-        return existing;
+        return existing + responseDataHint(command);
     try {
         const { executeAgentOperation, getAgentBaseUrl } = await import("./agent/client.js");
         const { findAgentOperation, loadBundledAgentManifest } = await import("./agent/manifest.js");
@@ -99,7 +101,7 @@ export async function noApiKeyMessage(token, existing, command) {
         });
         const account = envelope.data?.account;
         if (envelope.ok && account?.is_sub_account === false && account.openapi_key_allowed === false) {
-            return ENTERPRISE_ONLY_HINT + (command && RESPONSE_DATA_COMMANDS.includes(command) ? RESPONSE_DATA_HINT : "");
+            return ENTERPRISE_ONLY_HINT + responseDataHint(command);
         }
     }
     catch { /* 查不到账号时保留原提示 */ }
