@@ -11,7 +11,7 @@ export declare function missingTokenEnvelope(credential: AgentTokenResolution, i
 export interface ErrorEnvelopeOptions {
     /** The command would have written through the API; adds write_state: not_written. */
     isWrite?: boolean;
-    /** Local commands (login/logout) never send a request, so the note is omitted. */
+    /** Credential commands may have already checked the account, so omit the pre-send note. */
     local?: boolean;
 }
 /** Convert a pre-send failure into an envelope whose code drives the agent exit code. */

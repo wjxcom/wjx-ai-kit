@@ -1,6 +1,8 @@
 import { chmodSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
+import { getConfigPath } from "../config.js";
+import { CliError } from "../errors.js";
 import { resolveProfile } from "../profiles.js";
 /** Environment variable holding an Agent API token (PAT or site access token). */
 export const AGENT_TOKEN_ENV = "WJX_TOKEN";
@@ -86,6 +88,12 @@ export function getAgentTokenPath(env = process.env) {
     const configured = env[AGENT_TOKEN_PATH_ENV]?.trim();
     return configured || join(homedir(), ".wjx-agent-token");
 }
+/** Refuse a write or logout that would replace or remove the other credential. */
+export function assertSeparateCredentialFiles(env = process.env) {
+    if (relative(getConfigPath(env), getAgentTokenPath(env)) === "") {
+        throw new CliError("INPUT_ERROR", "WJX_CONFIG_PATH 和 WJX_AGENT_TOKEN_PATH 必须指向不同文件。");
+    }
+}
 /** A configured token file needs attention; absence alone permits offline previews. */
 export function savedTokenProblem(credential) {
     if (credential.source === "unreadable-file")
@@ -123,12 +131,13 @@ export function resolveAgentToken(env = process.env) {
 }
 /** Persist the PAT with the same atomic, owner-only write used for ~/.wjxrc. */
 export function saveAgentToken(token, env = process.env) {
+    assertSeparateCredentialFiles(env);
     const path = getAgentTokenPath(env);
     const temporaryPath = `${path}.${process.pid}.${Date.now()}.tmp`;
     try {
         writeFileSync(temporaryPath, `${JSON.stringify({ token }, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+        chmodSync(temporaryPath, 0o600);
         renameSync(temporaryPath, path);
-        chmodSync(path, 0o600);
     }
     catch (error) {
         try {
@@ -141,6 +150,7 @@ export function saveAgentToken(token, env = process.env) {
 }
 /** Delete the saved PAT. Returns false when nothing was saved. */
 export function deleteAgentToken(env = process.env) {
+    assertSeparateCredentialFiles(env);
     const path = getAgentTokenPath(env);
     try {
         unlinkSync(path);

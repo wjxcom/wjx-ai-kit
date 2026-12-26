@@ -62,7 +62,7 @@ npm run build --workspace=wjx-api-sdk
 npm run build --workspace=wjx-cli
 ```
 
-建议企业版主账号同时配置 AgentToken 和 ApiKey，两者必须属于同一企业。只用智能体 API 时可仅配 AgentToken，只用 OpenAPI 时可仅配 ApiKey。子账号、免费版和专业版只能配置自己的 AgentToken。运行 `wjx init`，粘贴完整的令牌原文，看到 `****` 后按回车。格式有误可重新输入，通过验证后立即保存。若已设置 `WJX_TOKEN`，当前终端优先使用环境变量。
+建议企业版主账号同时配置 AgentToken 和 ApiKey，两者必须属于同一企业。只用智能体 API 时可仅配 AgentToken，只用 OpenAPI 时可仅配 ApiKey。子账号、免费版和专业版只能配置自己的 AgentToken。运行 `wjx init`，粘贴完整的令牌原文，看到 `****` 后按回车。格式有误可重新输入。若服务端确认令牌与默认 ApiKey 分属不同企业，CLI 会停止保存并提示如何更换。若已设置 `WJX_TOKEN`，当前终端优先使用环境变量。
 
 ## 创建和分析
 

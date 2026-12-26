@@ -9,7 +9,7 @@ import { formatOutput } from "../lib/output.js";
 import { CliError, isCompanyMismatch, rejectedForCompany } from "../lib/errors.js";
 import { getMerged } from "../lib/command-helpers.js";
 import { bindTokenCompany, ENTERPRISE_ONLY_HINT, inspectApiKey } from "../lib/auth.js";
-import { agentTokenSetup, MAIN_ACCOUNT_SETUP, resolveAgentToken, saveAgentToken, savedTokenProblem } from "../lib/agent/credentials.js";
+import { agentTokenSetup, assertSeparateCredentialFiles, getAgentTokenPath, MAIN_ACCOUNT_SETUP, resolveAgentToken, saveAgentToken, savedTokenProblem } from "../lib/agent/credentials.js";
 import { createCredentialPrompt } from "../lib/agent/credential-prompt.js";
 import { checkAgentToken, checkConfiguredKey, checkPersonalToken, fetchAgentAccount } from "../lib/agent/credential-diagnostics.js";
 const DEFAULT_BASE_URL = "https://www.wjx.cn";
@@ -42,17 +42,18 @@ async function validateApiKey(apiKey, baseUrl, account) {
     }
 }
 /** Save config without emitting partial success output. */
-function saveConfigValues(apiKey, baseUrl, corpId) {
+function saveConfigValues(apiKey, baseUrl, corpId, token) {
+    assertSeparateCredentialFiles();
     const newConfig = { apiKey };
     if (baseUrl !== DEFAULT_BASE_URL)
         newConfig.baseUrl = baseUrl;
     if (corpId)
         newConfig.corpId = corpId;
-    saveConfig(newConfig);
+    saveConfig(newConfig, token ? () => saveAgentToken(token) : undefined);
 }
-function saveVerifiedToken(token, identity) {
+function reportSavedToken(token, identity) {
     stderr.write(`账号：${JSON.stringify(identity.account)}，权限：${identity.scope_names.join("、")}（${identity.scopes.join(", ")}）\n`);
-    stderr.write(`已保存个人访问令牌到 ${saveAgentToken(token)}\n`);
+    stderr.write(`已保存个人访问令牌到 ${getAgentTokenPath()}\n`);
     if (process.env.WJX_TOKEN?.trim() && process.env.WJX_TOKEN.trim() !== token) {
         stderr.write("当前终端仍优先使用 WJX_TOKEN。取消此环境变量后才会使用刚保存的令牌。\n");
     }
@@ -113,11 +114,23 @@ async function initWithArgs(opts) {
     const identity = token ? await checkPersonalToken(token) : undefined;
     let keyNote;
     if (apiKey) {
+        const { allowed, account } = await apiKeyAccount(token, identity);
+        if (!allowed && identity?.account.is_sub_account === false) {
+            // WJX_TOKEN still selects a different account. Do not probe its key in the recovery path.
+            throw new CliError("AUTH_ERROR", "无法确认当前 WJX_TOKEN 属于主账号，请先核对该环境变量。两项凭据均未保存。", {
+                agent_token_saved: false, api_key_saved: false,
+            });
+        }
         try {
-            const { allowed, account } = await apiKeyAccount(token, identity);
             if (!allowed)
                 throw new CliError("AUTH_ERROR", "仅已确认的主账号可以配置 ApiKey，当前账号请使用个人访问令牌。");
+            if (typeof identity?.account.company_id === "number" && typeof account?.company_id === "number"
+                && account.company_id !== identity.account.company_id) {
+                throw new CliError("AUTH_ERROR", "优先生效的 WJX_TOKEN 与新令牌不属于同一企业。请先核对或取消该环境变量。", { reason: "COMPANY_MISMATCH" });
+            }
             await validateApiKey(apiKey, baseUrl, identity?.account ?? account);
+            if (identity)
+                keyNote = await checkConfiguredKey(() => identity.account, { replacingKey: apiKey });
         }
         catch (error) {
             await preserveTokenOnKeyFailure(error, token, identity);
@@ -144,11 +157,13 @@ async function initWithArgs(opts) {
         messages.push(`wjx-survey-ppt: ${result.message}`);
     }
     if (apiKey) {
-        saveConfigValues(apiKey, baseUrl, corpId);
+        saveConfigValues(apiKey, baseUrl, corpId, token);
         stderr.write(`验证 API Key... OK\n已保存到 ${getConfigPath()}\n`);
     }
     if (token && identity) {
-        saveVerifiedToken(token, identity);
+        if (!apiKey)
+            saveAgentToken(token);
+        reportSavedToken(token, identity);
         if (keyNote)
             stderr.write(`${keyNote}\n`);
         if (!apiKey && identity.account.is_sub_account === false && identity.account.openapi_key_allowed !== false && !process.env.WJX_TOKEN?.trim())
@@ -170,6 +185,7 @@ async function initWithArgs(opts) {
 async function initInteractive(opts) {
     const current = inspectApiKey({ profile: opts.profile });
     const currentApiKey = current.credentials?.apiKey;
+    const savesDefaultKey = current.profile.name === "default" && !current.profile.credentialRef;
     const defaultUrl = current.profile.baseUrl ?? DEFAULT_BASE_URL;
     let corpId = current.profile.corpId;
     stderr.write("问卷星 CLI 配置向导\n");
@@ -196,7 +212,8 @@ async function initInteractive(opts) {
                 const checked = identity = await checkPersonalToken(token);
                 try {
                     const keyNote = await checkConfiguredKey(() => checked.account);
-                    saveVerifiedToken(token, checked);
+                    saveAgentToken(token);
+                    reportSavedToken(token, checked);
                     if (keyNote)
                         stderr.write(`${keyNote}\n`);
                 }
@@ -233,11 +250,11 @@ async function initInteractive(opts) {
             if (apiKey) {
                 baseUrl = (await rl.question(`  WJX_BASE_URL [${defaultUrl}]: `)).trim() || defaultUrl;
                 // A key entered for a named profile is only tested, not saved next to the token.
-                await validateApiKey(apiKey, baseUrl, opts.profile ? undefined : identity?.account ?? account);
+                await validateApiKey(apiKey, baseUrl, savesDefaultKey ? identity?.account ?? account : undefined);
                 if (mismatch && token && identity) {
                     corpId = undefined;
-                    saveConfigValues(apiKey, baseUrl, corpId);
-                    saveVerifiedToken(token, identity);
+                    saveConfigValues(apiKey, baseUrl, corpId, token);
+                    reportSavedToken(token, identity);
                 }
             }
         }
@@ -273,8 +290,9 @@ async function initInteractive(opts) {
             stderr.write("已跳过。后续可运行：wjx skill install-ppt\n");
         }
         if (apiKey) {
-            if (current.profile.name === "default" && !current.profile.credentialRef) {
-                saveConfigValues(apiKey, baseUrl, corpId);
+            if (savesDefaultKey) {
+                if (!mismatch)
+                    saveConfigValues(apiKey, baseUrl, corpId);
                 stderr.write(`已保存到 ${getConfigPath()}\n`);
             }
             stderr.write("验证 API Key... OK\n");
@@ -343,7 +361,7 @@ export function registerInitCommands(program) {
                 let keyAllowed;
                 if (existing.token) {
                     const identity = existing.source === "env" ? await checkAgentToken(existing.token) : await checkPersonalToken(existing.token);
-                    const keyNote = await checkConfiguredKey(() => identity.account, false);
+                    const keyNote = program.opts().profile ? undefined : await checkConfiguredKey(() => identity.account, { saving: false });
                     stderr.write(`已验证个人访问令牌，账号：${JSON.stringify(identity.account)}，权限：${identity.scope_names.join("、")}\n`);
                     if (keyNote)
                         stderr.write(`${keyNote}\n`);

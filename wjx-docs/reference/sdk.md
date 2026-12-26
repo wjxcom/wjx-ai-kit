@@ -24,6 +24,8 @@ fn(input, credentials?, fetchImpl?, requestOptions?)
 
 显式 `credentials` > 凭据提供者 > `WJX_API_KEY`/`WJX_BASE_URL` 环境变量。不要在服务端日志中打印 `apiKey`。
 
+企业版主账号可在 `WjxCredentials` 中传入字符串 `companyId`。SDK 会将非空值写入 `X-WJX-Company-Id` 请求头。支持核对的服务端会拒绝不属于该企业的 ApiKey，此时 `result` 为 `false`，`errors.code` 为 `COMPANY_MISMATCH`。`companyId` 与通讯录参数 `corpId` 用途不同。SDK 不会自动读取 CLI 的个人令牌。
+
 ### 单次请求指定部署地址
 
 多租户或私有化部署应把 `baseUrl` 放在该次调用的凭据对象中：

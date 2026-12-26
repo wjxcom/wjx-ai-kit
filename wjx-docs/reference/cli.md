@@ -2,7 +2,7 @@
 
 运行 `wjx <command> --help` 可查看当前命令和参数；本版本包含 {{CLI_COMMAND_COUNT}} 个叶子命令。
 
-所有账号都优先使用自己的 AgentToken。只有确认当前操作者是主账号，且智能体 API 不支持该操作或明确返回权限不足时，支持切换的命令才会自动使用该主账号已配置的 ApiKey。子账号只能使用自己的 AgentToken，不能生成、借用或切换到 ApiKey。OpenAPI 专属操作请由主账号本人执行。详见[认证与安全](../concepts/authentication.md)。
+所有账号都优先使用自己的 AgentToken。只有确认当前操作者是企业版主账号，且智能体 API 不支持该操作或明确返回权限不足时，支持切换的命令才会自动使用该主账号已配置的 ApiKey。子账号只能使用自己的 AgentToken，不能生成、借用或切换到 ApiKey。OpenAPI 专属操作请由企业版主账号本人执行。详见[认证与安全](../concepts/authentication.md)。
 
 ## 顶层命令与常用任务
 
@@ -51,7 +51,7 @@ wjx agent survey create --help
 | --- | --- | --- |
 | `agent` | `login`、`logout`、`capabilities`、`mcp` | 登录、注销只管理个人令牌。连接客户端见[本地 MCP](../start/mcp.md) |
 | `survey` | `list`、`get`、`create`、`copy`、`publish`、`pause`、`delete` | 创建和复制均得到草稿。发布后核对 `fillable` 和 `not_fillable_reasons`。代建权限和发布权限分开授予 |
-| `survey content` | `get`、`edit`、`history`、`restore` | 编辑和恢复都要读当前版本。历史版本号只用于选择恢复目标 |
+| `survey content` | `get`、`edit`、`history`、`restore` | 编辑和恢复都需要当前版本。历史版本号只用于选择恢复目标 |
 | `survey logic` | `get`、`set` | 增量更新 DSL，同一显示目标的关联条件需要一起提交 |
 | `survey settings` | `get`、`update` | 读取时指定 `--sections`，修改时用对应块的 `data.versions`。查看外观可用 `--sections appearance,ai_theme` |
 | `survey quota` | `get`、`set` | `set` 会替换整份配额，`quotas` 为空数组将清空全部规则。先读回版本和需保留的规则 |
@@ -84,24 +84,24 @@ wjx agent survey create --help
 wjx --dry-run agent survey create --file survey.json
 ```
 
-确认本地计划后，使用 `wjx agent survey create --file survey.json --validate-only` 联网校验。去掉 `--validate-only` 创建草稿，读回核对后按授权单独执行 `wjx agent survey publish <问卷编号>`。若需要网页确认，请按返回指引完成。兼容命令的默认发布行为取决于凭据，详见[迁移指南](../migration.md)。
+要创建草稿，运行 `wjx agent survey create --file survey.json`。只想联网校验时加 `--validate-only`。创建成功后，查看 `data.links` 中的预览链接、`data.questions_map` 中的题号和 `data.editing.version` 中的编辑版本。发布需单独授权并执行 `wjx agent survey publish <问卷编号>`。若需要网页确认，请按返回指引完成。兼容命令的默认发布行为取决于凭据，详见[迁移指南](../migration.md)。
 
 ### 修改题目与恢复历史版本
 
-先运行 `wjx agent survey content get 12345 --content-format full`。从结果中取目标题的 `index` 和当前的 `data.editing.version`。例如，将第 2 题设为必答时，核对实际题号后把以下操作保存为 `ops.json`。
+可复用最近一次创建、复制、读取或修改返回的 `data.editing.version`。不清楚题号、缺少版本或需要核对字段时，运行 `wjx agent survey content get 12345 --content-format full`，从结果中取目标题的 `index` 和当前版本。修改译文时需用相同的 `--language` 读取。以下示例将第 2 题设为必答，核对实际题号后保存为 `ops.json`。
 
 ```json
 [{"op":"update","index":2,"set":{"required":true}}]
 ```
 
-将 `VERSION` 替换为刚读到的版本，先在本地核对参数，再联网校验改动。
+将 `VERSION` 替换为当前编辑版本。已获授权且没有答卷的草稿可直接运行 `wjx --yes agent survey content edit 12345 --if-match VERSION --file ops.json`。已发布或已有答卷时，先核对参数并联网校验改动。
 
 ```bash
 wjx --dry-run agent survey content edit 12345 --if-match VERSION --file ops.json
 wjx agent survey content edit 12345 --if-match VERSION --file ops.json --validate-only
 ```
 
-核对 `data.changes` 和 `data.impacts`，获得授权后用相同操作和版本去掉 `--validate-only` 提交。非交互模式需加 `--yes`。提交后重新读取题目验证。遇到 `SURVEY_CHANGED` 应按新版本重新核对改动。
+核对 `data.changes` 和 `data.impacts`，获得授权后用相同操作和版本去掉 `--validate-only` 提交。非交互模式需加 `--yes`。提交后可查看 `data.questions` 中的题目文本，分值、限选等精确字段需重新读取验证。遇到 `SURVEY_CHANGED` 应按新版本重新核对改动。
 
 需要恢复时，用 `wjx agent survey content history 12345` 找到历史版本号，再次读取当前版本。下面以恢复历史版本 3 为例。第一条只检查本地计划，第二条联网查看将恢复的内容。
 

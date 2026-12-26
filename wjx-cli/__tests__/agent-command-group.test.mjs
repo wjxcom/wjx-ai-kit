@@ -2436,6 +2436,7 @@ describe("wjx agent CLI", () => {
       // 帮助里的题型例子是可以直接照抄的 JSON（12-26 在测试站校验通过）
       const samples = [...help.stdout.matchAll(/^ {4}(\{"qtype": .*?\})(?:（|$)/gm)].map((match) => JSON.parse(match[1]));
       assert.deepEqual(samples.map((sample) => sample.qtype), ["量表题", "NPS量表", "滑动条", "比重题", "分页栏", "考试多选", "考试单项填空"]);
+      assert.match(help.stdout, /data\.questions_map 核对题号.*data\.editing\.version 取编辑版本/);
       assert.doesNotMatch(help.stdout, /content get <survey_id>.*→/, "限选不用先读取：版本在建卷回包里");
       assert.equal(fixture.requests().length, 0, "help never calls the API");
     });

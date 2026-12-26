@@ -9,5 +9,7 @@
 /wjx-skills/wjx-cli-use/setup.sh text eol=lf
 /skills/wjx-cli-use/setup.sh text eol=lf
 # Compilers and export scripts write LF; keep tracked build output the same on every platform.
+# TypeScript preserves the source line endings inside multiline template literals.
+/wjx-*/src/**/*.ts text eol=lf
 /wjx-*/dist/** text eol=lf
 /wjx-*/manifest/** text eol=lf

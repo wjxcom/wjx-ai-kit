@@ -31,9 +31,9 @@ wjx doctor
 2. Node.js >= 20 且 npm 可用后，先检查 `wjx --version`。若 wjx 已存在且版本 >= 0.4.9，并且 `wjx agent --help` 可用，跳过重复安装；若 wjx 缺失、版本过低或命令不可用，才执行 `npm install -g wjx-cli@latest`。npm 包名是 `wjx-cli`，安装后的命令名是 `wjx`；npm 退出码为 0 不等于安装完成，必须刷新 PATH（如有需要）并再次运行 `wjx --version`。每个命令都要读取自身的真实退出码，不要用 `head`/`tail` 管道的退出码代替。禁止运行 `wjx-cli --version`。确认版本达到 0.4.9 且 `wjx agent --help` 可用后，再执行 `wjx skill install --force`，并确认技能文件已落盘。
 
 3. 建议企业版主账号同时配置 AgentToken 和 ApiKey，两者必须属于同一企业。只用智能体 API 时可仅配 AgentToken，只用 OpenAPI 时可仅配 ApiKey。子账号、免费版和专业版只能配置自己的 AgentToken。在本机终端运行 wjx init。需要 AgentToken 时请到 https://www.wjx.cn/NewWjx/manage/AgentTokens.aspx 按用途创建。私有化部署用户请换成自己的站点域名。粘贴完整令牌原文，看到 **** 后按回车。不要在回复、日志或文件中回显完整 API Key 或令牌，勿要求我把凭据发到聊天里。
-   所有账号都优先使用自己的 AgentToken。只有确认当前操作者是主账号，且智能体 API 不支持该操作或明确返回权限不足时，支持切换的命令才会自动使用该主账号已配置的 ApiKey。子账号只能使用自己的 AgentToken，不能生成、借用或切换到 ApiKey。OpenAPI 专属操作请由主账号本人执行。
+   所有账号都优先使用自己的 AgentToken。只有确认当前操作者是企业版主账号，且智能体 API 不支持该操作或明确返回权限不足时，支持切换的命令才会自动使用该主账号已配置的 ApiKey。子账号只能使用自己的 AgentToken，不能生成、借用或切换到 ApiKey。OpenAPI 专属操作请由企业版主账号本人执行。
 
-4. AgentToken 和 ApiKey 的权限相互独立，调整一方的授权不会改变另一方的权限，也不能从一方的授权推断另一方能否执行操作。只有确认我是主账号并需要 OpenAPI 时，才引导我在本机额外配置自己的 ApiKey。私有化部署的 OpenAPI 加 --base-url https://<我的域名>。不要在回复、日志或文件中回显完整 API Key 或令牌。
+4. AgentToken 和 ApiKey 的权限相互独立，调整一方的授权不会改变另一方的权限，也不能从一方的授权推断另一方能否执行操作。只有确认我是企业版主账号并需要 OpenAPI 时，才引导我在本机额外配置自己的 ApiKey。私有化部署的 OpenAPI 加 --base-url https://<我的域名>。不要在回复、日志或文件中回显完整 API Key 或令牌。
 
 5. 用 `wjx doctor` 检查已配置的凭据。两种凭据都没配置时，两项均显示失败。只配置一种时，按实际用途验证该通道。已配置令牌时用 wjx agent capabilities 查看账号能力，优先展示 token.scope_names 中的中文功能名。
 
@@ -79,7 +79,7 @@ JSON 是默认输出；`--format table` 只用于人工查看；`--stdin` 接收
 
 ## 智能体 API（`wjx agent`）
 
-所有账号都优先使用自己的 AgentToken。只有确认当前操作者是主账号，且智能体 API 不支持该操作或明确返回权限不足时，支持切换的命令才会自动使用该主账号已配置的 ApiKey。子账号只能使用自己的 AgentToken，不能生成、借用或切换到 ApiKey。OpenAPI 专属操作请由主账号本人执行。
+所有账号都优先使用自己的 AgentToken。只有确认当前操作者是企业版主账号，且智能体 API 不支持该操作或明确返回权限不足时，支持切换的命令才会自动使用该主账号已配置的 ApiKey。子账号只能使用自己的 AgentToken，不能生成、借用或切换到 ApiKey。OpenAPI 专属操作请由企业版主账号本人执行。
 
 AgentToken 和 ApiKey 的权限相互独立，调整一方的授权不会改变另一方的权限，也不能从一方的授权推断另一方能否执行操作。`wjx agent capabilities` 可查询当前账号和令牌的授权范围。主账号使用 `wjx account list` 管理子账号时，列表中的子账号是管理对象。写入超时、断线或结果不确定时，先查询实际状态，不要换凭据重复提交。
 
@@ -136,7 +136,8 @@ wjx agent company settings update --file company.json --validate-only
 wjx agent logout
 ```
 
-- 凭据：优先使用 `WJX_TOKEN`，其次用 `wjx init --token` 或 `wjx agent login --token` 保存的令牌（默认 `~/.wjx-agent-token`，`WJX_AGENT_TOKEN_PATH` 可改路径）。`wjx agent logout` 删除保存的令牌。profile 只切换 OpenAPI 账号，不切换个人令牌。
+- 凭据优先使用 `WJX_TOKEN`，其次用 `wjx init --token` 或 `wjx agent login --token` 保存的令牌（默认 `~/.wjx-agent-token`，`WJX_AGENT_TOKEN_PATH` 可改路径）。`wjx agent logout` 删除保存的令牌。profile 只切换 OpenAPI 账号，不切换个人令牌。
+- 没有默认 ApiKey 时，`wjx agent login` 只校验令牌格式。有默认 ApiKey 时会联网查询账号，支持企业核对的站点会拒绝跨企业组合。若遇到 `COMPANY_MISMATCH`，先用 `wjx whoami` 查看两项凭据的来源，再由本人更换。兼容命令自动切换后仍失败时，查看 `error.agent_error` 了解智能体 API 拒绝的原因。
 - 修改逻辑：先用 `logic get` 读当前版本。`logic set` 只替换本次 DSL 涉及的规则；同一显示目标的关联条件会整组覆盖，要保留的条件须一次写全。`logic { };` 不改变现状，空字符串无效。先预演并核对变化，再用同一份 DSL 和版本确认提交；版本冲突时重新读取、预演。
 - 导入答卷：本地 Excel/CSV 即使使用 `--validate-only` 也会先上传。正式导入和创建图片任务都不去重；若返回“写入结果未知”，分别核对答卷数或按任务编号查询，不要自动重发。
 - 地址：默认 `https://agent-api.wjx.cn`，可用 `WJX_AGENT_BASE_URL` 指定；单次请求超时默认 65 秒，可用 `WJX_AGENT_TIMEOUT_MS`（毫秒）调整。
@@ -148,14 +149,14 @@ wjx agent logout
   - 在终端里运行 `wjx agent survey delete <问卷编号>`：先预演并显示将删除的问卷（标题、状态、答卷数），打印确认链接；用户在已登录问卷星的浏览器打开链接、核对后点“确认删除”，回到终端按回车即删除。服务端还没收到确认时会再提示，最多重试 3 次。
   - 被其他程序或智能体调用（没有终端，或带 `--non-interactive`）：不等待，输出 `code` 为 `CONFIRMATION_REQUIRED` 的信封（退出码 1），`data` 里有预演结果、`if_match`、`confirm_token` 与 `confirmation.url`，`next_actions` 为 `user_action`。请用户打开链接确认后，带 `--if-match`、`--confirm-token` 与 `--yes` 重新执行。
   - 令牌 10 分钟内有效、只能用一次。带了 `--confirm-token` 但用户还没确认时返回 `CONFIRMATION_REQUIRED`：请用户确认后原样重新执行，不要自动重试，也不要自己打开链接代替用户确认。令牌失效（`errors[0].code` 为 `CONFIRMATION_INVALID`）时去掉 `--confirm-token` 重新执行，重新预演。`--yes` 只是本地确认，不能代替网页确认。`--validate-only` 只预演，同样返回确认链接与令牌。
-- 修改题目：先 `content get --content-format full`，`--if-match` 用回包的 `data.editing.version`；`ops.json` 是操作数组（写法见 `wjx agent survey content edit --help`）。修改前的内容存为历史版本，可用 `content restore` 撤销。改译文加 `--language <语言代码>`，`--if-match` 用带同一个 `--language` 读到的版本。
+- 修改题目时，`--if-match` 取最近一次建卷、复制、读取或修改回包的 `data.editing.version`，刚建好的问卷可从 `data.questions_map` 核对题号。缺少版本或需要核对精确字段时用 `content get --content-format full`。`ops.json` 是操作数组（写法见 `wjx agent survey content edit --help`）。已发布或已有答卷时先用 `--validate-only` 预演，确认影响后再提交。修改前的内容存为历史版本，可用 `content restore` 撤销。改译文加 `--language <语言代码>`，`--if-match` 用带同一个 `--language` 读到的版本。
 - 当前外观：`wjx agent survey settings get <问卷ID> --sections appearance,ai_theme`。CLI 与本地 MCP 在 `appearance_display` 中概述主题、页眉开关及已确认的图片配置。空字段不代表答题页无图。说明页开关与手机封面来源不同；当前接口未提供开关时，摘要省略说明页头图，已保存的字段仍可在 `data.appearance` 中核对。
 - 配额管理：先运行 `wjx agent survey quota get <问卷ID>` 读取版本。`quota set` 会替换整份配额，空数组会清空全部规则。保留仍需生效的规则，用 `--if-match` 和 `--validate-only` 核对后再提交。
 - 自定义来源：`wjx agent survey source list <问卷ID>` 读取来源、答卷数和权限。企业版可用 `source create` 新增来源；`delete`、`handler-set`、`password-set`、`features-set` 分别删除来源、设置协作员权限、设置结果查看密码及权限、设置来源访问限制。写入时在问卷 ID 后加 `--file <JSON文件> --validate-only` 预演，按各命令帮助填写。删除不可撤销；用户确认后去掉预演参数并按提示确认。来源结果查看密码与答题密码独立，切勿复制到聊天、日志或验收报告中。
 - 链接预填：`wjx agent survey predefine-params get <问卷ID>` 返回题目及参数名。仅在 `available=true` 时按返回的链接和参数生成预填链接。
 - 查找问卷：`survey list` 分页列出自己的问卷（不带 `--status` 时只列草稿、收集中、已暂停和待确认的），按名称找问卷编号用 `--keyword`；企业主账号与有查看范围的子账号可用 `--owner all`。
 - 题目历史版本：`content get --content-format full` 的 `data.editing.history` 只有最新 20 个，更早的用 `content history` 翻页（`--before-version` 传上一页的 `data.next_before_version`），`version` 用于 `content restore`。
-- 分析数据：`analysis prepare` 的 `auto` 与 `async` 都立即返回。已有结果时为 `ready`，否则按回包的 `task_id` 用 `analysis get --task-id` 查看进度。默认只返回远端压缩包信息；加 `--download-dir` 保存后核对 `analysis_files.status` 和 `analysis_files.paths`。获取链接需要 `response:export`。
+- 查看单题人数和比例用 `survey report get <survey_id> --kind statistics --topic <题号>`。整卷分析至少需要 5 份有效答卷。`analysis prepare` 的 `auto` 与 `async` 都立即返回。已有结果时为 `ready`，否则按回包的 `task_id` 用 `analysis get <survey_id> --task-id <任务编号>` 查看进度。默认只返回远端压缩包信息。加 `--download-dir` 保存后核对 `analysis_files.status` 和 `analysis_files.paths`。获取链接需要 `response:export`。
 - 本地预览自定义结果页：`node <技能目录>/references/preview-result.mjs report.html images.json preview.html --serve`。`images.json` 把页面中的图片地址映射到本地原图，已内嵌图片时使用 `{}`。在本机浏览器打开 `preview_url` 查看静态页面，链接有效期 15 分钟，离线副本保留在 `path`。省略 `--serve` 只生成文件。
 - AI 主页：`homepage create --file page.html` 把完整的 HTML 页面建成草稿（访问者打不开）。还没发布过的草稿用 `homepage update` 整页替换（`--if-match` 取自 `homepage get --no-html` 或上次回包的 `data.if_match`）。`homepage publish` 对外发布，发布前有 AI 内容审核并扣 AI 点数；带 `--file` 与 `--if-match` 发布新版本，带 `--version-id` 把 `homepage versions` 列出的历史版本放回线上。审核还没出结论（`AI_REVIEW_PENDING`）时按回包的等待时间原样自动重试，接着等同一次审核、不重复扣点。 `homepage versions` 的“页面大小”列沿用 `html_length` 的字符数。
 - `points get` 查 AI 点数余额。`points transactions` 分页查交易，`points_display.summary` 含“指标”和“点数”两列。`points usage` 按功能、问卷、操作人、日期或来源汇总消费，展示用的 `points_display.rows` 含其他组的笔数。不指定时间时默认本月，实际区间见 `data.range`。

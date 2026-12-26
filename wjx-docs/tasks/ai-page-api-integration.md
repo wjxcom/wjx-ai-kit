@@ -18,7 +18,7 @@ wjx --dry-run agent homepage create --file page.html --page-type poster
 
 ## 兼容命令和 OpenAPI
 
-兼容命令优先使用个人令牌。下表的 Action 号、暂停要求和返回字段适用于主账号使用 ApiKey 的 OpenAPI 通道，MCP 列的是独立服务。
+兼容命令优先使用个人令牌。下表的 Action 号、暂停要求和返回字段适用于企业版主账号使用 ApiKey 的 OpenAPI 通道，MCP 列的是独立服务。
 
 | 操作 | Action | 客户端入口 |
 | --- | --- | --- |

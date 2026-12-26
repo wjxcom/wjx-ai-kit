@@ -55,7 +55,7 @@ tools:
 
 自定义报告草稿按 wjx-cli-use 的指引，用 `references/preview-result.mjs` 加 `--serve` 生成静态预览。给用户返回 `preview_url` 对应的“预览报告”链接，注明仅本机可用、有效期和是否已保存。不要用编辑器打开源码或把设计器地址当预览链接。若服务不可用，按 `notice` 提示用浏览器打开离线副本。
 
-首次使用时检查 `wjx doctor` 的个人访问令牌状态。仅需 OpenAPI 的主账号可沿用 ApiKey。任务需要智能体 API 时引导用户创建 AgentToken。优先提供 CLI 返回的当前站点令牌页，让用户在本机终端执行 `wjx agent login` 并粘贴令牌，输入不会显示。不要索取或接收聊天中的令牌。用户配置后运行 `wjx agent capabilities` 查询账号能力，再继续原任务。查询能力和 AI 点数余额（`wjx agent points get`）只需默认的 `account:read`，查询点数用量和交易明细需 `points:read`。不要用 `doctor` 或 `whoami` 的连接结果代替账号能力。
+首次使用时检查 `wjx doctor` 的个人访问令牌状态。仅需 OpenAPI 的企业版主账号可沿用 ApiKey。任务需要智能体 API 时引导用户创建 AgentToken。优先提供 CLI 返回的当前站点令牌页，让用户在本机终端执行 `wjx agent login` 并粘贴令牌，输入不会显示。不要索取或接收聊天中的令牌。用户配置后运行 `wjx agent capabilities` 查询账号能力，再继续原任务。查询能力和 AI 点数余额（`wjx agent points get`）只需默认的 `account:read`，查询点数用量和交易明细需 `points:read`。不要用 `doctor` 或 `whoami` 的连接结果代替账号能力。
 
 然后运行：
 
@@ -65,7 +65,7 @@ wjx doctor
 
 如果 CLI 未安装或版本不满足要求，先确认 Node.js >= 20、npm 可用，再执行 `npm install -g wjx-cli@latest`，成功后再执行 `wjx skill install --force`；npm 包名是 `wjx-cli`，安装后的命令名是 `wjx`，验证时运行 `wjx --version`，不要运行 `wjx-cli --version`。如果只是当前 shell 的 PATH 未刷新，先刷新 PATH 或启动新的 shell；不得仅凭“command not found”宣称未安装。
 
-所有账号都优先使用自己的 AgentToken。只有确认当前操作者是主账号，且智能体 API 不支持该操作或明确返回权限不足时，支持切换的命令才会自动使用该主账号已配置的 ApiKey。子账号只能使用自己的 AgentToken，不能生成、借用或切换到 ApiKey。OpenAPI 专属操作请由主账号本人执行。
+所有账号都优先使用自己的 AgentToken。只有确认当前操作者是企业版主账号，且智能体 API 不支持该操作或明确返回权限不足时，支持切换的命令才会自动使用该主账号已配置的 ApiKey。子账号只能使用自己的 AgentToken，不能生成、借用或切换到 ApiKey。OpenAPI 专属操作请由企业版主账号本人执行。
 
 AgentToken 和 ApiKey 的权限相互独立，调整一方的授权不会改变另一方的权限，也不能从一方的授权推断另一方能否执行操作。`wjx account` 的 `--subuser` 表示管理对象。不要依据这个参数或本地已有 ApiKey 判断操作者身份。写入超时、断线或结果不确定时，先查询实际状态，不要换凭据重复提交。
 

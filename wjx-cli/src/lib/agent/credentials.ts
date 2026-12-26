@@ -1,6 +1,8 @@
 import { chmodSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
+import { getConfigPath } from "../config.js";
+import { CliError } from "../errors.js";
 import { resolveProfile } from "../profiles.js";
 
 /** Environment variable holding an Agent API token (PAT or site access token). */
@@ -93,6 +95,13 @@ export function getAgentTokenPath(env: NodeJS.ProcessEnv = process.env): string 
   return configured || join(homedir(), ".wjx-agent-token");
 }
 
+/** Refuse a write or logout that would replace or remove the other credential. */
+export function assertSeparateCredentialFiles(env: NodeJS.ProcessEnv = process.env): void {
+  if (relative(getConfigPath(env), getAgentTokenPath(env)) === "") {
+    throw new CliError("INPUT_ERROR", "WJX_CONFIG_PATH 和 WJX_AGENT_TOKEN_PATH 必须指向不同文件。");
+  }
+}
+
 export type AgentTokenResolution =
   | { token: string; source: "env" | "file" }
   | { token?: undefined; source: "missing" | "invalid-file" | "unreadable-file"; path: string };
@@ -128,12 +137,13 @@ export function resolveAgentToken(env: NodeJS.ProcessEnv = process.env): AgentTo
 
 /** Persist the PAT with the same atomic, owner-only write used for ~/.wjxrc. */
 export function saveAgentToken(token: string, env: NodeJS.ProcessEnv = process.env): string {
+  assertSeparateCredentialFiles(env);
   const path = getAgentTokenPath(env);
   const temporaryPath = `${path}.${process.pid}.${Date.now()}.tmp`;
   try {
     writeFileSync(temporaryPath, `${JSON.stringify({ token }, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+    chmodSync(temporaryPath, 0o600);
     renameSync(temporaryPath, path);
-    chmodSync(path, 0o600);
   } catch (error) {
     try { unlinkSync(temporaryPath); } catch { /* preserve original error */ }
     throw error;
@@ -143,6 +153,7 @@ export function saveAgentToken(token: string, env: NodeJS.ProcessEnv = process.e
 
 /** Delete the saved PAT. Returns false when nothing was saved. */
 export function deleteAgentToken(env: NodeJS.ProcessEnv = process.env): { removed: boolean; path: string } {
+  assertSeparateCredentialFiles(env);
   const path = getAgentTokenPath(env);
   try {
     unlinkSync(path);

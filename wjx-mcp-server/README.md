@@ -4,7 +4,7 @@
 
 ## 安装与发布
 
-当前源码版本为 `0.4.9`。在 npm 上可用后，运行以下命令安装并启动服务。
+当前源码版本为 `0.4.9`。独立服务需要企业版主账号的 ApiKey。使用个人令牌时，通过 `wjx agent mcp` 接入，参见 [MCP 快速开始](../wjx-docs/start/mcp.md)。在 npm 上可用后，运行以下命令安装并启动独立服务。
 
 ```bash
 npm install -g wjx-mcp-server
@@ -40,15 +40,17 @@ npm run build --workspace=wjx-mcp-server
 如果使用源码构建，将 `command` 改为 `node`，`args` 改为构建产物的绝对路径：
 `["/absolute/path/wjx-mcp-server/dist/index.js"]`。
 
-保存后完全重启客户端，再调用 `list_surveys` 验证。当前 Server 提供 59 个 Tool、8 个 Resource 和 15 个 Prompt；它不承诺与 CLI 完全同面，具体差异和 CLI-only 能力见 [MCP 工具参考](../wjx-docs/reference/mcp-tools.md) 与仓库 `capabilities/capability-matrix.json`。
+保存后完全重启客户端，再调用 `list_surveys` 验证。当前 Server 提供 63 个工具、12 个资源和 15 个提示词。与 CLI 的差异见 [MCP 工具参考](../wjx-docs/reference/mcp-tools.md) 与仓库 `capabilities/capability-matrix.json`。
 
 ## HTTP
 
 ```bash
-MCP_TRANSPORT=http MCP_AUTH_TOKEN="你的问卷星 API Key" PORT=3000 npm start --workspace=wjx-mcp-server
+MCP_TRANSPORT=http MCP_AUTH_TOKEN="独立的 HTTP 访问令牌" \
+WJX_API_KEY="你的问卷星 API Key" MCP_LEGACY_BEARER_API_KEY=0 \
+PORT=3000 npm start --workspace=wjx-mcp-server
 ```
 
-`MCP_AUTH_TOKEN` 是单租户 Bearer gate；Bearer 值同时作为问卷星 API Key 使用，并非独立的第二个租户令牌。HTTP 详情见 [HTTP 部署](../wjx-docs/operations/http.md) 和 [认证与安全](../wjx-docs/concepts/authentication.md)。生产环境应使用 HTTPS、反向代理和网络白名单。
+客户端通过 Bearer 令牌访问 MCP 入口，服务端使用 `WJX_API_KEY` 调用问卷星。示例显式关闭旧版 Bearer 回退。HTTP 详情见 [HTTP 部署](../wjx-docs/operations/http.md) 和 [认证与安全](../wjx-docs/concepts/authentication.md)。生产环境应使用 HTTPS、反向代理和网络白名单。
 
 ## 开发
 

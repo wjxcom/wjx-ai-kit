@@ -415,7 +415,7 @@ export const AGENT_COMMAND_BINDINGS = Object.freeze([
         idempotencyKey: false,
         buildArgs: (values) => compact({
             survey_id: requiredId(values.survey_id),
-            if_match: requiredString(values.ifMatch, "--if-match", "survey content get --content-format full 回包的 data.editing.version"),
+            if_match: requiredString(values.ifMatch, "--if-match", "最近一次建卷、复制、修改或 survey content get --content-format full 回包的 data.editing.version"),
             operations: readContentOperationsFile(values.file),
             dry_run: values.validateOnly === true ? true : undefined,
             language: optionalString(values.language, "--language"),

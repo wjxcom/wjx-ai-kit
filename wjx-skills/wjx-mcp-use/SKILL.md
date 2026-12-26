@@ -9,7 +9,7 @@ wjx-mcp-server 提供 MCP 工具、参考资源和 prompt 模板，覆盖问卷�
 
 ### HTTP 凭据边界
 
-本地优先使用 stdio，并通过 `WJX_API_KEY` 提供上游凭据。HTTP 模式中，`MCP_AUTH_TOKEN` 只保护 `/mcp` 的 `Authorization: Bearer` 访问 gate；单租户上游仍使用 `WJX_API_KEY`。启用 `MCP_TENANT_MODE=1` 时，每个请求必须提供 `X-WJX-API-Key`，服务端按 session 隔离且不回退进程级 key。只有显式设置 `MCP_LEGACY_BEARER_API_KEY=1` 才允许 Bearer 兼作上游 API Key；`/health` 不要求 Bearer。不要在消息、日志或 URL 中输出完整凭据。
+本地优先使用 stdio，并通过 `WJX_API_KEY` 提供上游凭据。HTTP 模式中，`MCP_AUTH_TOKEN` 只保护 `/mcp` 的 `Authorization: Bearer` 访问 gate；单租户上游仍使用 `WJX_API_KEY`。启用 `MCP_TENANT_MODE=1` 时，每个请求必须提供 `X-WJX-API-Key`，服务端按 session 隔离且不回退进程级 key。缺少上游 ApiKey 时，单租户默认回退到 Bearer，多租户默认关闭回退。`MCP_LEGACY_BEARER_API_KEY=0` 关闭回退，`MCP_LEGACY_BEARER_API_KEY=1` 开启回退；`/health` 不要求 Bearer。不要在消息、日志或 URL 中输出完整凭据。
 
 ### HTTP 服务配置
 

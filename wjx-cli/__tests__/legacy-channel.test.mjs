@@ -169,6 +169,7 @@ test("without a key the wording follows the account behind the token", async (t)
         const readsResponses = args[0] === "response" && (args[1] === "query" || args[1] === "download");
         if (typeof wording === "string") assert.equal(error.message, wording + (readsResponses ? responseData : ""), label);
         else assert.match(error.message, wording, label);
+        assert.equal(error.message.endsWith(responseData), readsResponses, label);
         // 只读一次账号能力选文案，没有发出开放接口请求
         assert.deepEqual(fixture.requests().slice(before).map(r => `${r.method} ${r.path.split("?")[0]}`), ["GET /agent/v1/capabilities"], label);
       }
@@ -182,6 +183,7 @@ test("without a key the wording follows the account behind the token", async (t)
   const unreachable = await down.run(["response", "query", "--vid", "42"], { env: { WJX_API_KEY: "", WJX_TOKEN: token } });
   assert.equal(JSON.parse(unreachable.stderr).error.code, "AUTH_ERROR");
   assert.match(JSON.parse(unreachable.stderr).error.message, /主账号的 ApiKey/);
+  assert.match(JSON.parse(unreachable.stderr).error.message, /答卷数据可用 wjx agent survey analysis prepare/);
   assert.equal(down.requests().length, 1, "查不到就停，不重试");
   const none = await down.run(["response", "query", "--vid", "42"], { env: { WJX_API_KEY: "", WJX_TOKEN: "" } });
   assert.match(JSON.parse(none.stderr).error.message, /WJX_API_KEY 未设置/);
@@ -189,6 +191,18 @@ test("without a key the wording follows the account behind the token", async (t)
   const noneOther = await down.run(["survey", "list", "--status", "4"], { env: { WJX_API_KEY: "", WJX_TOKEN: "" } });
   assert.doesNotMatch(JSON.parse(noneOther.stderr).error.message, /survey analysis prepare/, "不读答卷的命令不补");
   assert.equal(down.requests().length, 1, "没有令牌不读账号");
+});
+
+test("a failed capability lookup during fallback preserves the original Agent rejection", async (t) => {
+  const fixture = await startFixture({ env: dual, response: ({ request }) => request.path === "/agent/v1/capabilities"
+    ? { ok: false, code: "SERVICE_UNAVAILABLE", request_id: "lookup" }
+    : { ok: false, code: "INSUFFICIENT_SCOPE", message: "缺少读取权限", request_id: "original" } });
+  t.after(() => fixture.close());
+  const result = await fixture.run(["survey", "list"]);
+  const { error } = JSON.parse(result.stderr);
+  assert.equal(error.agent_code, "INSUFFICIENT_SCOPE");
+  assert.equal(error.request_id, "original");
+  assert.ok(fixture.requests().every(r => r.path.startsWith("/agent/")));
 });
 
 test("an account whose keys are rejected keeps the Agent error instead of switching", async (t) => {

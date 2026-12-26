@@ -32,8 +32,8 @@ const AGENT_HELP = `
   5 写入结果未知（不要直接重试，先确认结果）；1 其他，包括需要用户确认（CONFIRMATION_REQUIRED，按 next_actions 处理）。
 
 凭据与地址：
-  只读取环境变量 ${AGENT_TOKEN_ENV} 或 wjx agent login 保存的个人访问令牌；
-  本命令组使用智能体 API。需要自动切换凭据时，请使用对应的 wjx survey 或 wjx response 命令。
+  业务命令只使用 ${AGENT_TOKEN_ENV} 或 wjx agent login 保存的个人访问令牌。登录时如有默认 ApiKey，会联网核对所属企业。
+  需要自动切换凭据时，请使用对应的 wjx survey 或 wjx response 命令。
   ${AGENT_BASE_URL_ENV} 指定智能体 API 地址，默认 ${DEFAULT_AGENT_BASE_URL}。
   WJX_AGENT_TOKEN_PATH 指定个人令牌文件位置。WJX_AGENT_TIMEOUT_MS 设置单次请求超时（1–600000 毫秒，默认 65000）。
 
@@ -113,8 +113,8 @@ const CONTENT_EDIT_HELP = `
    {"op": "update_option", "index": 2, "option": 1, "set": {"title": "工作日午餐"}},
    {"op": "add_options", "index": 2, "options": [{"title": "其他"}]},
    {"op": "insert", "after": 2, "question": {"qtype": "单选", "title": "是否愿意回访", "select": ["愿意", "不愿意"]}}]
-  --if-match 用最近一次建卷、复制、读取回包的 data.editing.version，或上次修改回包的 data.editing.version；刚建好的问卷，题号就在建卷回包的 data.questions_map，
-  不用再读。没有版本或不清楚题目内容时，先 wjx agent survey content get <survey_id> --content-format full，index 用回包的 index。
+  --if-match 取最近一次建卷、复制、读取或修改回包的 data.editing.version。刚建好的问卷可从 data.questions_map 核对题号。
+  缺少版本或不清楚题目内容时，先 wjx agent survey content get <survey_id> --content-format full，index 用回包的 index。
   一批里的编号都指读取时的内容；整批全部生效或都不生效，问题一次列全。
   {"op": "move", "index": 5, "after": 0}（after 写题目编号，0 表示最前，"end" 表示末尾）
   {"op": "duplicate", "index": 3}、{"op": "convert_qtype", "index": 5, "qtype": "多选"}
@@ -127,7 +127,7 @@ const CONTENT_EDIT_HELP = `
   整题自动计算可用 update 的 set.js_function：{"code":"function gs(q1,q2){return Number(q1)+Number(q2);}","allow_edit":false}。
   先用 content get --content-format full --include-js-code 核对原公式和题号。需企业尊享版，保存会替换目标题原公式。
   改了 js_function 的，保存后带相同读取参数核对，并在预览中验证结果；其他修改看回包的 data.questions（改后的题目文本），要精确字段值（选项分值、limits）时用 content get 核对。行或空上的 row_js_functions 只读。
-  没有答卷的草稿直接带 --yes 修改；已发布或已有答卷的问卷先 --validate-only 查看 data.changes 与 data.impacts 并告诉用户，再带 --yes 正式修改；
+  已获授权且没有答卷的草稿可直接带 --yes 修改。已发布或已有答卷时，先 --validate-only 查看 data.changes 与 data.impacts，告知用户并确认后再带 --yes 正式修改。
   返回 SURVEY_CHANGED 时重新 content get 后再改，不要原样重试。修改前的内容存为 data.history_version，
   可用 wjx agent survey content restore <survey_id> --history-version <n> --if-match <当前 data.editing.version> 撤销。
 `;
@@ -173,7 +173,7 @@ const HOMEPAGE_HELP = `
  */
 const LIMITS_HELP = `
 限选、字数、数值范围（如“最多选 3 项”）：建卷时不能写（写了回 FIELD_NOT_ALLOWED），建好后用 content edit 设置，不要只写进题干：
-  wjx agent survey content edit <survey_id> --if-match <建卷回包的 data.editing.version> --file ops.json --yes（不用先读取），ops.json 如
+  wjx agent survey content edit <survey_id> --if-match <version> --file ops.json --yes（version 取建卷回包的 data.editing.version），ops.json 如
   [{"op": "update", "index": 1, "set": {"limits": {"max_select": 3}}}]
   limits 的键：多选 min_select、max_select；矩阵多选 min_select_per_row、max_select_per_row；
   填空 min_length、max_length（数字、小数验证的填空为 min_value、max_value）。
@@ -212,7 +212,8 @@ function surveyCreateHelp(): string {
 
 直接创建即可，不需要先 --validate-only 或 capabilities：校验不通过时不会创建任何问卷，
 并一次列出全部问题（path 定位、fix 给改法、example 是正确写法），改完重新提交一次即可。
-创建成功的回包已按写入结果给出题号与版本（data.questions_map），题目不多时带核对字段，题目多到超出回包体积上限时只有题号对照；预览链接在 data.links。
+创建成功后从 data.questions_map 核对题号，从 data.editing.version 取编辑版本，从 data.links 查看预览链接。
+题目过多时 data.questions_map 只含题号对照。缺少版本或需核对精确字段时，用 content get --content-format full 读取。
 ${catalog}${LIMITS_HELP}`;
 }
 
@@ -353,7 +354,7 @@ export function registerAgentCommands(program: Command): void {
     .description("按题修改问卷题目（改字段、改选项、插入、复制、删除、移动题目，转换题型，追加、删除、重排选项，改译文）；需要 --yes 或交互确认")
     .argument("<survey_id>", "问卷编号")
     .option("--file <path>", "修改操作 JSON 文件：操作数组或 {\"operations\": [...]}（写法见下方）")
-    .option("--if-match <version>", "必填：最近一次建卷、复制或 content get 回包的 data.editing.version，或上次修改回包的 data.editing.version")
+    .option("--if-match <version>", "必填：最近一次建卷、复制、读取或修改回包的 data.editing.version")
     .option("--validate-only", "只校验并返回 changes、impacts，不写入（请求体 dry_run: true），不需要确认")
     .option("--language <code>", "改某个语言版本的译文（只能改文字）：语言代码；--if-match 用 content get 带同一个 --language 读到的 data.editing.version")
     .option("--client-request-id <id>", "客户端关联 id，原样回显（X-Client-Request-Id）")
@@ -770,7 +771,7 @@ export function registerAgentCommands(program: Command): void {
   agent
     .command("login")
     .description("在本机输入并保存个人访问令牌（输入隐藏），供 wjx agent 命令与本地 MCP 使用")
-    .option("--token <token>", "个人访问令牌；保存前检查格式、长度与校验码")
+    .option("--token <token>", "个人访问令牌。保存前检查格式、长度与校验码。已配置默认 ApiKey 时会联网核对所属企业")
     .action(async (_opts, cmd: Command) => {
       await runAgentLogin(program, cmd);
     });

@@ -25,19 +25,43 @@ export function loadConfig(env = process.env) {
         return null;
     }
 }
-export function saveConfig(config) {
-    const configPath = getConfigPath();
+function replaceConfig(configPath, content) {
     const temporaryPath = `${configPath}.${process.pid}.${Date.now()}.tmp`;
     try {
-        writeFileSync(temporaryPath, JSON.stringify(config, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
+        writeFileSync(temporaryPath, content, { encoding: "utf8", mode: 0o600 });
+        chmodSync(temporaryPath, 0o600);
         renameSync(temporaryPath, configPath);
-        chmodSync(configPath, 0o600);
     }
     catch (error) {
         try {
             unlinkSync(temporaryPath);
         }
         catch { /* preserve original error */ }
+        throw error;
+    }
+}
+/** A failed paired token write must not leave the new key beside the old token. */
+export function saveConfig(config, saveToken) {
+    const path = getConfigPath();
+    let previous;
+    if (saveToken) {
+        try {
+            previous = readFileSync(path, "utf8");
+        }
+        catch (error) {
+            if (error.code !== "ENOENT")
+                throw error;
+        }
+    }
+    replaceConfig(path, JSON.stringify(config, null, 2) + "\n");
+    try {
+        saveToken?.();
+    }
+    catch (error) {
+        if (previous === undefined)
+            unlinkSync(path);
+        else
+            replaceConfig(path, previous);
         throw error;
     }
 }

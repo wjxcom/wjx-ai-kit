@@ -88,14 +88,15 @@ const NO_API_KEY_LOOKUP_TIMEOUT_MS = 5_000;
  * `RESPONSE_DATA_HINT`.
  */
 export async function noApiKeyMessage(token, existing, command) {
+    const fallback = existing + responseDataHint(command);
     if (!token)
-        return existing + responseDataHint(command);
+        return fallback;
     try {
         const { executeAgentOperation, getAgentBaseUrl } = await import("./agent/client.js");
         const { findAgentOperation, loadBundledAgentManifest } = await import("./agent/manifest.js");
         const capabilities = findAgentOperation(loadBundledAgentManifest(), "capabilities_get");
         if (!capabilities)
-            return existing;
+            return fallback;
         const { envelope } = await executeAgentOperation(capabilities, {}, {
             token, baseUrl: getAgentBaseUrl(), timeoutMs: NO_API_KEY_LOOKUP_TIMEOUT_MS, maxRetries: 0,
         });
@@ -105,7 +106,7 @@ export async function noApiKeyMessage(token, existing, command) {
         }
     }
     catch { /* 查不到账号时保留原提示 */ }
-    return existing;
+    return fallback;
 }
 export function inspectApiKey(globalOpts) {
     try {

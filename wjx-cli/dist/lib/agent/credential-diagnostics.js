@@ -45,25 +45,29 @@ export async function probeApiKey(credentials) {
 /**
  * A token and the configured ApiKey must belong to the same company. The saved token serves every
  * profile, so it is compared with the key used by default, never with a profile named in the command.
- * Throws only when the server says they differ. Any other failure, such as an old key the edition no
- * longer accepts, says nothing about the company, so it is returned as a note and must not keep the
- * token from being saved.
+ * Reject a known mismatch or a token explicitly rejected by the Agent API. An inconclusive check
+ * (e.g. an old key the edition no longer accepts) is only a warning.
  * `readAccount` runs only when a key is configured.
  */
-export async function checkConfiguredKey(readAccount, saving = true) {
+export async function checkConfiguredKey(readAccount, { saving = true, replacingKey } = {}) {
     let key;
     let account = {};
     try {
         key = inspectApiKey({});
         if (!key.credentials)
             return undefined;
+        // A new key replaces the file, but not an environment key or a profile credentialRef.
+        if (replacingKey && (key.source === getConfigPath() || key.credentials.apiKey === replacingKey))
+            return undefined;
         account = await readAccount();
-        if (typeof account.company_id !== "number")
+        if (account.is_sub_account !== false || typeof account.company_id !== "number")
             return undefined;
         await probeApiKey(bindTokenCompany(key.credentials, account, {}));
         return undefined;
     }
     catch (error) {
+        if (error instanceof CliError && (error.details?.agent_code === "TOKEN_EXPIRED" || error.details?.agent_code === "AUTH_REQUIRED"))
+            throw error;
         if (!key?.credentials || !isCompanyMismatch(error)) {
             return `未能确认已配置的 ApiKey 与令牌是否属于同一企业：${error instanceof Error ? error.message : String(error)}`;
         }

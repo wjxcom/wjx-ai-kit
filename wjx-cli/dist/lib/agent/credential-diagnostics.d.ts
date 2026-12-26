@@ -35,12 +35,14 @@ export declare function probeApiKey(credentials: WjxCredentials): Promise<void>;
 /**
  * A token and the configured ApiKey must belong to the same company. The saved token serves every
  * profile, so it is compared with the key used by default, never with a profile named in the command.
- * Throws only when the server says they differ. Any other failure, such as an old key the edition no
- * longer accepts, says nothing about the company, so it is returned as a note and must not keep the
- * token from being saved.
+ * Reject a known mismatch or a token explicitly rejected by the Agent API. An inconclusive check
+ * (e.g. an old key the edition no longer accepts) is only a warning.
  * `readAccount` runs only when a key is configured.
  */
-export declare function checkConfiguredKey(readAccount: () => Promise<AgentAccount> | AgentAccount, saving?: boolean): Promise<string | undefined>;
+export declare function checkConfiguredKey(readAccount: () => Promise<AgentAccount> | AgentAccount, { saving, replacingKey }?: {
+    saving?: boolean;
+    replacingKey?: string;
+}): Promise<string | undefined>;
 export declare function checkAgentToken(token: string): Promise<{
     account: AgentAccount;
     scope_names: string[];

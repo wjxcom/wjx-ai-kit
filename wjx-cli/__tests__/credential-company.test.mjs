@@ -46,9 +46,9 @@ async function session(t, options = {}) {
     try { return JSON.parse(await readFile(path, "utf8"))[field]; } catch (error) { if (error.code === "ENOENT") return undefined; throw error; }
   };
   /** The wizard needs a terminal: answer each prompt only after it has been printed. */
-  const wizard = (answers, env) => new Promise((resolve) => {
-    const child = spawn(process.execPath, ["--import", "data:text/javascript,process.stdin.isTTY=true", CLI, "init"],
-      { cwd: fixture.tempDir, env: { ...fixture.env, ...base, ...env } });
+  const wizard = (answers, env, flags = []) => new Promise((resolve) => {
+    const child = spawn(process.execPath, ["--import", "data:text/javascript,process.stdin.isTTY=true", CLI, ...flags, "init"],
+      { cwd: fixture.tempDir, env: { ...fixture.env, ...base, ...env }, timeout: 15_000 });
     let stderr = "", from = 0;
     child.stderr.on("data", (chunk) => {
       stderr += chunk;
@@ -185,6 +185,13 @@ test("a key or profile named in the command is the caller's choice", async (t) =
   }
   assert.ok(s.openApiCalls().every((r) => r.headers["x-wjx-company-id"] === undefined));
 
+  await s.configureKey(BETA.key);
+  const count = s.openApiCalls().length;
+  const current = await s.run(["--profile", "beta", "--non-interactive", "init"], env);
+  assert.equal(current.exitCode, 0, current.stderr);
+  assert.match(current.stderr, /WJX_CREDENTIAL_BETA/);
+  assert.equal(s.openApiCalls().length, count, "inspecting a named profile must not probe the default key");
+
   // 令牌文件由所有 profile 共用，保存时只和默认的 ApiKey 核对
   await s.configureKey(ALPHA.key);
   for (const [name, args] of Object.entries(saveCommands)) {
@@ -193,6 +200,56 @@ test("a key or profile named in the command is the caller's choice", async (t) =
     const other = await s.run(["--profile", "beta", ...args(BETA.token)], { WJX_CREDENTIAL_BETA: BETA.key });
     assert.match(failure(name, other).message, /令牌未保存/);
     assert.equal(await s.savedToken(), ALPHA.token);
+  }
+});
+
+test("an explicit default profile still validates the key the wizard will save", async (t) => {
+  const s = await session(t);
+  await writeFile(join(s.fixture.tempDir, "profiles.json"), JSON.stringify({ version: 1, profiles: { default: {} } }));
+  await s.configureToken(ALPHA.token);
+  await s.configureKey(ALPHA.key);
+  const result = await s.wizard([["WJX_API_KEY [", BETA.key], ["WJX_BASE_URL", ""],
+    ["[Y/n]: ", "n"], ["[y/N]: ", "n"]], {}, ["--profile", "default"]);
+  assert.equal(result.exitCode, 1, result.stderr);
+  assert.match(result.stderr, /不属于同一企业/);
+  assert.equal(await s.savedKey(), ALPHA.key);
+});
+
+test("a higher-priority environment credential cannot silently mix two companies during init", async (t) => {
+  for (const env of [{ WJX_TOKEN: ALPHA.token }, { WJX_API_KEY: ALPHA.key }]) {
+    const s = await session(t);
+    await s.configureToken(ALPHA.token);
+    await s.configureKey(ALPHA.key);
+    const result = await s.run(["init", "--token", BETA.token, "--api-key", BETA.key, "--no-install-skill"], env);
+    assert.equal(result.exitCode, 1, result.stderr);
+    const { error } = JSON.parse(result.stderr);
+    assert.equal(error.reason, "COMPANY_MISMATCH");
+    assert.deepEqual([error.agent_token_saved, error.api_key_saved], [false, false]);
+    assert.deepEqual([await s.savedToken(), await s.savedKey()], [ALPHA.token, ALPHA.key]);
+  }
+});
+
+test("the original credential pair is preserved when saving the token fails", async (t) => {
+  const s = await session(t);
+  const args = ["init", "--token", BETA.token, "--api-key", BETA.key, "--no-install-skill"];
+  const missing = join(s.fixture.tempDir, "missing", "pat.json");
+  const first = await s.run(args, { WJX_AGENT_TOKEN_PATH: missing });
+  assert.equal(first.exitCode, 1);
+  assert.doesNotMatch(first.stderr, /已保存到/);
+  assert.equal(await s.savedKey(), undefined);
+  const original = JSON.stringify({ apiKey: ALPHA.key, corpId: "old", extra: true });
+  await writeFile(s.files.config, original);
+  for (const path of [missing, s.files.config]) {
+    const result = await s.run(args, { WJX_AGENT_TOKEN_PATH: path });
+    assert.notEqual(result.exitCode, 0);
+    assert.equal(await readFile(s.files.config, "utf8"), original);
+    assert.ok(!result.stderr.includes(BETA.key) && !result.stderr.includes(BETA.token));
+  }
+  for (const args of [saveCommands.init(ALPHA.token), saveCommands.login(ALPHA.token), ["agent", "logout"]]) {
+    const result = await s.run(args, { WJX_AGENT_TOKEN_PATH: s.files.config });
+    assert.notEqual(result.exitCode, 0);
+    assert.match(result.stderr + result.stdout, /必须指向不同文件/);
+    assert.equal(await readFile(s.files.config, "utf8"), original);
   }
 });
 

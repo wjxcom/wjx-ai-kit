@@ -39,7 +39,7 @@ wjx doctor
 
 3. 建议企业版主账号同时配置 AgentToken 和 ApiKey，两者必须属于同一企业。只用智能体 API 时可仅配 AgentToken，只用 OpenAPI 时可仅配 ApiKey。子账号、免费版和专业版只能配置自己的 AgentToken。在本机终端运行 wjx init。需要 AgentToken 时请到 https://www.wjx.cn/NewWjx/manage/AgentTokens.aspx 按用途创建。私有化部署用户请换成自己的站点域名。粘贴完整令牌原文，看到 **** 后按回车。不要在回复、日志或文件中回显完整 API Key 或令牌，勿要求我把凭据发到聊天里。
 
-4. 所有账号都优先使用自己的 AgentToken。只有确认当前操作者是主账号，且智能体 API 不支持该操作或明确返回权限不足时，支持切换的命令才会自动使用该主账号已配置的 ApiKey。子账号只能使用自己的 AgentToken，不能生成、借用或切换到 ApiKey。OpenAPI 专属操作请由主账号本人执行。
+4. 所有账号都优先使用自己的 AgentToken。只有确认当前操作者是企业版主账号，且智能体 API 不支持该操作或明确返回权限不足时，支持切换的命令才会自动使用该主账号已配置的 ApiKey。子账号只能使用自己的 AgentToken，不能生成、借用或切换到 ApiKey。OpenAPI 专属操作请由企业版主账号本人执行。
 
 5. 用 `wjx doctor` 检查已配置的凭据。两种凭据都没配置时，两项均显示失败。只配置一种时，按实际用途验证该通道。已配置令牌时用 wjx agent capabilities 查看账号能力，优先展示 token.scope_names 中的中文功能名。
 
@@ -48,7 +48,7 @@ wjx doctor
 
 需要从源码开发时，才按仓库 README 构建并链接 CLI。
 
-自动化环境可通过 `WJX_TOKEN` 配置 AgentToken。私有化部署用 `WJX_AGENT_BASE_URL` 指定智能体 API 地址。主账号如需 OpenAPI，可另行配置自己的 `WJX_API_KEY` 和 `WJX_BASE_URL`。详见[认证与安全](../concepts/authentication.md)。
+自动化环境可通过 `WJX_TOKEN` 配置 AgentToken。私有化部署用 `WJX_AGENT_BASE_URL` 指定智能体 API 地址。企业版主账号如需 OpenAPI，可另行配置自己的 `WJX_API_KEY` 和 `WJX_BASE_URL`。详见[认证与安全](../concepts/authentication.md)。
 
 配置后列出问卷。使用 AgentToken 时还可以用 `wjx agent capabilities` 核对权限。
 

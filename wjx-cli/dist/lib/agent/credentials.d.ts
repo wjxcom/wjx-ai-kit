@@ -23,6 +23,8 @@ export declare function patChecksum(body: string): string;
 /** Return a reason when the value is not a well-formed PAT; never echoes the value. */
 export declare function personalAccessTokenProblem(token: string): string | undefined;
 export declare function getAgentTokenPath(env?: NodeJS.ProcessEnv): string;
+/** Refuse a write or logout that would replace or remove the other credential. */
+export declare function assertSeparateCredentialFiles(env?: NodeJS.ProcessEnv): void;
 export type AgentTokenResolution = {
     token: string;
     source: "env" | "file";

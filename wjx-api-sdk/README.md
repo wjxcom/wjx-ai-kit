@@ -19,7 +19,7 @@ npm install
 npm run build --workspace=wjx-api-sdk
 ```
 
-要求 Node.js 20+。通过环境变量配置凭据：
+要求 Node.js 20+。OpenAPI 需要企业版主账号的 ApiKey。使用个人访问令牌时，请使用 `wjx agent` 命令。以下示例通过环境变量配置 OpenAPI 凭据。
 
 ```bash
 # macOS/Linux
@@ -46,6 +46,8 @@ console.log(result.data);
 ```
 
 远程 API 函数统一接受 `(input, credentials?, fetchImpl?, requestOptions?)`（仅支持请求覆盖的函数接受第四参数）。本地辅助函数有各自的纯函数签名，不需要凭据，也不发起网络请求。显式凭据优先于凭据提供者，再回退到环境变量。业务失败返回 `result: false`，网络/超时错误可能抛出异常。
+
+已知期望的企业编号时，可传入 `{ apiKey, companyId: "101" }`。支持企业核对的站点会检查 ApiKey 归属，不一致时返回 `result: false` 和 `errors.code: "COMPANY_MISMATCH"`。SDK 不会自动读取 CLI 的个人令牌。
 
 ### 私有化与多租户路由
 

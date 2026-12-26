@@ -18,13 +18,13 @@ wjx doctor
 
 npm 包名是 `wjx-cli`，安装后的命令名是 `wjx`；请用 `wjx --version` 验证，不要运行 `wjx-cli --version`。
 
-所有账号都优先使用自己的 AgentToken。只有确认当前操作者是主账号，且智能体 API 不支持该操作或明确返回权限不足时，支持切换的命令才会自动使用该主账号已配置的 ApiKey。子账号只能使用自己的 AgentToken，不能生成、借用或切换到 ApiKey。OpenAPI 专属操作请由主账号本人执行。详见[认证与安全](../concepts/authentication.md)。
+所有账号都优先使用自己的 AgentToken。只有确认当前操作者是企业版主账号，且智能体 API 不支持该操作或明确返回权限不足时，支持切换的命令才会自动使用该主账号已配置的 ApiKey。子账号只能使用自己的 AgentToken，不能生成、借用或切换到 ApiKey。OpenAPI 专属操作请由企业版主账号本人执行。详见[认证与安全](../concepts/authentication.md)。
 
 ## MCP 配置形状
 
 本机已登录 AgentToken 后，支持 stdio 的 MCP 客户端可将 `command` 设为 `wjx`、`args` 设为 `["agent", "mcp"]`。子账号请使用自己的令牌。
 
-以下配置仅适用于主账号通过 `wjx-mcp-server` 使用 OpenAPI。
+以下配置仅适用于企业版主账号通过 `wjx-mcp-server` 使用 OpenAPI。
 
 ```json
 {

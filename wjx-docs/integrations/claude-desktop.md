@@ -1,6 +1,6 @@
 # Claude Desktop
 
-使用自己的 AgentToken 时，先运行 `wjx agent login`，再将客户端的 `command` 设为 `wjx`、`args` 设为 `["agent", "mcp"]`。主账号需要 OpenAPI 时，可按 [MCP 快速开始](../start/mcp.md) 配置以下入口。
+使用自己的 AgentToken 时，先运行 `wjx agent login`，再将客户端的 `command` 设为 `wjx`、`args` 设为 `["agent", "mcp"]`。企业版主账号需要 OpenAPI 时，可按 [MCP 快速开始](../start/mcp.md) 配置以下入口。
 
 ```json
 {

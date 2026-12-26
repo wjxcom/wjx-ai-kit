@@ -341,7 +341,7 @@ server.registerTool("tool_name", { inputSchema }, async (args) => {
 
 ### 9.2 HTTP Transport 认证
 
-HTTP 模式把凭据分成两个边界：`MCP_AUTH_TOKEN` 只保护 `/mcp` 的 Bearer gate；单租户上游 API key 来自 `WJX_API_KEY`/`upstreamApiKey`。启用 `MCP_TENANT_MODE=1` 后，请求必须提供 `X-WJX-API-Key`，并在 session 内隔离保存，不能回退进程级 key。只有显式设置 `MCP_LEGACY_BEARER_API_KEY=1` 才允许 Bearer 兼作上游 API key；未设置时单租户保留旧版兼容回退，tenant 模式默认关闭。服务端使用 `timingSafeEqual()` 校验 gate，并且只在诊断中显示脱敏凭据状态。
+HTTP 模式把凭据分成两个边界：`MCP_AUTH_TOKEN` 只保护 `/mcp` 的 Bearer gate；单租户上游 API key 来自 `WJX_API_KEY`/`upstreamApiKey`。启用 `MCP_TENANT_MODE=1` 后，请求必须提供 `X-WJX-API-Key`，并在 session 内隔离保存，不能回退进程级 key。缺少上游 ApiKey 时，单租户默认回退到 Bearer，多租户默认关闭回退。`MCP_LEGACY_BEARER_API_KEY=0` 关闭回退，`MCP_LEGACY_BEARER_API_KEY=1` 开启回退。服务端使用 `timingSafeEqual()` 校验 gate，并且只在诊断中显示脱敏凭据状态。
 
 ### 9.3 推送解密与验签
 

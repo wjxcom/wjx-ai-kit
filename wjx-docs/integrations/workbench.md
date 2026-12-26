@@ -13,4 +13,4 @@ wjx agent capabilities
 
 npm 包名是 `wjx-cli`，安装后的命令名是 `wjx`；确认 `wjx --version` 至少为 `0.4.9` 且 `wjx agent --help` 成功后再安装 Skill。版本不符请按[迁移指南](../migration.md)检查安装来源。
 
-支持 stdio 的宿主可通过 `wjx agent mcp` 使用当前账号的 AgentToken。主账号需要 OpenAPI 时可按 [MCP 快速开始](../start/mcp.md) 配置。
+支持 stdio 的宿主可通过 `wjx agent mcp` 使用当前账号的 AgentToken。企业版主账号需要 OpenAPI 时可按 [MCP 快速开始](../start/mcp.md) 配置。

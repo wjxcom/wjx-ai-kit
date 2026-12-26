@@ -17,7 +17,7 @@ wjx reference agent
 wjx schema agent.survey.create
 ```
 
-4. 使用 AI 工作流时运行 `wjx skill install --force` 并重新加载客户端。主账号只用 OpenAPI 可沿用 ApiKey。使用智能体 API 时在本机运行 `wjx agent login`，自动化环境可设置 `WJX_TOKEN`。子账号仅使用自己的令牌。私有化部署先核对[两套站点地址和凭据](reference/config.md)。
+4. 使用 AI 工作流时运行 `wjx skill install --force` 并重新加载客户端。企业版主账号只用 OpenAPI 可沿用 ApiKey。使用智能体 API 时在本机运行 `wjx agent login`，自动化环境可设置 `WJX_TOKEN`。子账号仅使用自己的令牌。私有化部署先核对[两套站点地址和凭据](reference/config.md)。
 5. 联网后用 `wjx doctor` 检查已配置的通道。有令牌时运行 `wjx agent capabilities` 核对账号和 `data.token.scopes`，再用 `wjx survey list` 对照原脚本的问卷编号和分页字段。先在测试卷验证读写，再恢复自动化任务。
 
 ### 保留原命令还是迁到原生命令
@@ -30,7 +30,7 @@ wjx schema agent.survey.create
 | 修改逻辑 | `wjx survey update --vid 12345 --dsl …` | 先 `wjx agent survey logic get 12345`，再用 `logic set` 携带版本和 DSL 文件预演 |
 | 创建 AI 主页 | `wjx survey create-ai-page --file page.html` | `wjx agent homepage create --file page.html`，发布是独立步骤 |
 
-`wjx agent` 只使用 AgentToken，`wjx api` 指定 OpenAPI。兼容命令如 `survey list`、`response count` 优先用 AgentToken。仅在确认当前操作者是主账号、操作支持切换且智能体 API 不支持该用法或明确返回权限不足时，才切换到本人的 ApiKey。`--profile` 只选择 OpenAPI 配置。若旧脚本依赖 OpenAPI 的返回结构，可在仅配置主账号 ApiKey 的独立环境中运行，检查环境变量和令牌文件两处来源。
+`wjx agent` 只使用 AgentToken，`wjx api` 指定 OpenAPI。兼容命令如 `survey list`、`response count` 优先用 AgentToken。仅在确认当前操作者是企业版主账号、操作支持切换且智能体 API 不支持该用法或明确返回权限不足时，才切换到本人的 ApiKey。`--profile` 只选择 OpenAPI 配置。若旧脚本依赖 OpenAPI 的返回结构，可在仅配置企业版主账号 ApiKey 的独立环境中运行，检查环境变量和令牌文件两处来源。
 
 ### 创建、确认与重试
 

@@ -8,7 +8,8 @@ export declare function getConfigPath(env?: NodeJS.ProcessEnv): string;
 /** Backward-compatible snapshot for callers that only need the startup path. */
 export declare const CONFIG_PATH: string;
 export declare function loadConfig(env?: NodeJS.ProcessEnv): WjxConfig | null;
-export declare function saveConfig(config: WjxConfig): void;
+/** A failed paired token write must not leave the new key beside the old token. */
+export declare function saveConfig(config: WjxConfig, saveToken?: () => void): void;
 /**
  * Apply the legacy config's credential fallback to process.env.
  *

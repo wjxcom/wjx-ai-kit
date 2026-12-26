@@ -80,6 +80,14 @@ export function errorEnvelope(error, options = {}) {
             nextActions: [{ type: "stop", hint: "本地策略禁止执行该命令，向用户说明原因。" }],
         });
     }
+    if (options.local && error instanceof CliError &&
+        (error.details?.agent_code === "TOKEN_EXPIRED" || error.details?.agent_code === "AUTH_REQUIRED")) {
+        return localEnvelope({
+            code: error.details.agent_code,
+            message: `令牌未保存。${error.message}`,
+            nextActions: [{ type: "reauthorize", hint: "请使用有效的个人访问令牌重新登录。" }],
+        });
+    }
     if (isCompanyMismatch(error)) {
         return localEnvelope({
             code: "COMPANY_MISMATCH",

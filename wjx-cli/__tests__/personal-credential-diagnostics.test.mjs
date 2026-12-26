@@ -13,7 +13,7 @@ const identity = {
   ok: true, code: "OK",
   data: { account: { plan: "Professional", is_sub_account: false }, token: { scopes: ["account:read", "survey:write"], expires_at: "2027-04-01" } },
 };
-const subIdentity = { ...identity, data: { ...identity.data, account: { ...identity.data.account, is_sub_account: true } } };
+const subIdentity = { ...identity, data: { ...identity.data, account: { ...identity.data.account, is_sub_account: true, company_id: 101 } } };
 
 async function session(t, response = ({ request }) => request.path === "/agent/v1/capabilities" ? identity
   : request.path.startsWith("/agent/v1/surveys") ? { ok: true, code: "OK", data: { surveys: [] } }
@@ -116,6 +116,8 @@ test("subaccounts never configure or probe ApiKey, including environment and sav
   }
   await assert.rejects(readFile(fixture.env.WJX_CONFIG_PATH), { code: "ENOENT" });
   await writeFile(fixture.env.WJX_CONFIG_PATH, JSON.stringify({ apiKey: key }));
+  const login = await run(["agent", "login", "--token", pat]);
+  assert.equal(login.exitCode, 0, login.stdout);
   const init = await run(["--non-interactive", "init"]);
   assert.equal(init.exitCode, 0, init.stderr);
   assert.doesNotMatch(init.stderr, /ApiKey|WJX_API_KEY/);
@@ -131,13 +133,15 @@ test("subaccounts never configure or probe ApiKey, including environment and sav
   assert.ok(fixture.requests().every(r => r.path === "/agent/v1/capabilities" && r.headers.authorization === "Bearer " + pat));
 });
 
-test("an active environment subaccount overrides a different main-account PAT saved by init", async (t) => {
+test("an active environment subaccount prevents init from probing a key for a different main-account PAT", async (t) => {
   const active = "fixture-site-token";
-  const { fixture, run } = await session(t, ({ request }) => request.headers.authorization === "Bearer " + active ? subIdentity : identity);
+  const main = { ...identity, data: { ...identity.data, account: { ...identity.data.account, company_id: 101 } } };
+  const { fixture, run } = await session(t, ({ request }) => request.headers.authorization === "Bearer " + active ? subIdentity : main);
   const env = { WJX_TOKEN: active, WJX_API_KEY: "inactive-key" };
   const init = await run(["init", "--token", pat, "--api-key", "new-key", "--no-install-skill"], env);
   assert.equal(init.exitCode, 1);
   assert.match(JSON.parse(init.stderr).error.message, /主账号/);
+  assert.equal(JSON.parse(init.stderr).error.agent_token_saved, false);
   const current = await run(["--non-interactive", "init"], env);
   assert.equal(current.exitCode, 0, current.stderr);
   assert.doesNotMatch(current.stderr, /ApiKey|WJX_API_KEY/);
@@ -186,6 +190,10 @@ test("a malformed or expired PAT cannot replace an already saved PAT", async (t)
   const expired = await run(["init", "--token", pat, "--no-install-skill"]);
   assert.equal(expired.exitCode, 1);
   assert.equal(JSON.parse(expired.stderr).error.agent_code, "TOKEN_EXPIRED");
+  const login = await run(["agent", "login", "--token", pat], { WJX_API_KEY: "test-key" });
+  assert.equal(login.exitCode, 3, login.stdout);
+  assert.equal(JSON.parse(login.stdout).code, "TOKEN_EXPIRED");
+  assert.equal(fixture.requests().length, 2);
   assert.deepEqual(JSON.parse(await readFile(env.WJX_AGENT_TOKEN_PATH, "utf8")), { token: "old" });
 });
 

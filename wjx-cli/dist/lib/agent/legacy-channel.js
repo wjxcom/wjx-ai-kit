@@ -38,7 +38,7 @@ export async function routeLegacyCommand(metadata, input, options, context) {
     // such as a missing token scope. Keep the Agent error instead. Only the server can tell:
     // account.plan follows Agent rules and must not be used here. Older servers omit the field.
     const canFallBack = async () => await canSwitch() && (await capabilities())?.account?.openapi_key_allowed !== false;
-    let rejected = undefined;
+    let rejected;
     const openApi = async () => {
         // A fallback must not turn a draft into an implicit publication.
         if ((metadata.path === "survey.create" || metadata.path === "survey.create-ai-page") && input.publish === undefined) {
@@ -78,7 +78,8 @@ export async function routeLegacyCommand(metadata, input, options, context) {
         command: metadata.path, input, options, streams: context.streams, token,
         siteBaseUrl: typeof context.profile?.baseUrl === "string" ? context.profile.baseUrl : undefined,
         canSwitch: async (envelope) => {
-            if (needsContentEdit || !await canFallBack())
+            // A failed identity check cannot authorize a switch or replace the original operation error.
+            if (needsContentEdit || !await canFallBack().catch(() => false))
                 return false;
             rejected = envelope;
             return true;
