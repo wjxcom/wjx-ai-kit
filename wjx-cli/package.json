@@ -51,7 +51,7 @@
     "wjx-api-sdk": "^0.4.9"
   },
   "devDependencies": {
-    "@types/node": "^25.5.0",
+    "@types/node": "^26.6.6",
     "typescript": "^6.0.2"
   }
 }
